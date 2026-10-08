@@ -1,0 +1,102 @@
+// Board-independent top level: UART <-> register bus <-> the two engines.
+//
+// Build options (parameters)
+//   JUMP_LNL   log2 of the lanes of the PDE engine's jump unit; 0 leaves the
+//              unit out and the engine prices Heston only.  With the unit the
+//              engine prices Bates and, jumps switched off, Heston - the same
+//              bits either way.
+//   PF_P       processing elements of the particle filter (1024 particles each)
+//   PF_JUMPS   1: the filter can weigh a jump component (Bates); with jumps
+//              switched off it is the Heston filter
+//
+// Address map (16-bit word addresses, 32-bit words)
+//   0x0000 - 0x1FFF   PDE engine          (rtl/pde/pde_engine.v)
+//   0x4000 - 0x7FFF   particle filter     (rtl/pf/pf_engine.v)
+//   0xC000            ID          0x48535431 ("HST1")
+//   0xC001            CLK_HZ
+//   0xC002            CONFIG      {x-grid profiles - 1 [31:29], PF_JUMPS[28], PF_LNB[27:24], PF_LNM[23:20],
+//                                  PF_LNP[19:16], PF_P[15:12], JUMP_LNL[11:8], LNV[7:4], LNX[3:0]}
+//   0xC003            FLAGS       bit0 receive FIFO overflowed (sticky until reset)
+//
+// 'X' wait mask bits: bit0 PDE engine busy, bit1 particle filter busy.
+`include "pde_defs.vh"
+`default_nettype none
+module heston_top #(
+    parameter CLK_HZ   = 50000000,
+    parameter BAUD     = 1000000,
+    parameter JUMP_LNL = 0,
+    parameter PF_P     = 4,
+    parameter PF_LNP   = 10,
+    parameter PF_LNM   = 7,
+    parameter PF_LNB   = 10,
+    parameter PF_JUMPS = 0
+) (
+    input  wire       clk,
+    input  wire       rst,
+    input  wire       uart_rxd,
+    output wire       uart_txd,
+    output wire       pde_busy,
+    output wire       pf_busy,
+    output wire       rx_overflow,
+    output wire       rx_activity
+);
+    localparam DIV = CLK_HZ / BAUD;
+    localparam NPROF_M1 = `PDE_NPROF - 1;
+
+    // ---- serial link ----------------------------------------------------
+    wire [7:0] rx_byte, fifo_q, tx_byte;
+    wire       rx_valid, fifo_empty, fifo_rd, tx_valid, tx_ready;
+    uart_rx #(.DIV(DIV)) u_rx (.clk(clk), .rst(rst), .rxd(uart_rxd), .data(rx_byte), .valid(rx_valid));
+    sync_fifo #(.DW(8), .AW(9)) u_fifo (
+        .clk(clk), .rst(rst), .wr(rx_valid), .din(rx_byte), .rd(fifo_rd), .dout(fifo_q),
+        .empty(fifo_empty), .full(), .overflow(rx_overflow));
+    uart_tx #(.DIV(DIV)) u_tx (.clk(clk), .rst(rst), .data(tx_byte), .valid(tx_valid), .ready(tx_ready), .txd(uart_txd));
+    assign rx_activity = ~fifo_empty;
+
+    // ---- register bus ---------------------------------------------------
+    wire        bus_we, bus_re;
+    wire [15:0] bus_addr;
+    wire [31:0] bus_wdata;
+    reg  [31:0] bus_rdata;
+    bus_bridge u_bridge (
+        .clk(clk), .rst(rst),
+        .rx_data(fifo_q), .rx_avail(~fifo_empty), .rx_rd(fifo_rd),
+        .tx_data(tx_byte), .tx_valid(tx_valid), .tx_ready(tx_ready),
+        .bus_we(bus_we), .bus_re(bus_re), .bus_addr(bus_addr), .bus_wdata(bus_wdata),
+        .bus_rdata(bus_rdata), .busy({6'd0, pf_busy, pde_busy}));
+
+    wire sel_pde = (bus_addr[15:14] == 2'b00);
+    wire sel_pf  = (bus_addr[15:14] == 2'b01);
+
+    wire [31:0] pde_rdata, pf_rdata;
+    pde_engine #(.JUMP_LNL(JUMP_LNL)) u_pde (
+        .clk(clk), .rst(rst),
+        .bus_we(bus_we & sel_pde), .bus_re(bus_re & sel_pde), .bus_addr(bus_addr), .bus_wdata(bus_wdata),
+        .bus_rdata(pde_rdata), .bus_rvalid(), .busy(pde_busy), .done_pulse());
+
+    pf_engine #(.P(PF_P), .LNP(PF_LNP), .LNM(PF_LNM), .LNB(PF_LNB), .JUMPS(PF_JUMPS)) u_pf (
+        .clk(clk), .rst(rst),
+        .bus_we(bus_we & sel_pf), .bus_re(bus_re & sel_pf), .bus_addr(bus_addr[13:0]), .bus_wdata(bus_wdata),
+        .bus_rdata(pf_rdata), .bus_rvalid(), .busy(pf_busy), .done_pulse());
+
+    reg [1:0]  rsel;
+    reg [31:0] top_rdata;
+    always @(posedge clk) begin
+        rsel <= bus_addr[15:14];
+        case (bus_addr[1:0])
+            2'd0: top_rdata <= 32'h48535431;
+            2'd1: top_rdata <= CLK_HZ;
+            2'd2: top_rdata <= {NPROF_M1[2:0], PF_JUMPS[0], PF_LNB[3:0], PF_LNM[3:0], PF_LNP[3:0], PF_P[3:0],
+                                JUMP_LNL[3:0], 4'd`PDE_LNV, 4'd`PDE_LNX};
+            2'd3: top_rdata <= {31'd0, rx_overflow};
+        endcase
+    end
+    always @(*) begin
+        case (rsel)
+            2'b00:   bus_rdata = pde_rdata;
+            2'b01:   bus_rdata = pf_rdata;
+            default: bus_rdata = top_rdata;
+        endcase
+    end
+endmodule
+`default_nettype wire

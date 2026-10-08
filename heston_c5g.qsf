@@ -1,0 +1,1 @@
+set_global_assignment -name ADVANCED_PHYSICAL_OPTIMIZATION OFF

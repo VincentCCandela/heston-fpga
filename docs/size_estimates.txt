@@ -1,0 +1,21 @@
+Resource estimates, Yosys synth_intel_alm for Cyclone V (python3 tb/yosys_estimate.py).
+Estimates, not fits: nothing here has been through Quartus.  Yosys 0.33 (git sha1 2584903a060)
+
+build heston: no jump unit, particle filter 4 x 1024
+  LUT cells     37065    of 58160 (two per ALM, 29080 ALMs)    64 %
+  flip-flops    47423    of 116320    41 %
+  M10K blocks     374    of 446    84 %   (plus 128 MLAB cells)
+  DSP blocks       92    of 150    61 %   (49 x 27x27, 70 x 18x18, 22 x 9x9)
+
+build bates: jump unit with 32 lanes, particle filter 2 x 1024 with jumps
+  LUT cells     39250    of 58160 (two per ALM, 29080 ALMs)    67 %
+  flip-flops    53612    of 116320    46 %
+  M10K blocks     374    of 446    84 %   (plus 128 MLAB cells)
+  DSP blocks      114    of 150    76 %   (74 x 27x27, 66 x 18x18, 21 x 9x9)
+
+Not a shipped build (python3 tb/yosys_estimate.py --build bates --pf-p 4):
+build l5_p4_j1: jump unit with 32 lanes, particle filter 4 x 1024 with jumps
+  LUT cells     45526    of 58160 (two per ALM, 29080 ALMs)    78 %
+  flip-flops    59194    of 116320    51 %
+  M10K blocks     430    of 446    96 %   (plus 128 MLAB cells)
+  DSP blocks      134    of 150    89 %   (88 x 27x27, 74 x 18x18, 25 x 9x9)
