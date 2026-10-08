@@ -302,3 +302,4 @@ number of clock cycles.
     docs/       design.md: how everything works, register maps, what the tests cover;
                 test_report.txt: the last full regression; size_estimates.txt: the Yosys numbers
 # hft_fpga
+# hft_fpga
