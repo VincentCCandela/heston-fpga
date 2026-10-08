@@ -1,10 +1,48 @@
 Quartus project for the Terasic Cyclone V GX Starter Kit (C5G, 5CGXFC5C6F27C7)
 ===============================================================================
 
-STATUS: never compiled.  The machine this project was written on had no
-Quartus and no board.  Everything below "Build" is therefore a plan, not a
-report, and the list under "First compilation" is what to look at before
-trusting a bitstream.
+STATUS: bates_c5g compiled with Quartus Prime Lite 24.1std.0 on Ubuntu 24.04
+and verified on the board (2026-10-08): host/board_check.py finds every result
+word, status word and cycle count identical to the simulator, and one
+observation through the filter and back takes 2.0 ms (median; 3.1 ms at
+most).  It fits with 16,315 of 29,080 ALMs (56 %), 421 of 446 M10K blocks
+(94 %) and 150 of 150 DSP blocks.  Its first compile, before the change to
+rtl/pde/pde_pcr.v below, met timing at 50 MHz in all four corners (worst
+setup slack 8.46 ns, so about 85 MHz at most; hold met).  heston_c5g has not
+been compiled.
+
+Two things Quartus 24.1 got wrong on this design
+------------------------------------------------
+1. The fitter crashed twice with all processors ("Segment Violation" in
+   CDB_ATOM_NODE::get_output_term_by_type, once after placement, once after
+   routing), in both High Performance Effort and Balanced mode.  With
+   NUM_PARALLEL_PROCESSORS 1, now in both .qsf files, the same compile
+   succeeds (11 minutes for bates_c5g).  The fit is deterministic for a given
+   processor setting.  If the crash comes back after a change to the design,
+   try another fitter SEED, or Quartus 25.1std (the first Lite release that
+   lists Ubuntu 24.04).
+
+2. Every bitstream before the fix (four, with different settings) failed
+   board_check in the PDE engine only, identically: prices off by about 1e-6
+   with moderate parameters, by up to 0.4 (and the overflow flag set) with a
+   vol-of-vol of 1.6 on the wide grid.  host/pde_field_probe.py (the whole
+   grid after one and two time steps, board against simulator) put it in the
+   implicit v-direction solve, and a model with one fault in it reproduced
+   everything the probe reported and every result word of pde_probe.py: in
+   the second stage of the parallel cyclic reduction (stride 2), K1 was
+   multiplied by de[j-1] instead of de[j-2].  The RTL is right (the
+   simulation of it matches the simulator); the fit report showed what
+   Quartus had made of it.  In the first two stages the three multipliers' data inputs
+   are taps of one delay line, and Quartus built that shift register out of
+   the DSP blocks' dedicated input chain.  At stride 1 the chain needs no
+   delay registers and was right; at stride 2 it needs them, and the board
+   behaved as if one were missing.
+   rtl/pde/pde_pcr.v now zeroes each multiplier operand while its sample is
+   not valid.  That changes no result (such samples only ever meet zero
+   coefficients), but it puts logic between the taps, so the chain can no
+   longer be used; the next build passed board_check.  To check a fit for the
+   chain (the number must be 0):
+       sed -n '/; DSP Block Details/,/^$/p' output_files/bates_c5g.fit.rpt | awk -F';' 'NF>12 && $13 ~ /yes/' | wc -l
 
 Two revisions, one bitstream each
 ---------------------------------
@@ -20,14 +58,17 @@ gives the Heston build's results bit for bit.
 
 Build
 -----
-1. Quartus Prime Lite or Standard, any release with Cyclone V support.
+1. Quartus Prime Lite or Standard, any release with Cyclone V support (used
+   so far: Lite 24.1std.0 on Ubuntu 24.04).
 2. Open heston_c5g.qpf.  Pick the revision (Project > Revisions, or the box in
-   the toolbar), then Processing > Start Compilation.  From a terminal:
+   the toolbar), then Processing > Start Compilation.  From a terminal, in
+   this directory (bates_c5g takes about 11 minutes):
        quartus_sh --flow compile heston_c5g -c heston_c5g
-       quartus_sh --flow compile heston_c5g -c bates_c5g
+       quartus_sh --flow compile heston_c5g -c bates_c5g 2>&1 | tee compile_bates.log
+   It must end with "Full Compilation was successful".
 3. Program output_files/<revision>.sof through the board's USB-Blaster socket
-   (Tools > Programmer), or:
-       quartus_pgm -m jtag -o "p;output_files/bates_c5g.sof"
+   (Tools > Programmer), or (-c 1 is the first cable jtagconfig lists):
+       quartus_pgm -c 1 -m jtag -o "p;output_files/bates_c5g.sof"
    A .sof is lost at power-off; the board then comes up with whatever is in
    its configuration flash.
 4. The board's other USB socket, "UART to USB", is the data link.  Connect it
@@ -74,7 +115,10 @@ First compilation: what to check
      each other in simulation.)
 
 2. Fitter > Resource Section.  Expected, from a Yosys estimate
-   (python3 tb/yosys_estimate.py [--build bates]; not a fit):
+   (python3 tb/yosys_estimate.py [--build bates]; not a fit).  The real fit
+   of bates_c5g needs more DSP and memory blocks than this (150 DSP, 421
+   M10K: Quartus gives many 18 x 18 products a DSP block of their own) and
+   fewer ALMs (16,315):
 
                        heston_c5g      bates_c5g       device
      LUT cells           37 100          39 300        29 080 ALMs (two each)
@@ -95,11 +139,13 @@ First compilation: what to check
               a Bates solve then takes 1.6 times as long; verified)
 
 3. DSP blocks.  Every multiplier is rtl/common/mul_pipe.v with three
-   register stages; check that the 27x36 ones did not end up in logic.
+   register stages; check that the 27x36 ones did not end up in logic, and
+   that no DSP block uses the dedicated shift register chain (the command
+   under "Two things Quartus 24.1 got wrong" must print 0).
 
 4. Timing Analyzer: setup slack at 50 MHz in all corners.  The datapath was
-   pipelined with 100 MHz in mind, but that is an intention - no timing
-   analysis has ever been run.  Likely worst paths if there are any: the
+   pipelined with 100 MHz in mind; the first fit of bates_c5g had 8.46 ns of
+   slack at 50 MHz, a longest path of about 11.5 ns.  Likely worst paths: the
    barrel shifts by the block exponent and the row shift in pde_stencil.v,
    the divider stages in div3_pipe.v, the group-weight normalisation in
    pf_engine.v, and in the Bates build the 54-bit accumulators and the
@@ -113,19 +159,31 @@ First compilation: what to check
    at the same time, on the board and on the simulator, and compares every
    result word, the status words and the cycle counters.  They must be
    identical, because the simulator and the RTL agree bit for bit.  Any
-   difference is a build problem (timing, RAM inference, a pin), not
-   arithmetic.  It ends by timing the link: one observation to the filter and
-   back should take about 3 ms (an estimate; nobody has measured it yet).
+   difference is a build problem (timing, RAM inference, a pin, the tools),
+   not arithmetic.  It ends by timing the link: one observation to the
+   filter and back took 2.0 ms (median; 3.0 ms at the 99th percentile, 3.1
+   ms at most) on the first board.
+
+6. If board_check finds a difference in the PDE engine:
+     python3 host/pde_probe.py            # the model's terms on one at a time: which one differs
+     python3 host/pde_field_probe.py      # the whole grid after one and two steps: where it starts
+   Both run the same solves on the board and on the simulator and keep every
+   word in a .json file.  After the first step the explicit v terms are still
+   zero (the payoff does not depend on v), so a difference there is in the x
+   direction or the implicit v solve; one that appears only after the second
+   step is in the explicit v terms.
 
 100 MHz
 -------
-Only after step 4 shows comfortable slack at 50 MHz:
+Not as the design stands: the first fit of bates_c5g has a longest path of
+about 11.5 ns, and 100 MHz allows 10.  The Timing Analyzer's worst paths
+show what would have to be pipelined first.  After that:
   - in the .qsf of the revision enable the USE_PLL macro and the sys_pll.v
     source line (tb/check_project.py will then report that the two revisions
     differ, which is true),
   - recompile and check timing again (the PLL clock is derived automatically).
-rtl/top/sys_pll.v instantiates the altera_pll primitive directly and is as
-untested as the rest; if Quartus does not accept it, generate "Altera PLL"
+rtl/top/sys_pll.v instantiates the altera_pll primitive directly and has
+never been compiled; if Quartus does not accept it, generate "Altera PLL"
 from the IP catalogue (50 MHz in, 100 MHz out, module name sys_pll, ports
 refclk, rst, outclk_0, locked) and use that file instead.
 The device reports its clock frequency to the host, so nothing changes on

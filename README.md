@@ -36,7 +36,7 @@ What that costs in time is small next to the internet itself:
 |---|---|
 | venue to your computer | tens of milliseconds; Deribit's free trade feed is batched every 100 ms |
 | the computer's own work per trade | 0.06 ms median, 0.2 ms at the 99th percentile (measured, `host/selftest.py`) |
-| USB there and back, and the filter | about 3 ms (estimate: 0.8 ms of bytes at 1 Mbaud, up to 1 ms for USB to take them, 1 to 2 ms for the bridge to hand back the reply, 0.08 ms of filter). **Not measured** - `host/board_check.py` measures it on your board |
+| USB there and back, and the filter | 2.0 ms median, 3.0 ms at the 99th percentile, 3.1 ms at most (measured on the board by `host/board_check.py`, 300 round trips; 0.08 ms of it is the filter) |
 
 The software keeps three kinds of work apart:
 
@@ -53,6 +53,19 @@ The software keeps three kinds of work apart:
 
 ## Status
 
+**Verified on the board.** The Bates build (`bates_c5g`), compiled with
+Quartus Prime Lite 24.1std on Ubuntu 24.04, runs on the C5G:
+`host/board_check.py` finds every result word, status word and cycle count
+identical to the simulator - Heston and Bates solves on both grids, 300
+filter observations, and both engines at once. It calibrates to the live
+Deribit BTC chain and prices it (*A real session*, below). Two things in
+Quartus needed working around, both described in `quartus/README.txt`: the
+fitter runs on one processor (with several it crashed), and the v-direction
+solver has a little logic in front of its multipliers so that Quartus
+cannot feed them through the DSP blocks' input chain. Quartus had built that
+chain one register short, and the board's prices were then a little off
+with moderate parameters and far off with a large vol-of-vol.
+
 **Verified, in simulation.** Every RTL block reproduces an integer Python
 model bit for bit: all table words, the whole field after every segment, all
 particles, every reply byte at the serial pins of both builds, even the
@@ -63,19 +76,15 @@ versions of Python, numpy and scipy that Ubuntu 24.04 ships.
 
 **Not done. Treat everything on this list as untested.**
 
-- The design has **never been through Quartus**: no fit, no timing analysis,
-  no bitstream, no run on a board. The machine it was written on had no
-  Quartus and no board. A Yosys estimate puts each build at about two
-  thirds of the logic, 84 % of the memory blocks and 61 to 76 % of the
-  multipliers (see *Numbers*), so the fit is not a formality.
-  `quartus/README.txt` lists what to check in the first compilation.
-- The software has **never talked to a real exchange or a real serial
-  port**. The machine it was written on could reach neither. Message formats
-  were checked against each venue's documentation, the clients are tested
-  against local servers that speak those formats, the serial code against a
-  pseudo-terminal with the simulator behind it. The first real connection is
-  yours; expect a few minutes of adjustment.
-- `host/setup_ubuntu.sh` was run here only in its report-only mode.
+- The **Heston build** (`heston_c5g`) has not been compiled. Nor has the
+  100 MHz option: the Bates build's longest path is about 11.5 ns, more than
+  a 100 MHz clock allows.
+- **`host/live.py` has not been run on the board**: trades into the filter
+  with chains calibrated in the background. Its trade feeds were checked
+  against each venue's documentation and are tested against local servers
+  that speak those formats; the chain download it shares with `price.py`
+  and the serial link work for real.
+- `host/setup_ubuntu.sh` itself has only been run in its report-only mode.
 - The ITCH reader is written from the specification and tested only on
   files produced by its own encoder.
 
@@ -118,7 +127,14 @@ versions used here (`sudo apt install iverilog verilator`):
 
 `board_check.py` is the acceptance test: the RTL and the simulator agree bit
 for bit, so on a correctly built board every word and every cycle counter
-must match. A difference is a build problem, never rounding.
+must match. A difference is a build problem, never rounding. If it is in the
+PDE engine, two more tools narrow it down, on the board and the simulator
+side by side:
+
+    python3 host/pde_probe.py           # the model's terms switched on one at a time: which one differs
+    python3 host/pde_field_probe.py     # the whole 128 x 64 grid after one and two time steps: where it starts
+
+That is how the one build problem so far was found (`quartus/README.txt`).
 
 `price.py` is the short answer to "price options on the FPGA": the computer
 fetches the chain, the board calibrates and prices, and the table comes back
@@ -141,20 +157,77 @@ it then produces the Heston build's bits, in the Heston build's time
 same chain - `python3 host/calibrate.py --model both` - and the switch is a
 register, per solve.
 
-What does not fit comfortably next to the jump unit is the *larger filter*:
-jump unit plus 4 x 1024 particles comes to an estimated 430 of 446 memory
-blocks, 134 of 150 multipliers and 78 % of the logic
-(`python3 tb/yosys_estimate.py --build bates --pf-p 4`). The Bates build
-therefore carries 2 x 1024, which on a simulated path with jumps tracks as
-well as 4 x 1024 (`python3 model/exp_pf_jumps.py`). The Heston build is for
-when you want the larger filter and no jumps.
+What does not fit next to the jump unit is the *larger filter*: jump unit
+plus 4 x 1024 particles came to an estimated 430 of 446 memory blocks, 134
+of 150 multipliers and 78 % of the logic in Yosys
+(`python3 tb/yosys_estimate.py --build bates --pf-p 4`), and the real fit of
+the Bates build with 2 x 1024 already takes 421 memory blocks and all 150
+DSP blocks. The Bates build therefore carries 2 x 1024, which on a simulated
+path with jumps tracks as well as 4 x 1024 (`python3 model/exp_pf_jumps.py`).
+The Heston build is for when you want the larger filter and no jumps.
 
 ## A real session
 
-`host/data/` holds what Deribit published on two mornings in October 2026.
-Both chains were retrieved through a fetch tool rather than a direct
-download, so the loader re-derives every option price from its quoted
-implied volatility and drops what does not match or is stale.
+**On the board, 8 October, live.** `python3 host/price.py` fetched
+Deribit's whole BTC chain (956 options) at 18:10 UTC on a Thursday and
+calibrated Bates to 256 out-of-the-money quotes in twelve expiries, from 14
+hours to 351 days. Two more calibrations, within six minutes, split the
+chain at a week (`--max-days 14`, `--min-days 7`):
+
+| fit | kappa | theta | sigma | rho | v0 | lam | mu_j | delta | rms, all options | solves | engine time |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| whole chain | 3.98 | 0.179 | 5.48 * | -0.40 | 0.069 | 73 | -0.008 | 0.033 | 2.05 vol pts (800) | 324 | 70 s |
+| up to a week | 30.0 * | 0.005 * | 2.60 | -0.19 | 0.119 | 7.5 | -0.030 | 0.080 | 2.66 vol pts (180) | 193 | 19 s |
+| a week and more | 3.96 | 0.166 | 1.84 | -0.05 | 0.123 | 0.28 | -0.298 | 0.223 | 1.55 vol pts (666) | 242 | 51 s |
+
+\* at the edge of the search range. The whole-chain fit also ends at the
+engine's limit on the jumps' drift (`lam kbar T = -0.5` over the last
+expiry). "All options" are the listed options with at least 0.0003 of time
+value, not only the calibration quotes. Pricing them took one to three more
+solves.
+
+| rms by expiry, vol pts | 0.6 d | 1.6 d | 2.6 d | 3.6 d | 7.6 d | 15 d | 22 d | 50 d | 78 d | 169 d | 260 d | 351 d |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| whole chain | 5.34 | 4.65 | 2.52 | 2.95 | 1.41 | 1.43 | 1.70 | 1.21 | 1.25 | 1.64 | 1.59 | 1.52 |
+| up to a week | 4.30 | 3.27 | 1.68 | 2.59 | 1.83 | | | | | | | |
+| a week and more | | | | | 1.61 | 0.79 | 1.55 | 1.02 | 2.91 | 1.27 | 0.85 | 0.67 |
+
+The misses are the model's, not the board's: for the twelve options the
+whole-chain fit missed most, the closed-form Bates price with the fitted
+parameters gives the board's implied volatility within 0.2 vol points.
+
+From a week out, one parameter set does well, with parameters that make
+sense: variance reverting towards 41 % vol, and rare crashes, one every 3.6
+years of about -26 %. The exception is 25 December, whose deep puts (35 000
+to 45 000) traded at 65 to 80 % vol, steeper than March at the same strikes.
+
+The days around the weekend are what no single parameter set fits. From
+the at-the-money levels that day, the market's forward volatility was
+about 39 % until Saturday morning, 23 % from Saturday to Sunday, 30 % from
+Sunday to Monday and 38 % for the rest of the next week. Bates' expected
+variance can only move steadily towards one long-run level, so the short
+fit ends with mean reversion and long-run variance at the edges of the
+search, and the whole-chain fit buys its short end with 73 small jumps a
+year and a vol-of-vol at its limit. Calibrating the two ends separately is
+the practical answer:
+
+    python3 host/price.py --max-days 15 --out prices_short.csv
+    python3 host/price.py --min-days 7 --out prices_long.csv
+
+(15 keeps the two-week expiry, which the 14 above just missed.) Fitting the
+weekend itself would take a clock in which weekend hours count for less, a
+change to how the host turns dates into model time. That has not been done.
+
+A Bates solve of the whole chain takes 217 ms rather than 100: the explicit
+jump term keeps `lam dt` at or below 1 for the largest jump intensity the
+search may try (100 a year), which stretches the 50 time steps to 108 for a
+chain out to a year.
+
+**Saved chains, on the simulator.** `host/data/` holds what Deribit
+published on two mornings in October 2026. Both chains were retrieved
+through a fetch tool rather than a direct download, so the loader
+re-derives every option price from its quoted implied volatility and drops
+what does not match or is stale.
 
 **Short-dated chain, 6 October** (55 out-of-the-money quotes, six expiries
 from 20 hours to 17 days, median bid-ask half-spread 0.86 vol points):
@@ -253,7 +326,8 @@ closer than ten days, *wide* otherwise.
 Fixed point costs less than 2e-6 in price. Details and the parameter sets:
 `docs/design.md`.
 
-**Speed**, exact cycle counts from simulation, at 50 MHz:
+**Speed**, exact cycle counts from simulation, at 50 MHz. The board's cycle
+counters give the same numbers (`board_check.py` compares them).
 
 | | clock cycles | time |
 |---|---|---|
@@ -261,10 +335,16 @@ Fixed point costs less than 2e-6 in price. Details and the parameter sets:
 | Bates solve, same chain | 5 002 125 | 100 ms |
 | Heston calibration to that chain | 66 solves | 2.3 s |
 | Bates calibration to that chain, from three starting points | 248 solves | 25 s |
+| Bates solve, the whole live chain of 8 October (13 segments, 108 steps, 256 quotes) | 10 845 964 | 217 ms |
+| Bates calibration to it, on the board | 324 solves | 70 s (92 s with the computer's share) |
 | pricing the chain once calibrated | 1 solve per 256 strike-expiry points | |
 | particle filter, one observation | 4 155 (4 159 with jumps) | 83 us |
 
-**Size** (Yosys `synth_intel_alm`, not Quartus; `python3 tb/yosys_estimate.py`):
+**Size.** Quartus' fit of the Bates build: 16 315 of 29 080 ALMs (56 %), 421
+of 446 M10K blocks (94 %) and all 150 DSP blocks. Its first compile, before
+the change to `rtl/pde/pde_pcr.v` described in `quartus/README.txt`, had
+8.46 ns of setup slack at 50 MHz. The Yosys estimate (`synth_intel_alm`,
+`python3 tb/yosys_estimate.py`), for both builds:
 
 | | Heston build | Bates build | device |
 |---|---|---|---|
@@ -273,9 +353,10 @@ Fixed point costs less than 2e-6 in price. Details and the parameter sets:
 | M10K blocks | 374 | 374 | 446 |
 | DSP blocks | 92 | 114 | 150 |
 
-Yosys keeps delay lines in flip-flops where Quartus would use memory, and
-Quartus usually packs logic tighter, so the real numbers will differ in both
-directions. If a build does not fit, the cheap knobs are in
+Quartus packs the logic much tighter than Yosys, puts more delay lines into
+memory blocks and gives many 18 x 18 products a DSP block of their own, so
+the real fit has fewer ALMs and more memory and DSP blocks than the
+estimate. If a build does not fit, the cheap knobs are in
 `quartus/README.txt`.
 
 ## What to expect from it
@@ -297,8 +378,8 @@ number of clock cycles.
     rtl/        common/  pde/  pf/  top/      Verilog-2005; */gen/ is written by model/gen_rtl.py
     tb/         testbenches and their Python runners; run_all.py; check_project.py; yosys_estimate.py
     host/       setup_ubuntu.sh, price.py, live.py, calibrate.py, board_check.py, selftest.py,
-                virtual_board.py, hestonfpga/ (library), data/
-    quartus/    project with two revisions, pins, constraints, first-compilation checklist
+                pde_probe.py, pde_field_probe.py, virtual_board.py, hestonfpga/ (library), data/
+    quartus/    project with two revisions, pins, constraints, compile notes and checklist
     docs/       design.md: how everything works, register maps, what the tests cover;
                 test_report.txt: the last full regression; size_estimates.txt: the Yosys numbers
 # hft_fpga

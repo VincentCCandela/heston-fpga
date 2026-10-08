@@ -313,6 +313,12 @@ follow each other back to back. Neighbours that fall outside a line
 (`j - s < 0`, `j + s > 63`) are whatever the adjacent line left in the delay
 line; their coefficients are exactly zero.
 
+Each multiplier's data operand is zeroed while its sample is not valid.
+That changes no result, but it puts logic between the three taps. Without
+it, Quartus 24.1 built the taps of the first two levels out of the DSP
+blocks' dedicated input chain, and at stride 2 the board behaved as if one
+delay register of that chain were missing (`quartus/README.txt`).
+
 ### Jump unit (`pde_jump.v`, Bates build only)
 
 `J(U)` is a 128 x 128 matrix applied along x to each of the 64 v lines: a
@@ -623,8 +629,8 @@ late.
 
 One observation is 56 to 86 bytes out (most with jump words) and 17 back:
 about 1 ms on the wire at 1 Mbaud, 0.08 ms in the filter, plus the USB
-bridge's timing - an estimated 3 ms in all, which `board_check.py`
-measures on the real thing. The computer's own share is 0.06 to 0.09 ms
+bridge's timing - 2.0 ms in all on the board (median, 3.1 ms at most,
+measured by `board_check.py`). The computer's own share is 0.06 to 0.09 ms
 (median, measured with a device that answers at once).
 
 **Slow path.** A second thread fetches the option chain every
@@ -724,8 +730,17 @@ Not reached: a non-positive denominator in the table builder. It is guarded
 and flagged, but it cannot occur for any register value I could construct,
 so the guard itself is untested.
 
-What has not been done at all - Quartus, a board, a real exchange, a real
-serial port - is in the README under *Status*.
+**On the board** the same principle holds one level up: the board must
+return the simulator's words. `host/board_check.py` compares every result,
+status word and cycle count of a mixed session (Heston and Bates solves on
+both grids, filter bursts, both engines at once). When the PDE engine
+differs, `host/pde_probe.py` switches the model's terms on one at a time and
+`host/pde_field_probe.py` reads the whole field back through the sampler
+(a quote with weights (1, 0, 0, 0) in x and in v returns one grid value)
+after one and after two time steps. That is how the one build problem so
+far was found and pinned to one multiplier operand: a model with exactly
+that fault reproduced every value the board returned. What is still
+untested is in the README under *Status*.
 
 ---
 
