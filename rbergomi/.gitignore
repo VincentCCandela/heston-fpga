@@ -1,0 +1,8 @@
+# Quartus writes these when the rough Bergomi revision is compiled (as quartus/ at the top)
+quartus/db/
+quartus/incremental_db/
+quartus/output_files/
+quartus/*.qws
+quartus/*.log
+__pycache__/
+quartus/c5_pin_model_dump.txt

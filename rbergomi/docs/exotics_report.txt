@@ -1,0 +1,96 @@
+python3 rbergomi/host/exotics_rb.py --chain rbergomi/data/deribit_btc_options_2026-10-09.csv --port auto
+2026-10-09 21:35 UTC, the Terasic C5G on /dev/ttyUSB0, programmed with rbergomi/quartus/output_files/rbergomi_c5g.sof (checksum 0x07EAA76F)
+
+rough Bergomi engine: board on /dev/ttyUSB0; 6 lanes, 8 factors, 50 MHz
+chain deribit_btc_options_2026-10-09.csv: 255 quotes, 11 expiries from 1.0 to 350 days
+fitting the vanillas (262144 paths per solve) ...
+  H 0.010  eta 2.359  rho -0.452  forward vol curve (%) 38.2 22.4 32.0 38.7 33.9 37.5 43.2 44.8 43.2 44.8 47.8   fit: rms 1.23 / max 8.19 vol pts   6 Jacobians, 99 solves, 26.1 s (15.25 s in the engine)   [at a limit of the search: H]   [a trial point raised status 0x6; the optimum's solve is clean]
+pricing at 7, 21, 77, 168 days: 96 steps [32, 22, 24, 18], 262144 paths per solve, 7 solves per model and seed, 4 seeds
+  [rough Bergomi: status 0x6 (datapath saturated) in the solves of seed(s) 0, 1, 3 of 4.  The datapath's edge: path-steps with a variance above V h = 32 or a forward below 2^-32 F_0, whose forward is ~0 either way (rbergomi/docs/design.md 7.5)]
+
+7 days: the market's at-the-money vol 32.3 %, the model's variance swap vol 35.8 %, sd 0.0498
+                                                        rough Bergomi        Black-Scholes
+  call, strike 1 (vanilla)                         0.01746 +- 0.00002   0.01787 +- 0.00001
+  up-and-out call, strike 1, barrier e^1.5sd       0.01190 +- 0.00001   0.01175 +- 0.00001
+  up-and-in call, the same                         0.00556 +- 0.00001   0.00612 +- 0.00000
+  put, strike 1 (vanilla)                          0.01745 +- 0.00003   0.01788 +- 0.00001
+  down-and-out put, strike 1, barrier e^-1.5sd     0.00978 +- 0.00001   0.01175 +- 0.00001
+  down-and-in put, the same                        0.00767 +- 0.00002   0.00613 +- 0.00001
+  double no-touch, e^-1.5sd and e^1.5sd            0.86286 +- 0.00016   0.84557 +- 0.00017
+  one-touch up, e^sd                               0.14486 +- 0.00051   0.21901 +- 0.00037
+  one-touch down, e^-sd                            0.17738 +- 0.00031   0.23147 +- 0.00036
+  floating-strike lookback call, E[F_T - min]      0.02727 +- 0.00002   0.03101 +- 0.00000
+  floating-strike lookback put, E[max - F_T]       0.02637 +- 0.00003   0.03171 +- 0.00000
+  lookback call on the maximum, strike e^sd        0.00444 +- 0.00001   0.00505 +- 0.00001
+  lookback put on the minimum, strike e^-sd        0.00582 +- 0.00001   0.00474 +- 0.00001
+  Asian call, strike 1 (every step a fixing)       0.00977 +- 0.00001   0.00985 +- 0.00001
+  Asian put, strike 1                              0.00976 +- 0.00001   0.00985 +- 0.00001
+  forward-start vol %, strike e^-sdf/2                  33.42 +- 0.04        32.26 +- 0.02
+  forward-start vol %, at the money                     31.51 +- 0.04        32.25 +- 0.02
+  forward-start vol %, strike e^sdf/2                   31.40 +- 0.03        32.25 +- 0.02
+
+21 days: the market's at-the-money vol 32.5 %, the model's variance swap vol 35.8 %, sd 0.0860; forward-start window from 7 days, sd 0.0701
+                                                        rough Bergomi        Black-Scholes
+  call, strike 1 (vanilla)                         0.03050 +- 0.00006   0.03122 +- 0.00004
+  up-and-out call, strike 1, barrier e^1.5sd       0.02071 +- 0.00002   0.02016 +- 0.00003
+  up-and-in call, the same                         0.00978 +- 0.00005   0.01106 +- 0.00002
+  put, strike 1 (vanilla)                          0.03063 +- 0.00005   0.03121 +- 0.00003
+  down-and-out put, strike 1, barrier e^-1.5sd     0.01697 +- 0.00001   0.02014 +- 0.00002
+  down-and-in put, the same                        0.01366 +- 0.00006   0.01107 +- 0.00001
+  double no-touch, e^-1.5sd and e^1.5sd            0.85515 +- 0.00005   0.83823 +- 0.00011
+  one-touch up, e^sd                               0.15033 +- 0.00034   0.22139 +- 0.00029
+  one-touch down, e^-sd                            0.19247 +- 0.00016   0.24301 +- 0.00031
+  floating-strike lookback call, E[F_T - min]      0.04891 +- 0.00006   0.05486 +- 0.00002
+  floating-strike lookback put, E[max - F_T]       0.04788 +- 0.00007   0.05715 +- 0.00002
+  lookback call on the maximum, strike e^sd        0.00806 +- 0.00004   0.00935 +- 0.00001
+  lookback put on the minimum, strike e^-sd        0.01013 +- 0.00004   0.00836 +- 0.00001
+  Asian call, strike 1 (every step a fixing)       0.01399 +- 0.00002   0.01399 +- 0.00001
+  Asian put, strike 1                              0.01400 +- 0.00002   0.01399 +- 0.00001
+  forward-start vol %, strike e^-sdf/2                  32.57 +- 0.04        32.68 +- 0.03
+  forward-start vol %, at the money                     30.09 +- 0.05        32.70 +- 0.05
+  forward-start vol %, strike e^sdf/2                   30.52 +- 0.05        32.69 +- 0.03
+
+77 days: the market's at-the-money vol 36.9 %, the model's variance swap vol 41.9 %, sd 0.1926; forward-start window from 21 days, sd 0.1724
+                                                        rough Bergomi        Black-Scholes
+  call, strike 1 (vanilla)                         0.06703 +- 0.00009   0.06759 +- 0.00008
+  up-and-out call, strike 1, barrier e^1.5sd       0.04600 +- 0.00006   0.04553 +- 0.00006
+  up-and-in call, the same                         0.02103 +- 0.00010   0.02206 +- 0.00014
+  put, strike 1 (vanilla)                          0.06705 +- 0.00006   0.06759 +- 0.00005
+  down-and-out put, strike 1, barrier e^-1.5sd     0.03789 +- 0.00005   0.04553 +- 0.00007
+  down-and-in put, the same                        0.02916 +- 0.00007   0.02206 +- 0.00011
+  double no-touch, e^-1.5sd and e^1.5sd            0.85985 +- 0.00027   0.85517 +- 0.00076
+  one-touch up, e^sd                               0.13239 +- 0.00017   0.19518 +- 0.00028
+  one-touch down, e^-sd                            0.19603 +- 0.00041   0.24061 +- 0.00008
+  floating-strike lookback call, E[F_T - min]      0.10516 +- 0.00006   0.11660 +- 0.00003
+  floating-strike lookback put, E[max - F_T]       0.10732 +- 0.00011   0.12747 +- 0.00007
+  lookback call on the maximum, strike e^sd        0.01838 +- 0.00010   0.02010 +- 0.00008
+  lookback put on the minimum, strike e^-sd        0.02003 +- 0.00005   0.01570 +- 0.00005
+  Asian call, strike 1 (every step a fixing)       0.02162 +- 0.00003   0.02140 +- 0.00002
+  Asian put, strike 1                              0.02166 +- 0.00002   0.02140 +- 0.00002
+  forward-start vol %, strike e^-sdf/2                  39.59 +- 0.05        38.46 +- 0.04
+  forward-start vol %, at the money                     36.84 +- 0.03        38.43 +- 0.05
+  forward-start vol %, strike e^sdf/2                   37.29 +- 0.04        38.45 +- 0.05
+
+168 days: the market's at-the-money vol 37.8 %, the model's variance swap vol 42.6 %, sd 0.2892; forward-start window from 77 days, sd 0.2158
+                                                        rough Bergomi        Black-Scholes
+  call, strike 1 (vanilla)                         0.10090 +- 0.00035   0.10195 +- 0.00008
+  up-and-out call, strike 1, barrier e^1.5sd       0.06900 +- 0.00010   0.06806 +- 0.00009
+  up-and-in call, the same                         0.03189 +- 0.00036   0.03389 +- 0.00014
+  put, strike 1 (vanilla)                          0.10073 +- 0.00012   0.10199 +- 0.00004
+  down-and-out put, strike 1, barrier e^-1.5sd     0.05690 +- 0.00002   0.06807 +- 0.00008
+  down-and-in put, the same                        0.04383 +- 0.00011   0.03391 +- 0.00009
+  double no-touch, e^-1.5sd and e^1.5sd            0.85338 +- 0.00042   0.84955 +- 0.00036
+  one-touch up, e^sd                               0.12787 +- 0.00027   0.18901 +- 0.00027
+  one-touch down, e^-sd                            0.21276 +- 0.00044   0.25832 +- 0.00045
+  floating-strike lookback call, E[F_T - min]      0.15640 +- 0.00013   0.17303 +- 0.00003
+  floating-strike lookback put, E[max - F_T]       0.16653 +- 0.00034   0.19824 +- 0.00004
+  lookback call on the maximum, strike e^sd        0.02958 +- 0.00030   0.03289 +- 0.00006
+  lookback put on the minimum, strike e^-sd        0.02823 +- 0.00008   0.02267 +- 0.00001
+  Asian call, strike 1 (every step a fixing)       0.03010 +- 0.00006   0.02966 +- 0.00003
+  Asian put, strike 1                              0.03013 +- 0.00003   0.02966 +- 0.00002
+  forward-start vol %, strike e^-sdf/2                  37.95 +- 0.05        38.35 +- 0.04
+  forward-start vol %, at the money                     34.98 +- 0.14        38.32 +- 0.05
+  forward-start vol %, strike e^sdf/2                   35.88 +- 0.14        38.33 +- 0.06
+
+56 solves in 17.6 s, 4.72 s of it in the engine; 44 s in all
+wrote exotics_rb.csv

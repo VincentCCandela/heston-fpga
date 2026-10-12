@@ -1,0 +1,81 @@
+python3 rbergomi/host/board_check_rb.py --fit
+2026-10-10 00:10 UTC, the Terasic C5G on /dev/ttyUSB0, programmed with rbergomi/quartus/output_files/rbergomi_c5g.sof (checksum 0x07EAA76F)
+
+rough Bergomi build on the board on /dev/ttyUSB0: 6 lanes, 8 factors, 32 paths per lane in flight, 50 MHz
+  the session on the device:
+    short-dated chain (6 Oct), its fit: 6 expiries, 105 steps, 16512 paths, status 0x02, 293766 clocks (0.27 s)
+    4 Oct chain, its fit: 8 expiries, 136 steps, 16512 paths, status 0x02, 380618 clocks (0.36 s)
+    equity-like, textbook step, no antithetic pairs: 3 expiries, 87 steps, 8256 paths, status 0x02, 121821 clocks (0.14 s)
+    16 expiries: 16 expiries, 98 steps, 4224 paths, status 0x02, 78426 clocks (0.70 s)
+    1024 steps: 2 expiries, 1024 steps, 1152 paths, status 0x02, 197854 clocks (0.13 s)
+    one batch: 1 expiries, 32 steps, 192 paths, status 0x02, 1725 clocks (0.05 s)
+    every path in the end bins: 2 expiries, 57 steps, 2112 paths, status 0x02, 21340 clocks (0.09 s)
+    datapath saturated: 2 expiries, 18 steps, 2112 paths, status 0x06, 7612 clocks (0.09 s)
+    register words that drive every clamp: 2 expiries, 57 steps, 2112 paths, status 0x16, 21340 clocks (0.09 s)
+    overrun: a segment shorter than the lanes: 3 expiries, 30 steps, 2112 paths, status 0x0a, 12381 clocks (0.01 s)
+    path statistics: every key, windows, barriers, knocked paths: 4 expiries, 93 steps, 16512 paths, status 0x02, 261250 clocks (0.35 s)
+    path statistics: 16 expiries, knocked paths left out: 16 expiries, 98 steps, 4224 paths, status 0x02, 78426 clocks (0.70 s)
+    path statistics saturated: 2 expiries, 57 steps, 2112 paths, status 0x36, 21340 clocks (0.09 s)
+    the kernel with a cutoff (a fit's shape, 9 Oct chain's dates): 11 expiries, 175 steps, 16512 paths, status 0x02, 490256 clocks (0.49 s)
+    the first solve again: 6 expiries, 105 steps, 16512 paths, status 0x02, 293766 clocks (0.27 s)
+    192 quotes in 16 expiries through the client: status 0x02, 145290 clocks, 4 transfers (0.10 s)
+    a path solve through the client, every histogram: 16 histograms, status 0x02, 219594 clocks, 1 transfer(s) (0.68 s)
+  device against simulator:
+  ok   identification: top registers: 3 words identical
+  ok   identification: engine ID, CAPS: 2 words identical
+  ok   short-dated chain (6 Oct), its fit: status, cycles: 2 words identical
+  ok   short-dated chain (6 Oct), its fit: registers 1..9: 9 words identical
+  ok   short-dated chain (6 Oct), its fit: histograms: 6138 words identical
+  ok   4 Oct chain, its fit: status, cycles: 2 words identical
+  ok   4 Oct chain, its fit: registers 1..9: 9 words identical
+  ok   4 Oct chain, its fit: histograms: 8184 words identical
+  ok   equity-like, textbook step, no antithetic pairs: status, cycles: 2 words identical
+  ok   equity-like, textbook step, no antithetic pairs: registers 1..9: 9 words identical
+  ok   equity-like, textbook step, no antithetic pairs: histograms: 3069 words identical
+  ok   16 expiries: status, cycles: 2 words identical
+  ok   16 expiries: registers 1..9: 9 words identical
+  ok   16 expiries: histograms: 16368 words identical
+  ok   1024 steps: status, cycles: 2 words identical
+  ok   1024 steps: registers 1..9: 9 words identical
+  ok   1024 steps: histograms: 2046 words identical
+  ok   one batch: status, cycles: 2 words identical
+  ok   one batch: registers 1..9: 9 words identical
+  ok   one batch: histograms: 1023 words identical
+  ok   every path in the end bins: status, cycles: 2 words identical
+  ok   every path in the end bins: registers 1..9: 9 words identical
+  ok   every path in the end bins: histograms: 2046 words identical
+  ok   datapath saturated: status, cycles: 2 words identical
+  ok   datapath saturated: registers 1..9: 9 words identical
+  ok   datapath saturated: histograms: 2046 words identical
+  ok   register words that drive every clamp: status, cycles: 2 words identical
+  ok   register words that drive every clamp: registers 1..9: 9 words identical
+  ok   register words that drive every clamp: histograms: 2046 words identical
+  ok   overrun: a segment shorter than the lanes: status, cycles: 2 words identical
+  ok   overrun: a segment shorter than the lanes: registers 1..9: 9 words identical
+  ok   path statistics: every key, windows, barriers, knocked paths: status, cycles: 2 words identical
+  ok   path statistics: every key, windows, barriers, knocked paths: registers 1..9: 9 words identical
+  ok   path statistics: every key, windows, barriers, knocked paths: histograms: 8184 words identical
+  ok   path statistics: 16 expiries, knocked paths left out: status, cycles: 2 words identical
+  ok   path statistics: 16 expiries, knocked paths left out: registers 1..9: 9 words identical
+  ok   path statistics: 16 expiries, knocked paths left out: histograms: 16368 words identical
+  ok   path statistics saturated: status, cycles: 2 words identical
+  ok   path statistics saturated: registers 1..9: 9 words identical
+  ok   path statistics saturated: histograms: 2046 words identical
+  ok   the kernel with a cutoff (a fit's shape, 9 Oct chain's dates): status, cycles: 2 words identical
+  ok   the kernel with a cutoff (a fit's shape, 9 Oct chain's dates): registers 1..9: 9 words identical
+  ok   the kernel with a cutoff (a fit's shape, 9 Oct chain's dates): histograms: 11253 words identical
+  ok   the first solve again: status, cycles: 2 words identical
+  ok   the first solve again: registers 1..9: 9 words identical
+  ok   the first solve again: histograms: 6138 words identical
+  ok   192 quotes in 16 expiries through the client: status, cycles, transfers: 3 words identical
+  ok   192 quotes in 16 expiries through the client: implied vols: 192 words identical
+  ok   a path solve through the client, every histogram: status, cycles, transfers: 3 words identical
+  ok   a path solve through the client, every histogram: histograms: 8192 words identical
+  session: 4.7 s on the device, 2.4 s on the simulator (24258 bytes sent, 419613 received)
+the board and the simulator agree word for word
+  a calibration solve of the short-dated chain (55 quotes, 105 steps, 16 512 paths): median 34.8 ms there and back, of which 5.88 ms in the engine; 1 transfer(s) per solve
+  one register read there and back: median 1.00 ms, longest 1.11 ms
+  device   : H 0.010  eta 2.521  rho +0.013  forward vol curve (%) 31.2 34.3 35.9 34.4 36.8 35.5   fit: rms 0.81 / max 2.30 vol pts   6 Jacobians, 71 solves, 3.0 s (0.42 s in the engine)   [at a limit of the search: H]
+  simulator: H 0.010  eta 2.521  rho +0.013  forward vol curve (%) 31.2 34.3 35.9 34.4 36.8 35.5   fit: rms 0.81 / max 2.30 vol pts   6 Jacobians, 71 solves, 16.3 s (0.42 s in the engine)   [at a limit of the search: H]
+  ok   the two fits are identical; 5 times faster on the device
+exit status 0
