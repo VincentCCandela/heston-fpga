@@ -113,6 +113,27 @@ def puts_bates(xs, tau, v0, kappa, theta, sigma, rho, lam=0.0, mu_j=0.0, delta=0
     return 1.0 - np.exp(0.5 * xs) / np.pi * val
 
 
+def puts_bates_terms(xs, tau, v0, kappa, theta, sigma, rho, terms):
+    """puts_bates with a jump term structure: terms is a list of (Lam, mu_j, delta), each a law
+    with Lam expected jumps up to this expiry (an interval's lam times its length).  The jumps
+    of different intervals are independent of each other and of the variance, so the jump
+    factor of the characteristic function is the product of the terms' factors."""
+    xs = np.asarray(xs, dtype=float)
+    if tau <= 0.0:
+        return np.maximum(1.0 - np.exp(xs), 0.0)
+
+    def integrand(u):
+        z = u - 0.5j
+        cf = heston_cf(z, tau, v0, kappa, theta, sigma, rho)
+        for lt, mu_j, delta in terms:
+            if lt > 0.0:
+                cf = cf * jump_cf(z, 1.0, lt, mu_j, delta)
+        return (np.exp(1j * u * xs) * cf).real / (u * u + 0.25)
+
+    val, _ = integrate.quad_vec(integrand, 0.0, np.inf, epsabs=1e-12, epsrel=1e-10, limit=2000)
+    return 1.0 - np.exp(0.5 * xs) / np.pi * val
+
+
 def put_merton(x, tau, vol, lam, mu_j, delta, nmax=250):
     """Merton (1976) jump-diffusion put as a Poisson mixture of Black prices:
     the sigma -> 0, v0 = theta limit of Bates, used as an independent check

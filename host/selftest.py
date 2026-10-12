@@ -2,8 +2,8 @@
 """Checks of the host software, all on the bit-accurate simulator of the
 FPGA (no board, no network).
 
-    python3 host/selftest.py            # everything, about ten minutes
-    python3 host/selftest.py --quick    # skips the full calibrations, about two minutes
+    python3 host/selftest.py            # everything, about fourteen minutes
+    python3 host/selftest.py --quick    # skips the full calibrations, about six minutes
 
 Both builds of the bitstream are simulated: "heston" (no jump unit, filter
 4 x 1024) and "bates" (jump unit, jump-aware filter 2 x 1024).
@@ -39,6 +39,9 @@ from pf_float import FloatPF, simulate_bates, simulate_heston               # no
 
 CHAIN = os.path.join(HERE, "data", "deribit_btc_options_2026-10-04.csv")
 CHAIN_SHORT = os.path.join(HERE, "data", "deribit_btc_options_2026-10-06_short.csv")
+CHAIN_BTC = os.path.join(HERE, "data", "deribit_btc_options_2026-10-11.csv")      # whole chains
+CHAIN_ETH = os.path.join(HERE, "data", "deribit_eth_options_2026-10-11.csv")
+CHAIN_ZIGZAG = os.path.join(HERE, "data", "deribit_btc_options_2026-10-12_1717.csv")   # mids zig-zag near the money
 BARS = os.path.join(HERE, "data", "deribit_btc_perp_1m_2026-10-04.csv")
 results = []
 
@@ -269,6 +272,219 @@ def test_calibration_bates(link_b, quick):
           and abs(d["v0"]) < 0.006 and res.clamped == 0,
           f"{res.solves} solves on the {cl.g.name} grid, rms {res.rmse_vol * 100:.3f} vol points; engine minus closed "
           f"form: " + " ".join(f"{n} {e:+.4f}" for n, e in d.items()))
+
+
+def test_otm_and_clock(link_b, quick):
+    """Calls above the forward from the mirrored solve; the business-time clock."""
+    # a chain out to a year with far wings, at parameters like a BTC fit's (vol-of-vol at its bound, many
+    # small jumps): the put solve's parity calls lose vol points far above the forward
+    par = dict(kappa=8.5, theta=0.149, sigma=5.5, rho=-0.24, v0=0.045, lam=100.0, mu_j=0.0008, delta=0.025)
+    T = np.array([1, 7, 49, 168, 350]) / 365.0
+    x, ei = [], []
+    for k, tau in enumerate(T):
+        for z in (-2.5, -1.8, -1.0, -0.3, 0.3, 1.0, 1.8, 2.5):
+            x.append(-z * 0.38 * math.sqrt(tau)); ei.append(k)            # z: standard deviations above F
+    x, ei = np.array(x), np.array(ei)
+    cf = calib.ClosedFormPricer()
+    cf.load_chain(T, x, ei)
+    pc, dc = cf.solve(**par)
+    worst = {}
+    for otm in (False, True):
+        cl = pde.PdeClient(link_b, otm=otm)
+        cl.load_chain(T, x, ei, lam_max=100.0)
+        pe, de = cl.solve(**par)
+        worst[otm] = (vol_points(pe, pc, x, T[ei]).max(), np.abs(de - dc).max() / np.abs(dc).max(), cl.last_cycles)
+    check("calls far above the forward from the mirrored solve (put-call symmetry)",
+          worst[True][0] < 0.3 and worst[False][0] > 3 * worst[True][0] and worst[True][1] < 0.02
+          and worst[True][2] == 2 * worst[False][2],
+          f"worst error against the closed form {worst[False][0]:.2f} vol points by parity, {worst[True][0]:.2f} "
+          f"from the mirrored solve, at twice the engine time; d/dv0 within {worst[True][1] * 100:.1f} %")
+
+    # the clock: the engine at business times = the closed form there; the clock's Jacobian column from
+    # one solve against a finite difference per speed; a fit that recovers a known clock
+    hp = dict(kappa=3.0, theta=0.30, sigma=1.5, rho=-0.3, v0=0.12)
+    Tc = np.array([1, 2, 3, 7, 14, 30]) / 365.0
+    speeds = np.array([1.0, 0.3, 0.6, 1.2, 0.9])
+    B = calib.clock_from_speeds(Tc, speeds)
+    xc, ec = [], []
+    for k, tau in enumerate(Tc):
+        for z in (-1.5, -0.5, 0.0, 0.5, 1.5):
+            xc.append(-z * 0.35 * math.sqrt(tau)); ec.append(k)
+    xc, ec = np.array(xc), np.array(ec)
+    cf.load_chain(Tc, xc, ec)
+    cl = pde.PdeClient(link_b, otm=True)
+    cl.load_chain(Tc, xc, ec, clock=True)
+    pe, _ = cl.solve(**hp, clock=B)
+    pc, _ = cf.solve(**hp, clock=B)
+    ec_err = vol_points(pe, pc, xc, Tc[ec]).max()
+    cal_err = vol_points(cl.solve(**hp)[0], cf.solve(**hp)[0], xc, Tc[ec]).max()
+    eps = calib.CLOCK_BUMP
+    drdB = (cf.solve(**hp, clock=B * (1 + eps))[0] - pc) / (eps * B[ec])
+    dT = np.diff(np.concatenate([[0.0], Tc]))
+    J1 = drdB[:, None] * dT[None, :len(speeds)] * (np.arange(len(speeds))[None, :] <= ec[:, None])
+    J2 = np.zeros_like(J1)
+    for j in range(len(speeds)):
+        a = speeds.copy()
+        a[j] *= 1.0 + eps
+        J2[:, j] = (cf.solve(**hp, clock=calib.clock_from_speeds(Tc, a))[0] - pc) / (eps * speeds[j])
+    jerr = np.abs(J1 - J2).max() / np.abs(J2).max()
+    cs = market.CalibSet([f"q{n}" for n in range(len(xc))], Tc, ec, xc, pc,
+                         np.exp(xc) * np.sqrt(Tc[ec]) * 0.3, np.full(len(xc), 0.35), np.full(len(xc), np.nan))
+    res = calib.calibrate(calib.ClosedFormPricer(), cs, dict(kappa=2.0, theta=0.35, sigma=1.2, rho=-0.1, v0=0.15),
+                          clock=True, max_solves=600)
+    serr = np.abs(res.speeds - speeds).max()
+    check("a business-time clock: the engine against the closed form, the clock's Jacobian, a known clock recovered",
+          ec_err < 0.5 and jerr < 0.05 and serr < 0.01 and res.rmse_vol < 1e-4,
+          f"worst engine error {ec_err:.2f} vol points with the clock ({cal_err:.2f} on the calendar); one-solve "
+          f"Jacobian within {jerr * 100:.1f} % of a solve per speed; fit: speeds within {serr:.4f}, rms "
+          f"{res.rmse_vol * 100:.4f} vol points in {res.solves} solves")
+
+    # refusals leave the device as it was; a chain thinned to the quote table keeps every expiry
+    before, _ = cl.solve(**hp, clock=B)
+    errs = []
+    for what, fn in (("a clock too fast for the damping steps", lambda: cl.solve(**hp, clock=B * 20.0)),
+                     ("a clock that runs backwards", lambda: cl.solve(**hp, clock=B[::-1])),
+                     ("a clock of the wrong length", lambda: cl.solve(**hp, clock=B[:-1]))):
+        try:
+            fn()
+            errs.append(what)
+        except ValueError:
+            pass
+    after, _ = cl.solve(**hp, clock=B)
+    now = dt.datetime(2026, 10, 9, 7, 0, tzinfo=dt.timezone.utc)
+    rows = []
+    for d in range(12):
+        exp = now.replace(hour=8) + dt.timedelta(days=1 + 9 * d)
+        tau = (exp - now).total_seconds() / market.YEAR_SECONDS
+        for m in np.linspace(-1.5, 1.5, 41):
+            K = round(80000.0 * math.exp(m * 0.4 * math.sqrt(tau)))
+            call = K >= 80000.0
+            mark = market.black_btc(80000.0, K, tau, 0.4, call)
+            rows.append(market.OptionRow(f"BTC-{exp:%d%b%y}-{K}-{'C' if call else 'P'}".upper(), exp, float(K), call,
+                                         80000.0, mark, None, None, 0.4, 0.0))
+    big = market.build_calib_set(rows, now, min_days=0.5)
+    per = np.bincount(big.expiry_index)
+    check("refused clocks leave the device as it was; a chain thinned to 256 quotes keeps every expiry",
+          not errs and np.array_equal(before, after) and len(big) <= 256 and len(per) == 12 and per.min() >= 20,
+          ("three refusals" if not errs else "accepted: " + ", ".join(errs)) +
+          f"; {len(rows)} rows -> {len(big)} quotes in {len(per)} expiries ({per.min()} to {per.max()} each)")
+
+
+def test_jump_terms(link_b, quick):
+    """A jump term structure: an intensity per expiry interval (one law), a law per interval
+    (MODE bit 2), against the closed form; the device's state across kinds of solve; a fit."""
+    hp = dict(kappa=3.0, theta=0.20, sigma=1.5, rho=-0.3, v0=0.12)
+    T = np.array([1, 3, 7, 21, 63, 182]) / 365.0
+    x, ei = [], []
+    for k, tau in enumerate(T):
+        for z in (-2.0, -1.0, -0.3, 0.3, 1.0, 2.0):
+            x.append(-z * 0.4 * math.sqrt(tau)); ei.append(k)
+    x, ei = np.array(x), np.array(ei)
+    lam = np.array([60.0, 4.0, 0.0, 20.0, 1.5, 8.0])
+    mu = np.array([0.01, -0.12, 0.0, -0.02, -0.08, 0.02])
+    de = np.array([0.03, 0.15, 0.1, 0.05, 0.25, 0.04])
+    B = calib.clock_from_speeds(T, [0.8, 0.5, 1.2, 0.9, 1.1])
+    cf = calib.ClosedFormPricer()
+    cf.load_chain(T, x, ei)
+    cl = pde.PdeClient(link_b, otm=True)
+    cl.load_chain(T, x, ei, lam_max=100.0, clock=True)
+    worst, same = {}, True
+    for what, (l_, m_, d_) in (("law", (lam, mu, de)), ("intensity", (lam, -0.02, 0.05))):
+        pe, _ = cl.solve(**hp, lam=l_, mu_j=m_, delta=d_, clock=B)
+        pc, _ = cf.solve(**hp, lam=l_, mu_j=np.broadcast_to(m_, len(T)), delta=np.broadcast_to(d_, len(T)), clock=B)
+        worst[what] = vol_points(pe, pc, x, T[ei]).max()
+        cl.solve(**hp, lam=30.0, mu_j=-0.01, delta=0.04, clock=B)        # one law, then Heston, then again
+        cl.solve(**hp, clock=B)
+        again, _ = cl.solve(**hp, lam=l_, mu_j=m_, delta=d_, clock=B)
+        same &= np.array_equal(again, pe)
+    errs = []
+    for why, kw in (("a frame drift beyond the engine", dict(lam=np.full(len(T), 100.0), mu_j=np.full(len(T), 0.3),
+                                                              delta=np.full(len(T), 0.1))),
+                    ("a law per interval on one interval too many", dict(lam=np.ones(len(T) + 1), mu_j=0.0, delta=0.1))):
+        try:
+            cl.solve(**hp, clock=B, **kw)
+            errs.append(why)
+        except ValueError:
+            pass
+    after, _ = cl.solve(**hp, lam=lam, mu_j=-0.02, delta=0.05, clock=B)
+    ok = worst["law"] < 0.3 and worst["intensity"] < 0.3 and same and not errs and cl.seg_laws
+    check("a jump term structure: a law or an intensity per expiry interval, against the closed form", ok,
+          f"worst error {worst['law']:.2f} vol points with a law per interval, {worst['intensity']:.2f} with an "
+          f"intensity per interval; the same prices after one-law and Heston solves: {same}; "
+          + ("refusals: both" if not errs else "accepted: " + ", ".join(errs)))
+    # a fit that recovers a known term structure (closed form: seconds)
+    cs = market.CalibSet([f"q{n}" for n in range(len(x))], T, ei, x,
+                         cf.solve(**hp, lam=lam, mu_j=np.full(len(T), -0.02), delta=np.full(len(T), 0.05))[0],
+                         np.exp(x) * np.sqrt(T[ei]) * 0.35, np.full(len(x), 0.4), np.full(len(x), np.nan))
+    start = dict(hp, lam=10.0, mu_j=-0.01, delta=0.06)
+    res = calib.calibrate(calib.ClosedFormPricer(), cs, start, model="bates", jumps="intensity",
+                          max_solves=200 if quick else 600)
+    err = np.abs(res.params["lam"] - lam)
+    ok = res.rmse_vol < 2e-4 and err[lam > 1.0].max() < 0.1 * lam[lam > 1.0].max()
+    check("calibration with an intensity per expiry interval (one solve for all of them per Jacobian)", ok,
+          f"rms {res.rmse_vol * 100:.4f} vol points in {res.solves} solves; intensities "
+          + " ".join(f"{a:.1f}" for a in res.params["lam"]) + " (true " + " ".join(f"{a:g}" for a in lam) + ")")
+
+
+def test_law_fit(quick):
+    """A law per expiry interval on a clock, closed form: the Jacobian the optimiser gets (the frame's
+    drift as variables, the clock's columns from one solve) against finite differences; a fit."""
+    hp = dict(kappa=3.0, theta=0.20, sigma=1.5, rho=-0.3, v0=0.12)
+    T = np.array([1, 3, 7, 21, 63, 182]) / 365.0
+    x, ei = [], []
+    for k, tau in enumerate(T):
+        for z in (-2.0, -1.0, -0.3, 0.3, 1.0, 2.0):
+            x.append(-z * 0.4 * math.sqrt(tau)); ei.append(k)
+    x, ei = np.array(x), np.array(ei)
+    lam = np.array([60.0, 4.0, 0.5, 20.0, 1.5, 8.0])
+    mu = np.array([0.01, -0.12, 0.0, -0.02, -0.08, 0.02])
+    de = np.array([0.03, 0.15, 0.1, 0.05, 0.25, 0.04])
+    sp = np.array([0.8, 0.5, 1.2, 0.9, 1.1])
+    cf = calib.ClosedFormPricer()
+    cf.load_chain(T, x, ei)
+    p = cf.solve(**hp, lam=lam, mu_j=mu, delta=de, clock=calib.clock_from_speeds(T, sp))[0]
+    cs = market.CalibSet([f"q{n}" for n in range(len(x))], T, ei, x, p, np.exp(x) * np.sqrt(T[ei]) * 0.35,
+                         np.full(len(x), 0.4), np.full(len(x), np.nan))
+    names = calib.model_names("bates", len(T), "law")
+    near = dict(hp, **{f"lam{i}": lam[i] * 1.1 for i in range(len(T))},
+                **{f"mu_j{i}": mu[i] + 0.01 for i in range(len(T))},
+                **{f"delta{i}": de[i] * 1.05 for i in range(len(T))})
+    got = {}
+
+    def capture(fun, y0, jac, bounds, **kw):      # the optimiser's view, without running it
+        got.update(fun=fun, jac=jac, y0=y0)
+        raise calib._Budget
+
+    saved = calib.least_squares, calib.Box.bumps
+    calib.least_squares, calib.Box.bumps = capture, lambda self, par: 1e-6 * (self.hi - self.lo)
+    try:
+        try:
+            calib._run(cf, cs, names, np.concatenate([[near[n] for n in names], sp * 1.05]), 10 ** 6, 1e-6,
+                       False, len(T) - 1, 1, calib.SHIFT_ACCURATE)
+        except ValueError:                        # stopped before its first point: expected
+            pass
+        fun, jac, y0 = got["fun"], got["jac"], got["y0"]
+        fun(y0)
+        J = jac(y0)
+        err = []
+        for k in range(len(y0)):
+            e = np.zeros(len(y0))
+            e[k] = 1e-6 * max(abs(y0[k]), 1e-3)
+            fd = (fun(y0 + e) - fun(y0 - e)) / (2.0 * e[k])
+            err.append(np.abs(J[:, k] - fd).max() / max(np.abs(fd).max(), 1e-12))
+    finally:
+        calib.least_squares, calib.Box.bumps = saved
+    check("a law per interval on a clock: the optimiser's Jacobian against finite differences", max(err) < 0.01,
+          f"largest column error {max(err) * 100:.2f} % (drift variables in place of the means, the clock's "
+          f"columns from one solve)")
+    start = dict(hp, lam=10.0, mu_j=-0.01, delta=0.06)
+    res = calib.calibrate(cf, cs, start, model="bates", jumps="law", clock=True, max_solves=300 if quick else 1500)
+    drift = np.cumsum(res.params["lam"] * np.expm1(res.params["mu_j"] + 0.5 * res.params["delta"] ** 2)
+                      * np.diff(np.concatenate([[0.0], res.clock])))
+    ok = res.rmse_vol < (0.002 if quick else 0.001) and np.abs(drift).max() <= calib.SHIFT_ACCURATE + 1e-9
+    check("calibration with a law per expiry interval and a clock (Broyden-updated laws, drift boxed)", ok,
+          f"rms {res.rmse_vol * 100:.4f} vol points in {res.solves} solves, {res.iterations} Jacobians; "
+          f"largest frame drift {np.abs(drift).max():.2f}")
 
 
 def test_chain(link, quick):
@@ -601,15 +817,17 @@ def test_live_loop(build, extra=(), chain=CHAIN, what="Heston"):
     link2, info2 = session.connect(None, build=build)
     rows, now = market.read_snapshot(chain)
     cs = market.build_calib_set(rows, now, min_days=args.min_days)
-    cl2 = pde.PdeClient(link2)
+    cl2 = pde.PdeClient(link2, otm=not args.no_otm)
     alone, first = None, None
     for _ in range(runner.n_fits):              # each calibration starts from the one before, as in the loop
         alone = calib.calibrate(cl2, cs, alone.params if alone else None, max_solves=6, model=what.lower(),
-                                screen_solves=6)
+                                screen_solves=6, clock=args.clock == "fit",
+                                clock_start=alone.clock if alone else None)
         first = first or alone
     f2 = pf.PfClient(link2)
     f2.set_model(**runner.pf_par, jumps=runner.pf_jumps)
-    same_fit = runner.fit is not None and alone is not None and alone.params == runner.fit.params
+    same_fit = (runner.fit is not None and alone is not None and alone.params == runner.fit.params
+                and np.array_equal(alone.speeds, runner.fit.speeds))
     if first is not None:
         f2.init(first.params["v0"], spread=args.spread, seed=args.seed)     # the prior came from the first fit
         v2, _ = f2.run([o[1] for o in obs], [o[2] for o in obs])
@@ -930,6 +1148,288 @@ def test_usb_link():
         deaf.stop()
 
 
+def test_desk_surface(quick):
+    """The desk surface (hestonfpga/surface.py): real chains against their order books and against Deribit's own
+    mark, static arbitrage, a warm start, a known surface recovered from its quotes, quotes that are wrong."""
+    from hestonfpga import surface
+    # 1. four real chains
+    ok, notes = True, []
+    for path in (CHAIN, CHAIN_SHORT, CHAIN_BTC, CHAIN_ETH):
+        rows, now = market.read_snapshot(path)
+        surf = surface.fit(rows, now)
+        q, a = surf.quality(rows), surf.arbitrage()
+        sq, mq = q["surface"], q["mark"]
+        ok &= (a["clean"] and sq["between"] >= max(mq["between"], 0.98 * sq["quotes"]) and sq["median"] < 0.15
+               and sq["worst_beyond"] < 0.05 and surf.seconds < 10.0)
+        notes.append(f"{os.path.basename(path)[7:-4]}: {sq['between']} of {sq['quotes']} (mark {mq['between']}), "
+                     f"median {sq['median']:.3f} vol points from the mid (mark {mq['median']:.3f}), {surf.seconds:.2f} s")
+    check("desk surface: four real chains - inside the bid-ask spreads at least as often as Deribit's mark, no static "
+          "arbitrage", ok, "; ".join(notes))
+
+    # 1b. between the listed expiries, interpolated in time: in calendar order, no butterflies
+    worst_cal, worst_g, worst_same = np.inf, np.inf, 0.0
+    kk = surface._KF
+    for path in (CHAIN, CHAIN_SHORT, CHAIN_BTC, CHAIN_ETH):
+        rows, now = market.read_snapshot(path)
+        surf = surface.fit(rows, now)
+        worst_same = max(worst_same, max(float(np.abs(surf.w_at(sm.T, kk) - sm.w(kk)).max()) for sm in surf.smiles))
+        for a_, b_ in zip(surf.smiles[:-1], surf.smiles[1:]):
+            prev = a_.w(kk)
+            for f in (0.25, 0.5, 0.75):
+                w = surf.w_at(a_.T + f * (b_.T - a_.T), kk)
+                worst_cal = min(worst_cal, float((w - prev).min()))
+                prev = w
+                w1 = np.gradient(w, kk)
+                worst_g = min(worst_g, float(surface._g(kk, w, w1, np.gradient(w1, kk))[0][np.abs(kk) < 3].min()))
+            worst_cal = min(worst_cal, float((b_.w(kk) - prev).min()))
+    check("desk surface: between the listed expiries, interpolated in time - the listed smiles kept, calendar spreads "
+          "in order, no butterflies", worst_same < 1e-12 and worst_cal >= 0.0 and worst_g >= 0.0,
+          f"four chains, three times between every two expiries: smallest calendar step {worst_cal:.1e}, smallest g "
+          f"{worst_g:.3f}; at the listed expiries {worst_same:.0e}")
+
+    # 1c. near the money no hole in the density (surface.G_NEAR): on 12 Oct 17:17 UTC (BTC) the 16 Oct mids zig-zag
+    # there, and without the floor that smile had g = 0.010 half a width from the money: Dupire's local vol spiked
+    # to 3 between neighbours at 0.33, and the LSV engine's march of the chain could not follow it
+    rows, now = market.read_snapshot(CHAIN_ZIGZAG)
+    surf = surface.fit(rows, now)
+    sq, arb = surf.quality(rows)["surface"], surf.arbitrage()
+    low = np.inf
+    for sm in surf.smiles:
+        sd = math.sqrt(float(sm.w(np.array([0.0]))[0]))
+        kz = np.linspace(-sd, sd, 801)
+        hz = kz[1] - kz[0]
+        wz = sm.w(kz)
+        w1z = np.gradient(wz, hz)
+        w2z = np.gradient(w1z, hz)
+        low = min(low, float(surface._g(kz[5:-5], wz[5:-5], w1z[5:-5], w2z[5:-5])[0].min()))
+    check("desk surface: near the money no hole in the density - g held near G_NEAR within one width of the money "
+          "where the mids zig-zag", low >= 0.8 * surface.G_NEAR and arb["clean"] and sq["between"] >= 0.98 * sq["quotes"],
+          f"BTC 12 Oct 17:17 UTC: smallest g within one width of the money {low:.3f} (G_NEAR {surface.G_NEAR:g}; 0.010 "
+          f"without it); {sq['between']} of {sq['quotes']} quotes inside their spreads; no static arbitrage: {arb['clean']}")
+
+    # 2. the next snapshot starts from this one: the same chain does not move it, and it is quicker
+    rows, now = market.read_snapshot(CHAIN_BTC)
+    s0 = surface.fit(rows, now)
+    s1 = surface.fit(rows, now, prev=s0)
+    qs = surface._quotes(rows, now)
+    # (over the quotes with a bid: an expiry within hours has asks alone far out in its wings, where nothing trades
+    # and a refit may move the extrapolated smile by hundredths of a vol point)
+    moved = max(float(np.abs(s1.smile(q["expiry"]).iv(q["k"]) - s0.smile(q["expiry"]).iv(q["k"]))[q["bid"] > 0].max())
+                for q in qs if (q["bid"] > 0).any())
+    check("desk surface: refitted from the last surface, an unchanged chain stays where it was (two-sided quotes), "
+          "sooner",
+          moved * 100 < 0.02 and s1.seconds < s0.seconds and s1.arbitrage()["clean"],
+          f"largest change {moved * 100:.4f} vol points; {s0.seconds:.2f} s from scratch, {s1.seconds:.2f} s from the last surface")
+
+    # 3. quotes it was not given: every fourth strike of each expiry hidden in turn (put and call), the surface fitted
+    #    to the rest and the hidden quotes marked - against Deribit's mark (which saw them) and a straight line in
+    #    total variance between the neighbouring quotes
+    qs = surface._quotes(rows, now)
+    fold = {}
+    for q in qs:
+        for j, n in enumerate(n for n, m in zip(q["names"], q["mid"]) if np.isfinite(m)):
+            fold[n] = j % 4
+    strike_of = {r.name: (r.expiry, r.strike) for r in rows}
+    z = {"surface": [], "mark": [], "line": []}
+    for f in range(4):
+        held = {n for n, g in fold.items() if g == f}
+        sf = surface.fit([r for r in rows if (r.expiry, r.strike) not in {strike_of[n] for n in held}], now)
+        for q in qs:
+            two = np.isfinite(q["mid"])
+            hm = np.array([n in held for n in q["names"]]) & two
+            kept = two & ~hm
+            if not hm.any() or sf.smile(q["expiry"]) is None or kept.sum() < 2:
+                continue
+            line = np.sqrt(np.interp(q["k"], q["k"][kept], q["mid"][kept] ** 2 * q["T"]) / q["T"])
+            h = 0.5 * (q["ask"] - q["bid"])
+            for lab, v in (("surface", sf.smile(q["expiry"]).iv(q["k"])), ("mark", q["mark"]), ("line", line)):
+                z[lab].append(((v - q["mid"]) / h)[hm])
+    z = {k: np.concatenate(v) for k, v in z.items()}
+    inside = {k: int((np.abs(v) <= 1.0).sum()) for k, v in z.items()}
+    n = z["surface"].size
+    check("desk surface: quotes it was not given (every fourth strike hidden in turn), marked inside their spread",
+          inside["surface"] >= 0.94 * n and inside["surface"] > inside["line"] and np.median(np.abs(z["surface"])) < 0.25,
+          f"{inside['surface']} of {n} hidden quotes of the 11 October BTC chain inside their bid-ask spread, a median "
+          f"{np.median(np.abs(z['surface'])):.2f} half-spreads from the mid; Deribit's mark, which saw them, {inside['mark']}; "
+          f"a straight line between the neighbouring quotes {inside['line']}")
+
+    # 4. a known arbitrage-free surface (Bates, closed form) behind noisy quotes of 0.4 vol points half-spread
+    t0 = dt.datetime(2026, 10, 6, 8, 0, tzinfo=dt.timezone.utc)
+    fwd = 80000.0
+    par = dict(v0=0.12, kappa=3.0, theta=0.16, sigma=1.2, rho=-0.4, lam=2.0, mu_j=-0.1, delta=0.15)
+    rng = np.random.default_rng(11)
+    syn, truth = [], {}
+    for d in (1, 3, 7, 21, 63, 182, 364):
+        tau = d / 365.0
+        exp = t0 + dt.timedelta(days=d)
+        xs = np.linspace(2.4, -2.4, 25) * 0.35 * math.sqrt(tau)                       # ln(F/K)
+        ivs = pricing.implied_vols(puts_bates(xs, tau, **par), xs, np.full(xs.size, tau))
+        for x, iv in zip(xs, ivs):
+            strike = fwd * math.exp(-x)
+            call = strike > fwd
+            mid = iv + rng.normal(0.0, 0.001)
+            bid, ask = (market.black_btc(fwd, strike, tau, v, call) for v in (mid - 0.004, mid + 0.004))
+            name = f"SYN-{d}-{strike:.0f}-{'C' if call else 'P'}"
+            syn.append(market.OptionRow(name, exp, strike, call, fwd, 0.5 * (bid + ask), bid, ask, mid, 1.0))
+            truth[name] = iv
+    surf = surface.fit(syn, t0)
+    err = np.array([surf.iv(r.expiry, r.strike, r.forward) - truth[r.name] for r in syn]) * 100
+    q = surf.quality(syn)["surface"]
+    check("desk surface: a known surface (Bates) recovered from noisy quotes",
+          q["between"] == q["quotes"] and float(np.sqrt(np.mean(err ** 2))) < 0.2 and float(np.abs(err).max()) < 0.5
+          and surf.arbitrage()["clean"],
+          f"{len(syn)} quotes over 7 expiries from 1 to 364 days: all inside their spreads; against the true implied vols "
+          f"rms {np.sqrt(np.mean(err ** 2)):.3f}, worst {np.abs(err).max():.3f} vol points; no static arbitrage")
+
+    # 5. quotes that are wrong: a spike the market itself could be arbitraged against, a crossed quote, an expiry
+    #    without bids - the surface stays free of arbitrage, leaves the spike outside its spread and nothing else
+    import copy
+    rows, now = market.read_snapshot(CHAIN_SHORT)
+    bad = [copy.copy(r) for r in rows]
+    exp2 = sorted({r.expiry for r in rows})[2]
+    otm = sorted((r for r in bad if r.expiry == exp2 and (r.strike > r.forward) == r.is_call and r.bid),
+                 key=lambda r: r.strike)
+    spike = otm[len(otm) // 2]
+    tau = (spike.expiry - now).total_seconds() / market.YEAR_SECONDS
+    spike.bid, spike.ask = (market.black_btc(spike.forward, spike.strike, tau, spike.mark_iv + dv, spike.is_call)
+                            for dv in (0.08, 0.085))
+    crossed = otm[0]
+    crossed.bid, crossed.ask = crossed.ask, crossed.bid
+    last = max(r.expiry for r in rows)
+    for r in bad:
+        if r.expiry == last:
+            r.bid = None
+    surf = surface.fit(bad, now)
+    q = surf.quality(bad)["surface"]
+    per = {e["expiry"]: e for e in q["per_expiry"]}
+    check("desk surface: wrong quotes - a spike of 8 vol points, a crossed quote, an expiry without bids",
+          surf.arbitrage()["clean"] and q["between"] == q["quotes"] - 1 and per[exp2]["between"] == per[exp2]["quotes"] - 1
+          and last not in per and surf.smile(last) is not None,
+          f"the spike is left {q['worst_beyond']:.1f} vol points outside its spread, every other two-sided quote is inside "
+          f"({q['between']} of {q['quotes']}); the crossed quote is not used; the expiry without bids is bounded by its asks")
+
+
+def test_greeks(link_b):
+    """The greeks: the FPGA model's delta and gamma off the engine's grid against the closed form's, Black's
+    against finite differences, and the delta with the model's smile dynamics."""
+    import copy
+    rows, now = market.read_snapshot(CHAIN_SHORT)
+    cs = market.build_calib_set(rows, now, min_days=0.5)
+    par = dict(kappa=12.0, theta=0.15, sigma=2.0, rho=-0.1, v0=0.09, lam=6.0, mu_j=-0.02, delta=0.08)
+    te = pricing.price_rows(pde.PdeClient(link_b), rows, now, par, cs.expiries, fit_names=cs.names, lam_max=100.0)
+    tc = pricing.price_rows(calib.ClosedFormPricer(), rows, now, par, cs.expiries, fit_names=cs.names, greeks=False)
+
+    def bumped(eps):                       # the closed form with every forward moved: no grid, no sampling
+        rr = [copy.copy(r) for r in rows]
+        for r in rr:
+            r.forward *= 1.0 + eps
+        return pricing.price_rows(calib.ClosedFormPricer(), rr, now, par, cs.expiries, greeks=False)
+    up, dn = bumped(1e-4), bumped(-1e-4)
+    d_err, g_rel = [], []
+    for a, b, u, d in zip(te.options, tc.options, up.options, dn.options):
+        dF = a.forward * 1e-4
+        vu, vd, v0 = u.model * u.forward, d.model * d.forward, b.model * b.forward
+        d_err.append(abs(a.model_delta - (vu - vd) / (2 * dF)))
+        g = (vu - 2 * v0 + vd) / dF ** 2
+        g_rel.append(abs(a.model_gamma - g) / max(abs(g), 1e-12))
+    d_err, g_rel = np.array(d_err), np.array(g_rel)
+    check("greeks: the Bates engine's delta and gamma, sampled off its grid in the same solve, against the closed form's",
+          len(d_err) == 58 and te.solves == 1 and d_err.max() < 0.002 and np.median(g_rel) < 0.01 and g_rel.max() < 0.06,
+          f"{len(d_err)} options in {te.solves} solve: delta within {d_err.max():.4f}, gamma within {np.median(g_rel) * 100:.2f} % "
+          f"at the median and {g_rel.max() * 100:.1f} % at worst")
+
+    errs = []
+    for F, K, T, sg, call in ((85000.0, 80000.0, 0.05, 0.6, True), (85000.0, 92000.0, 0.5, 0.45, False),
+                              (85000.0, 85000.0, 2 / 365, 0.35, True)):
+        dl, gm, vg, th = pricing.black_greeks(F, K, T, sg, call)
+        P = lambda F_, s_, T_: market.black_btc(F_, K, T_, s_, call) * F_
+        e = 1e-4
+        fd = ((P(F * (1 + e), sg, T) - P(F * (1 - e), sg, T)) / (2 * e * F),
+              (P(F * (1 + e), sg, T) - 2 * P(F, sg, T) + P(F * (1 - e), sg, T)) / (e * F) ** 2,
+              (P(F, sg + 1e-6, T) - P(F, sg - 1e-6, T)) / 2e-6, -(P(F, sg, T + 1e-7) - P(F, sg, T - 1e-7)) / 2e-7)
+        errs += [abs(a - b) / max(abs(b), 1e-12) for a, b in zip((dl, gm, vg, th), fd)]
+    ident = []
+    for o in te.options:
+        if not math.isfinite(o.model_iv):
+            continue
+        tau = o.days / 365.0
+        dl, gm, vg, th = pricing.black_greeks(o.forward, o.strike, tau, o.model_iv, o.is_call)
+        ident.append(abs(dl + vg * (o.model_delta - dl) / vg - o.model_delta))     # the desk's vol = the model's
+    check("greeks: Black's delta, gamma, vega and theta against finite differences; the smile delta at the model's own "
+          "vol is the model's delta", max(errs) < 2e-4 and max(ident) < 1e-12,
+          f"worst relative difference {max(errs):.1e}; smile delta - model delta {max(ident):.0e} over {len(ident)} options")
+
+
+def test_book():
+    """The book (hestonfpga/book.py): the sample book marked and risked on the desk surface; scenarios against
+    the greeks; the P&L from one snapshot to the next explained."""
+    from hestonfpga import book, surface
+    import copy
+    positions = book.read(os.path.join(HERE, "data", "sample_book.csv"))
+    rows, now = market.read_snapshot(CHAIN_BTC)
+    surf = surface.fit(rows, now)
+    lines = book.risk(positions, rows, surf)
+    tot = book.totals(lines)["total"]
+    s = 0.01
+    grid = book.scenarios(positions, rows, surf, spot=(-s, 0.0, s), vol=(-1.0, 0.0, 1.0), sticky="strike")
+    pred_up = sum(ln.delta * ln.forward * s + 0.5 * (ln.gamma1 / (ln.forward * 0.01)) * (ln.forward * s) ** 2 for ln in lines)
+    pred_dn = sum(-ln.delta * ln.forward * s + 0.5 * (ln.gamma1 / (ln.forward * 0.01)) * (ln.forward * s) ** 2 for ln in lines)
+    ok = (len(lines) == len(positions) and abs(grid[1, 1]) < 1e-6
+          and abs(grid[2, 1] - pred_up) < 0.05 * abs(pred_up) + 50 and abs(grid[0, 1] - pred_dn) < 0.05 * abs(pred_dn) + 50
+          and abs(grid[1, 2] - tot["vega"]) < 0.05 * abs(tot["vega"]) + 20
+          and any(ln.source == "between expiries" for ln in lines))
+    check("book: the sample book marked on the desk surface; no shock revalues to zero, 1 % of spot and 1 vol point "
+          "revalue as the greeks say", ok,
+          f"{len(lines)} positions, one of them in an expiry the chain does not list; value {tot['value']:,.0f} USD, delta "
+          f"{tot['delta']:.2f}; spot +1 %: {grid[2, 1]:,.0f} revalued, {pred_up:,.0f} from delta and gamma; spot -1 %: "
+          f"{grid[0, 1]:,.0f} and {pred_dn:,.0f}; vol +1 point: {grid[1, 2]:,.0f} revalued, vega {tot['vega']:,.0f}")
+
+    # a known move: every forward up 1 %, every vol up 1 point, one hour later - and the real two days before
+    rows1 = [copy.copy(r) for r in rows]
+    now1 = now + dt.timedelta(hours=1)
+    for r in rows1:
+        tau1 = (r.expiry - now1).total_seconds() / market.YEAR_SECONDS
+        if tau1 <= 0:
+            continue
+        r.forward *= 1.01
+        r.mark_iv += 0.01
+        r.mark = market.black_btc(r.forward, r.strike, tau1, r.mark_iv, r.is_call)
+        r.bid, r.ask = (market.black_btc(r.forward, r.strike, tau1, r.mark_iv + d, r.is_call) for d in (-0.002, 0.002))
+        r.time = None
+    surf1 = surface.fit(rows1, now1)
+    ex = book.explain(positions, rows, surf, rows1, surf1)
+    rows0, now0 = market.read_snapshot(os.path.join(os.path.dirname(HERE), "rbergomi", "data", "deribit_btc_options_2026-10-09.csv")) \
+        if os.path.exists(os.path.join(os.path.dirname(HERE), "rbergomi", "data", "deribit_btc_options_2026-10-09.csv")) else (None, None)
+    real = None
+    if rows0 is not None:
+        real = book.explain(positions, rows0, surface.fit(rows0, now0), rows, surf)
+    check("book: the P&L from one snapshot to the next, explained by the first one's greeks",
+          abs(ex.residual) < 0.1 * abs(ex.actual) and (real is None or abs(real.residual) < 0.1 * abs(real.actual)),
+          f"forwards +1 %, vols +1 point, an hour later: {ex.actual:,.0f} USD, of it delta {ex.delta:,.0f}, gamma "
+          f"{ex.gamma:,.0f}, vega {ex.vega:,.0f}, theta {ex.theta:,.0f}, residual {ex.residual:,.0f}"
+          + ("" if real is None else f"; 9 to 11 October, 41 hours: {real.actual:,.0f}, residual {real.residual:,.0f}"))
+
+
+def test_marks_against_trades():
+    """The desk's marks against the trades of the six hours after a snapshot (saved): as close as Deribit's own."""
+    import check_marks
+    out = []
+    for cur in ("btc", "eth"):
+        rows, now = market.read_snapshot(os.path.join(HERE, "data", f"deribit_{cur}_options_2026-10-11.csv"))
+        trades = check_marks.read_trades(os.path.join(HERE, "data", f"deribit_{cur}_option_trades_2026-10-11.csv"))
+        res = check_marks.compare(rows, now, trades)
+        tv = np.array([r[2] for r in res]); dv = np.array([r[3] for r in res]); mv = np.array([r[4] for r in res])
+        half = np.array([r[8] for r in res])
+        ok = np.isfinite(mv)
+        hm = np.isfinite(half) & ok
+        out.append((cur.upper(), len(res), np.median(np.abs(dv[ok] - tv[ok])) * 100, np.median(np.abs(mv[ok] - tv[ok])) * 100,
+                    int((np.abs(dv - tv)[hm] <= half[hm]).sum()), int((np.abs(mv - tv)[hm] <= half[hm]).sum()), int(hm.sum())))
+    check("desk marks against the trades of the six hours after the 11 October snapshots: about as close as "
+          "Deribit's own mark", all(n > 50 and d <= 1.25 * m and wd >= 0.85 * wm for _, n, d, m, wd, wm, _ in out),
+          "; ".join(f"{c}: {n} trades, median distance {d:.2f} vol points (Deribit's mark {m:.2f}), within the "
+                    f"snapshot's half-spread {wd} (mark {wm}) of {nh}" for c, n, d, m, wd, wm, nh in out))
+
+
 def test_price_tool(link, link_b, quick):
     """host/price.py and what it is made of: the price table against the
     closed form, a chain too large for one solve, the tool itself."""
@@ -965,8 +1465,8 @@ def test_price_tool(link, link_b, quick):
                                             market.black_btc(86000.0, strike, tau, iv, is_call), None, None, iv, 1.0))
     Tb = np.array([2, 5, 9, 16, 30]) / 365.0
     hp = {k: par[k] for k in calib.HESTON}
-    tb = pricing.price_rows(pde.PdeClient(link), big, T0, hp, Tb, max_abs_x=2.0)
-    tr = pricing.price_rows(calib.ClosedFormPricer(), big, T0, hp, Tb, max_abs_x=2.0)
+    tb = pricing.price_rows(pde.PdeClient(link), big, T0, hp, Tb, max_abs_x=2.0, greeks=False)
+    tr = pricing.price_rows(calib.ClosedFormPricer(), big, T0, hp, Tb, max_abs_x=2.0, greeks=False)
     err = np.array([abs(a.model - b.model) * a.forward / a.strike for a, b in zip(tb.options, tr.options)])
     by_point = {}
     for o in tb.options:
@@ -1007,14 +1507,19 @@ def test_price_tool(link, link_b, quick):
     rms = [float(l.split(",")[4]) for l in hlines[1:]]
     # the later round starts from the earlier fit: it is done sooner, or (a short budget) it gets further
     carried = solves[1] < solves[0] or (quick and rms[1] <= rms[0])
+    quoted = [b for b in body if b["desk_vs_quotes"]]
+    inside = sum(b["desk_vs_quotes"] == "inside" for b in quoted)
     check("host/price.py: fetch, calibrate, price, report - three rounds, one of them without a network",
           len(body) == 58 and tuple(cols) == pricing.FIELDS and len(hlines) == 3 and len(calls) == 3
-          and "round skipped: OSError" in text and "SIMULATOR" in text and len(head) == 4
+          and "round skipped: OSError" in text and "SIMULATOR" in text and len(head) == 5
           and all(float(b["model"]) > 0 for b in body) and carried
-          and {b["type"] for b in body} == {"call", "put"},
+          and {b["type"] for b in body} == {"call", "put"}
+          and all(b["desk"] for b in body) and len(quoted) > 50 and inside == len(quoted)
+          and "free of static arbitrage" in text,
           f"{len(body)} options in the table, {len(cols)} columns; rounds 1 and 3 used {solves[0]} and {solves[1]} "
           f"solves and fitted to {rms[0]:.2f} and {rms[1]:.2f} vol points (the later one starts from the earlier fit), "
-          f"round 2 was skipped and said why")
+          f"round 2 was skipped and said why; the desk's marks are inside the bid-ask spread for {inside} of the "
+          f"{len(quoted)} quoted options")
 
 
 def test_http_fetch():
@@ -1174,6 +1679,13 @@ def main():
     test_grids_and_bates(link, link_b)
     test_calibration_synthetic(link, args.quick)
     test_calibration_bates(link_b, args.quick)
+    test_otm_and_clock(link_b, args.quick)
+    test_jump_terms(link_b, args.quick)
+    test_law_fit(args.quick)
+    test_desk_surface(args.quick)
+    test_greeks(link_b)
+    test_book()
+    test_marks_against_trades()
     scs = test_chain(link, args.quick)
     if not args.quick:
         test_short_chain(link_b, scs)

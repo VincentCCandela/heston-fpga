@@ -187,6 +187,36 @@ def fetch_deribit_chain(currency: str = "BTC", timeout: float = 15.0,
     return chain_from_response(js)
 
 
+DERIBIT_TRADES = ("https://{host}/api/v2/public/get_last_trades_by_currency_and_time?currency={cur}&kind=option"
+                  "&start_timestamp={t0}&end_timestamp={t1}&count=1000&sorting=asc")
+
+
+def fetch_deribit_option_trades(currency: str, start: dt.datetime, end: dt.datetime, timeout: float = 30.0,
+                                url: Optional[str] = None) -> List[dict]:
+    """Every option trade of a currency between two times (public, no account): Deribit's trade records
+    (instrument_name, price in the underlying, iv in per cent, index_price, amount, timestamp in ms, ...).
+    The archive (history.deribit.com) is asked first, the live API if it has nothing; pages of 1000 are
+    followed.  `url` replaces the address, with {host} {cur} {t0} {t1} in it (a test server)."""
+    t0, t1 = int(start.timestamp() * 1000), int(end.timestamp() * 1000)
+    for host in ("history.deribit.com", "www.deribit.com"):
+        out: List[dict] = []
+        t = t0
+        while True:
+            req = urllib.request.Request((url or DERIBIT_TRADES).format(host=host, cur=currency, t0=t, t1=t1),
+                                         headers={"User-Agent": "heston-fpga/1.0", "Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=timeout) as f:
+                res = json.load(f).get("result", {})
+            page = res.get("trades", [])
+            out += page
+            if not res.get("has_more") or not page:
+                break
+            t = int(page[-1]["timestamp"]) + 1
+        if out:
+            seen = set()
+            return [tr for tr in out if not (tr["trade_id"] in seen or seen.add(tr["trade_id"]))]
+    return []
+
+
 # ----------------------------------------------------------------------
 # recorded files
 # ----------------------------------------------------------------------

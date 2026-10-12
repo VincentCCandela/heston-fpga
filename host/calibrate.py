@@ -15,7 +15,10 @@ The chain is reduced to out-of-the-money quotes (see hestonfpga/market.py),
 every quote becomes one sampling point of the PDE solution, and a bounded
 least-squares solver drives the parameters: five for Heston, eight for
 Bates (jump intensity lam per year, mean mu_j and deviation delta of the log
-jump size).  A solve is one serial round trip.
+jump size), and with them a business-time clock - one speed per interval
+between expiries, the last fixed at 1 (--clock none: calendar time).  A
+solve is one serial round trip; calls above the forward are priced from a
+second, mirrored solve (--no-otm: by parity from the first).
 
 Bates needs the Bates bitstream (the simulator picks the matching build by
 itself; --build overrides).  The x grid follows the chain: the short grid
@@ -24,6 +27,7 @@ when the first expiry is closer than ten days, else the wide one (--grid).
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import warnings
@@ -74,8 +78,11 @@ def main():
     ap.add_argument("--max-x", type=float, default=1.0, help="largest |ln(F/K)| used")
     ap.add_argument("--steps", type=int, default=50, help="time steps per solve (Bates may add some, see README)")
     ap.add_argument("--start", help="kappa,theta,sigma,rho,v0[,lam,mu_j,delta] starting point")
+    calib.add_model_arguments(ap)
+    ap.add_argument("--params-out", metavar="FILE", help="write the fitted parameters (full precision) as JSON")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
+    clock = args.clock == "fit"
 
     if args.live:
         rows, now = feeds.fetch_deribit_chain(args.live)
@@ -108,33 +115,52 @@ def main():
     print(session.describe(info))
     if want_bates and not info["jump_lanes"]:
         sys.exit("this bitstream has no jump unit: load the Bates build, or use --model heston")
-    cl = pde.PdeClient(link, grid=args.grid, total_steps=args.steps)
+    cl = pde.PdeClient(link, grid=args.grid, total_steps=args.steps, otm=not args.no_otm)
 
     def engine_time(res, label):
         ms = cl.last_cycles / info["clk_hz"] * 1e3
         print(f"             {label} solve = {cl.last_cycles} clock cycles = {ms:.1f} ms at "
-              f"{info['clk_hz'] / 1e6:.0f} MHz ({cl.steps} time steps, {cl.g.name} grid); "
+              f"{info['clk_hz'] / 1e6:.0f} MHz ({cl.steps} time steps, {cl.g.name} grid"
+              + ("" if args.no_otm else "; the model and its mirror image") + "); "
               f"{res.solves} solves = {res.solves * ms / 1e3:.2f} s of engine time"
               + ("" if not info["simulated"] else "  (the simulator itself is much slower)"))
 
     results = []
     if args.model == "both":
-        h = calib.calibrate(cl, cs, start, verbose=args.verbose, model="heston")
+        h = calib.calibrate(cl, cs, start, verbose=args.verbose, model="heston", clock=clock)
         print("\nHeston       " + h.summary())
         engine_time(h, "one Heston")
         if args.verbose:
             print("  Bates, from the Heston optimum:")
-        b = calib.calibrate(cl, cs, dict(h.params), verbose=args.verbose, model="bates", seeds=calib.JUMP_SEEDS)
+        b = calib.calibrate(cl, cs, dict(h.params), verbose=args.verbose, model="bates", seeds=calib.JUMP_SEEDS,
+                            clock=clock, clock_start=h.clock)
+        jumps = calib.jump_terms(args.jumps, cl)
+        if jumps != "one":
+            print("\nBates, one law " + b.summary())
+            b1 = b
+            b = calib.calibrate(cl, cs, dict(b1.params), verbose=args.verbose, model="bates", clock=clock,
+                                clock_start=b1.clock, jumps=jumps)
+            b.solves += b1.solves
         print("\nBates        " + b.summary())
         engine_time(b, "one Bates")
         results = [("Heston", h), ("Bates", b)]
     else:
-        res = calib.calibrate(cl, cs, start, verbose=args.verbose, model=args.model)
+        res = calib.calibrate(cl, cs, start, verbose=args.verbose, model=args.model, clock=clock)
         print(f"\n{args.model.capitalize():12s} " + res.summary())
         engine_time(res, "one")
         results = [(args.model.capitalize(), res)]
     print()
     print(per_expiry(cs, results))
+    inside = {label: int((np.abs(res.residuals) <= cs.spread_vol).sum()) for label, res in results}
+    print("inside their bid-ask spread: " + ", ".join(f"{label} {n} of {len(cs)} quotes" for label, n in inside.items()))
+    if args.params_out:
+        fits = {label: dict(params={k: np.asarray(v).tolist() for k, v in res.params.items()},
+                            clock=None if res.clock is None else np.asarray(res.clock).tolist(),
+                            rms=res.rmse_vol, worst=res.max_vol, inside=inside[label], solves=res.solves,
+                            seconds=res.seconds)
+                for label, res in results}
+        with open(args.params_out, "w") as f:
+            json.dump(dict(chain=args.csv if not args.live else args.live, quotes=len(cs), fits=fits), f, indent=1)
     if len(results) == 2:
         h, b = results[0][1], results[1][1]
         print(f"\nBates against Heston on this chain: rms {b.rmse_vol * 100:.2f} against {h.rmse_vol * 100:.2f} vol points, "
@@ -147,22 +173,26 @@ def main():
             model = label.lower()
             if model == "bates" and ref_h is not None:      # as above: from the Heston optimum, every seed
                 ref = calib.calibrate(cf, cs, dict(ref_h.params), verbose=args.verbose, model="bates",
-                                      seeds=calib.JUMP_SEEDS)
+                                      seeds=calib.JUMP_SEEDS, clock=clock, clock_start=ref_h.clock)
             else:
-                ref = calib.calibrate(cf, cs, start, verbose=args.verbose, model=model)
+                ref = calib.calibrate(cf, cs, start, verbose=args.verbose, model=model, clock=clock)
             if model == "heston":
                 ref_h = ref
             print(f"\nclosed form, {label}: " + ref.summary())
             # the two pricers at the same point: how far is the engine from the exact prices?
             cf.load_chain(cs.expiries, cs.x, cs.expiry_index)
-            cl.load_chain(cs.expiries, cs.x, cs.expiry_index, lam_max=calib.BOX["lam"][1] if model == "bates" else 0.0)
-            pe, _ = cl.solve(**res.params)
-            pc, _ = cf.solve(**res.params)
+            cl.load_chain(cs.expiries, cs.x, cs.expiry_index, lam_max=calib.BOX["lam"][1] if model == "bates" else 0.0,
+                          clock=clock)
+            pe, _ = cl.solve(**res.params, clock=res.clock)
+            pc, _ = cf.solve(**res.params, clock=res.clock)
             d = (pe - pc) / cs.vega * 100.0
             print(f"  engine against the closed form at the engine's optimum: rms {np.sqrt((d ** 2).mean()):.3f}, "
                   f"worst {np.abs(d).max():.3f} vol points (price: {np.abs(pe - pc).max():.1e})")
             print("  parameter differences (engine - closed form): " +
-                  "  ".join(f"{n} {res.params[n] - ref.params[n]:+.4f}" for n in calib.MODELS[model]))
+                  "  ".join(f"{n} {np.max(np.abs(np.asarray(res.params[n]) - np.asarray(ref.params[n]))):.4f}"
+                            for n in calib.MODELS[model]) +
+                  ("" if res.speeds is None else "  clock speeds " +
+                   " ".join(f"{a - b:+.3f}" for a, b in zip(res.speeds, ref.speeds))))
 
 if __name__ == "__main__":
     main()

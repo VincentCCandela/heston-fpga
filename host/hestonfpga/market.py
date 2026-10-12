@@ -116,6 +116,22 @@ def save_snapshot(path: str, rows: Sequence[OptionRow], now: dt.datetime, note: 
                     f"{r.open_interest:.10g},{ts}\n")
 
 
+def _thin(order: np.ndarray, ei: np.ndarray, max_quotes: int) -> np.ndarray:
+    """At most max_quotes of `order` (quote indices sorted by expiry, then x): every expiry keeps
+    min(its count, c) quotes evenly spaced over its strikes, c as large as the total allows.  The
+    spacing is counted from the lowest strike, as rbergomi/host/rbfpga/chain.py counts it, so both
+    hosts fit the same quotes of a chain."""
+    if len(order) <= max_quotes:
+        return order
+    groups = [order[ei[order] == k][::-1] for k in np.unique(ei[order])]          # strikes ascending
+    c = max_quotes
+    while c > 1 and sum(min(len(g), c) for g in groups) > max_quotes:
+        c -= 1
+    out = [(g if len(g) <= c else g[np.unique(np.round(np.linspace(0, len(g) - 1, c)).astype(int))])[::-1]
+           for g in groups]
+    return np.concatenate(out)
+
+
 @dataclass
 class CalibSet:
     """What the calibrator needs, one entry per quote."""
@@ -149,7 +165,11 @@ def build_calib_set(rows: Sequence[OptionRow], now: dt.datetime, min_days: float
     short grid it is below 0.2 points from half a day out
     (model/exp_bates_accuracy.py).  The default suits the wide grid.
     max_expiries: the engine's schedule has 16 segments, one of which is the
-    damping segment."""
+    damping segment.
+    max_quotes: the engine's quote table.  More quotes than that are thinned
+    evenly over each expiry's strikes, every expiry keeping as many as the
+    total allows (cutting the sorted list instead dropped the longest expiries
+    of a full live chain)."""
     sel = []
     for r in rows:
         tau = (r.expiry - now).total_seconds() / YEAR_SECONDS
@@ -195,6 +215,6 @@ def build_calib_set(rows: Sequence[OptionRow], now: dt.datetime, min_days: float
         if r.bid is not None and r.ask is not None and r.ask > r.bid >= 0.0:
             half = 0.5 * (r.ask - r.bid) * scale / max(vega, 1e-12)
         names.append(r.name); ei.append(k); xs.append(x); ps.append(p); vg.append(vega); ivs.append(r.mark_iv); sp.append(half)
-    order = np.lexsort((np.array(xs), np.array(ei)))[:max_quotes]
+    order = _thin(np.lexsort((np.array(xs), np.array(ei))), np.array(ei), max_quotes)
     return CalibSet([names[i] for i in order], np.array(taus), np.array(ei)[order], np.array(xs)[order],
                     np.array(ps)[order], np.array(vg)[order], np.array(ivs)[order], np.array(sp)[order])

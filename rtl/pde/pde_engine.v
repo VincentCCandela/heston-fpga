@@ -15,6 +15,12 @@
 // steps.  With the bit clear (or LMD = 0, or no jump unit in the build) the
 // solve is the Heston solve, bit for bit and cycle for cycle.
 //
+// A jump law per segment: with MODE bits 1 and 2 set the kernel is built
+// again at the start of every segment whose LMD word is not zero, from that
+// segment's own words in the jump-law table (0x200 + 4k), and the jump unit
+// keeps them for the segment's sweeps.  JMU..JSH are then unused.  With bit
+// 2 clear the engine is the one-law engine, bit for bit and cycle for cycle.
+//
 // Register map (word addresses on a 32-bit bus; values are sign-extended)
 //   0x000  W  CTRL      bit0 start, bit1 clear error flags
 //          R  STATUS    bit0 busy, bit1 done, bit2 datapath overflow, bit3 builder clamp,
@@ -30,16 +36,17 @@
 //   0x00C..0x00F  RW WV1[0..3]   v weights, set 1   Q2.25
 //   0x010  R  CYCLES    clock cycles taken by the last solve
 //   0x011  R  ID        0x48455354 ("HEST")
-//   0x012  RW MODE      bit0 x-grid profile (0 wide, 1 short), bit1 jumps on
+//   0x012  RW MODE      bit0 x-grid profile (0 wide, 1 short), bit1 jumps on, bit2 a jump law per segment
 //   0x013  RW JMU       mu_J               Q3.24
 //   0x014  RW JIDL      1 / delta          Q9.18
 //   0x015  RW JDL       delta              Q1.24
 //   0x016  RW JSH       jump coefficient block shift (0..11)
-//   0x017  R  CAPS      {grid profiles[7:4], log2 jump lanes[3:0]} (0: no jump unit)
+//   0x017  R  CAPS      {a jump law per segment[8], grid profiles[7:4], log2 jump lanes[3:0]} (0: no jump unit)
 //   0x100 + 4k + 0  W   segment k: {hv[12], nsteps[11:4], e[3:0]}
 //             + 1  W   segment k: mdt = dt * 2^e            Q1.25
 //             + 2  W   segment k: thm = theta * dt * 2^e    Q1.25
 //             + 3  W   segment k: lmd = lam * dt * 2^e / 3  Q7.20 (0: no jumps in this segment)
+//   0x200 + 4k + 0..3  W   segment k's jump law (MODE bit 2): mu_J, 1/delta, delta, JSH, formats as 0x013..0x016
 //   0x400 + 8q + 0  W   quote q: {seg[11:8], i0[6:0]}
 //             + 1..4   quote q: wx[0..3]                    Q2.25
 //   0x1000 + 2q + s R   result of quote q, weight set s      Q1.31
@@ -84,11 +91,15 @@ module pde_engine #(
     reg [31:0]          cycles;
     reg [LNP-1:0]       grid_sel;
     reg                 jump_en;
+    reg                 jlaw_seg;           // MODE bit2: a jump law per segment
     reg signed [CW-1:0] j_mu, j_idl, j_dl;
     reg [3:0]           j_sh;
+    reg signed [CW-1:0] a_mu, a_idl, a_dl;  // the law of the current segment (MODE bit 2)
+    reg [3:0]           a_sh;
 
     wire sel_reg   = (bus_addr[15:8] == 8'h00);
     wire sel_sched = (bus_addr[15:8] == 8'h01);
+    wire sel_jlaw  = (bus_addr[15:8] == 8'h02);
     wire sel_q     = (bus_addr >= 16'h0400) & (bus_addr < 16'h0C00);  // 256 quotes * 8 words
     wire sel_res   = (bus_addr[15:12] == 4'h1);
 
@@ -122,6 +133,34 @@ module pde_engine #(
         sch_mdt_q <= sch_mdt[seg[SEGW-1:0]];
         sch_thm_q <= sch_thm[seg[SEGW-1:0]];
         sch_lmd_q <= sch_lmd[seg[SEGW-1:0]];
+    end
+
+    // jump laws per segment (MODE bit 2): four more small tables, registered read
+    reg signed [CW-1:0] sjl_mu  [0:(1<<SEGW)-1];
+    reg signed [CW-1:0] sjl_idl [0:(1<<SEGW)-1];
+    reg signed [CW-1:0] sjl_dl  [0:(1<<SEGW)-1];
+    reg [3:0]           sjl_sh  [0:(1<<SEGW)-1];
+    reg signed [CW-1:0] sjl_mu_q, sjl_idl_q, sjl_dl_q;
+    reg [3:0]           sjl_sh_q;
+    initial begin
+        for (k = 0; k < (1<<SEGW); k = k + 1) begin
+            sjl_mu[k] = {CW{1'b0}}; sjl_idl[k] = {CW{1'b0}}; sjl_dl[k] = {CW{1'b0}}; sjl_sh[k] = 4'd0;
+        end
+        sjl_mu_q = 0; sjl_idl_q = 0; sjl_dl_q = 0; sjl_sh_q = 4'd0;
+    end
+    always @(posedge clk) begin
+        if (HAS_JUMP & bus_we & sel_jlaw) begin
+            case (bus_addr[1:0])
+                2'd0: sjl_mu[sch_waddr]  <= bus_wdata[CW-1:0];
+                2'd1: sjl_idl[sch_waddr] <= bus_wdata[CW-1:0];
+                2'd2: sjl_dl[sch_waddr]  <= bus_wdata[CW-1:0];
+                2'd3: sjl_sh[sch_waddr]  <= bus_wdata[3:0];
+            endcase
+        end
+        sjl_mu_q  <= sjl_mu[seg[SEGW-1:0]];
+        sjl_idl_q <= sjl_idl[seg[SEGW-1:0]];
+        sjl_dl_q  <= sjl_dl[seg[SEGW-1:0]];
+        sjl_sh_q  <= sjl_sh[seg[SEGW-1:0]];
     end
 
     // quote table: five RAMs sharing the read address
@@ -194,7 +233,8 @@ module pde_engine #(
         .clk(clk), .rst(rst), .grid_sel(grid_sel),
         .init_start(c_init), .step_start(c_step), .step_hv(seg_hv), .step_jump(seg_jump), .e(seg_e),
         .done(c_done), .busy(c_busy), .ovf_sticky(c_ovf), .ovf_clear(errclr_r),
-        .jbuild_start(c_jbuild), .j_mu(j_mu), .j_idl(j_idl), .j_dl(j_dl), .j_sh(j_sh), .j_lmd(seg_lmd),
+        .jbuild_start(c_jbuild), .j_mu(jlaw_seg ? a_mu : j_mu), .j_idl(jlaw_seg ? a_idl : j_idl),
+        .j_dl(jlaw_seg ? a_dl : j_dl), .j_sh(jlaw_seg ? a_sh : j_sh), .j_lmd(seg_lmd),
         .j_err(j_err),
         .xt_we(xt_we), .xt_waddr(xt_waddr), .xt_wdata(xt_wdata),
         .et_we(et_we), .et_waddr(et_waddr), .et_wdata(et_wdata),
@@ -216,7 +256,7 @@ module pde_engine #(
     // ------------------------------------------------------------------
     localparam [3:0] E_IDLE = 4'd0, E_INIT = 4'd1, E_V = 4'd2, E_SEG0 = 4'd3, E_SEG1 = 4'd4,
                      E_BUILD = 4'd5, E_STEP = 4'd6, E_STEPW = 4'd7, E_SAMP = 4'd8, E_SAMPW = 4'd9,
-                     E_NEXT = 4'd10, E_JB = 4'd11;
+                     E_NEXT = 4'd10, E_JB = 4'd11, E_JBS = 4'd12;
     reg [3:0] state;
     assign busy = (state != E_IDLE);
 
@@ -226,7 +266,8 @@ module pde_engine #(
         c_jbuild = 1'b0;
         seg_e = 4'd0; seg_hv = 1'b0; steps_left = 8'd0; seg_mdt = 0; seg_thm = 0; seg_lmd = 0;
         p_s2 = 0; p_kth = 0; p_kap = 0; p_rs = 0; nseg = 0; nquote = 0; j0 = 0; wv = 0;
-        grid_sel = 0; jump_en = 1'b0; j_mu = 0; j_idl = 0; j_dl = 0; j_sh = 4'd0;
+        grid_sel = 0; jump_en = 1'b0; jlaw_seg = 1'b0; j_mu = 0; j_idl = 0; j_dl = 0; j_sh = 4'd0;
+        a_mu = 0; a_idl = 0; a_dl = 0; a_sh = 4'd0;
         start_r = 1'b0; errclr_r = 1'b0; bus_rdata = 32'd0; bus_rvalid = 1'b0;
     end
 
@@ -259,7 +300,7 @@ module pde_engine #(
                     b_start_v <= 1'b1;
                 end
                 E_V: if (b_done) begin
-                    if (jump_en) begin                     // Bates: build the jump kernel
+                    if (jump_en & ~jlaw_seg) begin         // Bates, one law: build the jump kernel
                         state    <= E_JB;
                         c_jbuild <= 1'b1;
                     end else begin
@@ -275,6 +316,19 @@ module pde_engine #(
                     seg_mdt     <= sch_mdt_q;
                     seg_thm     <= sch_thm_q;
                     seg_lmd     <= sch_lmd_q;
+                    if (jump_en & jlaw_seg & (sch_lmd_q != {CW{1'b0}})) begin
+                        a_mu     <= sjl_mu_q;              // a law per segment: this segment's kernel
+                        a_idl    <= sjl_idl_q;
+                        a_dl     <= sjl_dl_q;
+                        a_sh     <= sjl_sh_q;
+                        c_jbuild <= 1'b1;
+                        state    <= E_JBS;
+                    end else begin
+                        b_start_seg <= 1'b1;
+                        state       <= E_BUILD;
+                    end
+                end
+                E_JBS: if (c_done) begin
                     b_start_seg <= 1'b1;
                     state       <= E_BUILD;
                 end
@@ -328,7 +382,8 @@ module pde_engine #(
                 8'h07: j0     <= bus_wdata[LNV-1:0];
                 8'h08, 8'h09, 8'h0A, 8'h0B, 8'h0C, 8'h0D, 8'h0E, 8'h0F:
                        wv[waddr4[2:0]*WW +: WW] <= bus_wdata[WW-1:0];
-                8'h12: begin grid_sel <= bus_wdata[0]; jump_en <= bus_wdata[1] & HAS_JUMP; end   // two profiles: one bit
+                8'h12: begin grid_sel <= bus_wdata[0]; jump_en <= bus_wdata[1] & HAS_JUMP;      // two profiles: one bit
+                             jlaw_seg <= bus_wdata[2] & HAS_JUMP; end
                 8'h13: if (HAS_JUMP) j_mu  <= bus_wdata[CW-1:0];
                 8'h14: if (HAS_JUMP) j_idl <= bus_wdata[CW-1:0];
                 8'h15: if (HAS_JUMP) j_dl  <= bus_wdata[CW-1:0];
@@ -354,12 +409,12 @@ module pde_engine #(
             8'h07:   rd_reg <= {{(32-LNV){1'b0}}, j0};
             8'h10:   rd_reg <= cycles;
             8'h11:   rd_reg <= 32'h48455354;
-            8'h12:   rd_reg <= {30'd0, jump_en, grid_sel[0]};
+            8'h12:   rd_reg <= {29'd0, jlaw_seg, jump_en, grid_sel[0]};
             8'h13:   rd_reg <= {{(32-CW){j_mu[CW-1]}},  j_mu};
             8'h14:   rd_reg <= {{(32-CW){j_idl[CW-1]}}, j_idl};
             8'h15:   rd_reg <= {{(32-CW){j_dl[CW-1]}},  j_dl};
             8'h16:   rd_reg <= {28'd0, j_sh};
-            8'h17:   rd_reg <= {24'd0, 4'd`PDE_NPROF, JUMP_LNL[3:0]};
+            8'h17:   rd_reg <= {23'd0, HAS_JUMP, 4'd`PDE_NPROF, JUMP_LNL[3:0]};
             default: rd_reg <= 32'd0;
         endcase
     end

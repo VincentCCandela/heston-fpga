@@ -14,8 +14,9 @@ What is compared
     PDE engine      three Heston solves on the sample option chain (43 quotes, 8 segments, 50 steps,
                     wide grid) with three very different parameter sets, and two on the short-dated
                     chain (short grid): prices, v0-derivatives, status, cycles
-                    Bates build: three Bates solves on the short-dated chain, and a Heston solve after
-                    them (the jump unit must leave no trace)
+                    Bates build: three Bates solves on the short-dated chain, one with an intensity per
+                    expiry interval, one with a jump law per interval (bitstreams with CAPS bit 8) and one
+                    law again after it, and a Heston solve after them (the jump unit must leave no trace)
     particle filter prior draw and 300 observations in bursts: both result words per observation,
                     cycle counts, the degenerate-step counter
                     Bates build: the same returns again with jumps switched on
@@ -57,6 +58,9 @@ SETS = [dict(kappa=3.0, theta=0.45, sigma=1.6, rho=-0.20, v0=0.36),
 JUMPS = [dict(lam=6.4, mu_j=-0.013, delta=0.086),        # what the short-dated chain calibrates to
          dict(lam=80.0, mu_j=0.01, delta=0.02),
          dict(lam=0.5, mu_j=-0.30, delta=0.25)]
+TERM_LAM = [60.0, 4.0, 0.0, 20.0, 1.5]                 # per expiry interval, repeated over the chain's intervals
+TERM_MU = [0.01, -0.12, 0.0, -0.02, -0.08]
+TERM_DELTA = [0.03, 0.15, 0.05, 0.05, 0.25]
 
 
 def session_words(link, info: dict):
@@ -85,6 +89,13 @@ def session_words(link, info: dict):
         if info["jump_lanes"]:
             for n, jp in enumerate(JUMPS):
                 solve(cl, f"Bates solve {n + 1}, {cl.g.name} grid", **SETS[n], **jp)
+            lam = np.resize(TERM_LAM, len(cs.expiries))
+            solve(cl, f"Bates solve, an intensity per expiry interval, {cl.g.name} grid", **SETS[0], lam=lam,
+                  mu_j=JUMPS[0]["mu_j"], delta=JUMPS[0]["delta"])
+            if info.get("seg_laws"):
+                solve(cl, f"Bates solve, a jump law per expiry interval, {cl.g.name} grid", **SETS[1], lam=lam,
+                      mu_j=np.resize(TERM_MU, lam.size), delta=np.resize(TERM_DELTA, lam.size))
+                solve(cl, f"Bates solve, one law after it, {cl.g.name} grid", **SETS[2], **JUMPS[2])
             solve(cl, f"Heston solve after Bates, {cl.g.name} grid", **SETS[0])
     par = dict(kappa=3.0, theta=0.45, sigma=1.6, rho=-0.2)
     dt = 60.0 / bars.YEAR_SECONDS
@@ -157,6 +168,8 @@ def compare(link_dev, info: dict, say=print) -> bool:
     cfg = pf_fixed.PfConfig(P=info["pf_p"], LNP=info["pf_lnp"], LNM=info["pf_lnm"], JUMPS=bool(info["pf_jumps"]))
     link_sim, info_sim = session.connect(None, jump_lnl=info["jump_lnl"], pf_cfg=cfg, pf_lnb=info["pf_lnb"],
                                          clk_hz=info["clk_hz"])
+    seg = bool(info["jump_lanes"]) and bool((link_dev.read(pde.REG_CAPS, 1)[0] >> 8) & 1)
+    info, info_sim = dict(info, seg_laws=seg), dict(info_sim, seg_laws=seg)   # the simulator always has it
     t0 = time.time()
     dev = session_words(link_dev, info)
     t_dev = time.time() - t0

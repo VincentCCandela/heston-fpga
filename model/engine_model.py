@@ -55,6 +55,9 @@ class EngineInput:
     j0: int
     wv: List[Tuple[int, int, int, int]]  # NVS weight sets
     jump: Optional[jf.JumpWords] = None  # Bates: jump kernel words (the schedule carries lam*dt)
+    seg_jump: Optional[List[Optional[jf.JumpWords]]] = None   # a jump law per segment (MODE bit 2): the
+                                                              # kernel is built again for every segment with
+                                                              # lmd != 0, from its own words; `jump` is unused
 
 
 @dataclass
@@ -90,7 +93,9 @@ def run_engine(g: Grid, inp: EngineInput, keep_snaps: bool = False, jump_unit: b
     b = bf.Builder(g)
     b.phase_v(inp.params)
     ju = None
-    if jump_unit and inp.jump is not None:
+    if jump_unit and inp.seg_jump is not None:
+        ju = jf.JumpUnit(g)                        # built segment by segment below
+    elif jump_unit and inp.jump is not None:
         ju = jf.JumpUnit(g)
         ju.build(inp.jump)
     dp = Datapath(g, jump=ju)
@@ -99,6 +104,8 @@ def run_engine(g: Grid, inp: EngineInput, keep_snaps: bool = False, jump_unit: b
     snaps = []
     qp = 0
     for k, hs in enumerate(inp.schedule):
+        if ju is not None and inp.seg_jump is not None and hs.lmd != 0:
+            ju.build(inp.seg_jump[k])              # this segment's law, before its tables and steps
         t = b.segment(hs)
         for _ in range(t.nsteps):
             U = dp.step(U, t)
@@ -123,18 +130,22 @@ CYC_STEP_HV = 33167
 CYC_STEP_DOUGLAS = 16585
 CYC_QUOTE = 75            # sampler, per quote
 CYC_JBUILD_EXTRA = 3      # handshake around the jump kernel build
+CYC_JBUILD_SEG = 3        # the same around a segment's own kernel build (a law per segment)
 
 
 def engine_cycles(g: Grid, inp: EngineInput, lnl: int = 0) -> int:
     """Exact cycle count of a solve (checked against the RTL by tb/run_pde_engine.py).
     lnl: log2 of the jump unit's lanes, 0 for a build without it."""
     assert (g.NX, g.NV) == (128, 64), "the timing constants are for the 128 x 64 grid"
-    bates = lnl > 0 and inp.jump is not None
+    per_seg = lnl > 0 and inp.seg_jump is not None
+    bates = lnl > 0 and (inp.jump is not None or per_seg)
     n = CYC_SOLVE
-    if bates:
+    if bates and not per_seg:
         n += jf.build_cycles(g) + CYC_JBUILD_EXTRA
     qp = 0
     for k, h in enumerate(inp.schedule):
+        if per_seg and h.lmd != 0:
+            n += jf.build_cycles(g) + CYC_JBUILD_SEG
         step = CYC_STEP_HV if h.hv else CYC_STEP_DOUGLAS
         if bates and h.lmd != 0:
             step += (2 if h.hv else 1) * (jf.sweep_cycles(g, lnl) + 1)

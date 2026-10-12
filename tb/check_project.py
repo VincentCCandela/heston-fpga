@@ -50,7 +50,9 @@ def split_qsf(text):
         m = re.fullmatch(r"set_parameter -name (\w+) (\d+)", l.strip())
         assert m, f"unexpected line in the build block: {l!r}"
         params[m.group(1)] = int(m.group(2))
-    return params, "\n".join(lines[b + 1:])
+    # Quartus appends LAST_QUARTUS_VERSION to a revision's file when it compiles it: bookkeeping, not a setting
+    rest = [l for l in lines[b + 1:] if "-name LAST_QUARTUS_VERSION" not in l]
+    return params, "\n".join(rest).rstrip()
 
 
 def main():

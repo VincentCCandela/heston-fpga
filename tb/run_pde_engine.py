@@ -10,6 +10,10 @@ field, the status flags and the cycle count the engine reports.
     python3 tb/run_pde_engine.py --grid short --set all
     python3 tb/run_pde_engine.py --lanes 32 --mix       # Heston and Bates solves interleaved, both grids
     python3 tb/run_pde_engine.py --mix                  # the same script on a build without the jump unit
+
+The mix includes solves with a jump law per segment (MODE bit 2): the kernel
+is built again at the start of every segment with jumps, from that
+segment's words, and one segment in the middle has none.
 """
 from __future__ import annotations
 
@@ -46,6 +50,9 @@ SETS = {
 }
 V0 = {"btc-mid": 0.36, "btc-wild": 0.64, "equity": 0.04, "mkt-fit": 0.09}
 JUMPS = {"btc": bj.Jumps(10.0, -0.03, 0.06), "equity": bj.Jumps(1.0, -0.10, 0.15), "busy": bj.Jumps(60.0, 0.01, 0.03)}
+# a jump law per expiry interval (MODE bit 2), cycled over the chain's intervals; None: no jumps there
+SEGLAWS = {"seglaw": [bj.Jumps(60.0, 0.01, 0.03), bj.Jumps(4.0, -0.12, 0.15), None, bj.Jumps(20.0, -0.02, 0.05),
+                      bj.Jumps(1.5, -0.08, 0.25)]}
 
 # (label, Heston set, grid, jump set or None, variant)
 #   variant "stale":  jumps off (MODE bit1 = 0) but the schedule still carries lam*dt words
@@ -62,6 +69,9 @@ MIX = [
     ("Bates, step too large", "btc-wild", "short", "btc", "coarse"),
     ("Bates with lam = 0", "equity", "short", "equity", "nolam"),
     ("Bates", "equity", "wide", "equity", ""),
+    ("Bates, a jump law per segment", "btc-mid", "short", "seglaw", ""),
+    ("Bates, one law again", "btc-mid", "short", "busy", ""),
+    ("Bates, a jump law per segment", "mkt-fit", "wide", "seglaw", ""),
     ("Heston", "btc-wild", "short", None, ""),
 ]
 DAYS = {            # (quick, full) chains, in days
@@ -83,9 +93,14 @@ def bus_script(inp: em.EngineInput, grid: int = 0):
     for s in range(em.NVS):
         for k in range(4):
             w.append((0x008 + 4 * s + k, inp.wv[s][k]))
-    w.append((0x012, grid | (2 if inp.jump is not None else 0)))
+    w.append((0x012, grid | (2 if inp.jump is not None else 0) | (6 if inp.seg_jump is not None else 0)))
     if inp.jump is not None:
         w += [(0x013, inp.jump.mu), (0x014, inp.jump.idl), (0x015, inp.jump.dl), (0x016, inp.jump.jsh)]
+    if inp.seg_jump is not None:
+        for k, jw in enumerate(inp.seg_jump):
+            if jw is not None:
+                w += [(0x200 + 4 * k, jw.mu), (0x200 + 4 * k + 1, jw.idl), (0x200 + 4 * k + 2, jw.dl),
+                      (0x200 + 4 * k + 3, jw.jsh)]
     for k, h in enumerate(inp.schedule):
         w.append((0x100 + 4 * k, (int(h.hv) << 12) | (h.nsteps << 4) | h.e))
         w.append((0x100 + 4 * k + 1, h.mdt))
@@ -98,19 +113,46 @@ def bus_script(inp: em.EngineInput, grid: int = 0):
     return w
 
 
-def build(sim: str, lnl: int):
+def build(sim: str, lnl: int, tag: str = ""):
     srcs = [os.path.join(ROOT, s) for s in RTL] + [os.path.join(ROOT, "tb/tb_pde_engine.v")]
     inc = os.path.join(ROOT, "rtl/pde/gen")
     if sim == "iverilog":
-        exe = os.path.join(ROOT, "build", f"tb_pde_engine_l{lnl}.vvp")
+        exe = os.path.join(ROOT, "build", f"tb_pde_engine_l{lnl}{tag}.vvp")
         subprocess.run(["iverilog", "-g2005", f"-Ptb_pde_engine.JUMP_LNL={lnl}", "-o", exe, f"-I{inc}"] + srcs,
                        check=True, cwd=ROOT)
         return ["vvp", "-n", exe]
-    mdir = os.path.join(ROOT, "build", f"vl_pde_engine_l{lnl}")
+    mdir = os.path.join(ROOT, "build", f"vl_pde_engine_l{lnl}{tag}")
     subprocess.run(["verilator", "--binary", "--timing", "-Wno-fatal", "-Wno-WIDTH", "-Wno-TIMESCALEMOD",
                     "-Wno-STMTDLY", "-Wno-INITIALDLY", "-O3", f"-GJUMP_LNL={lnl}", "--top-module", "tb_pde_engine",
                     "--Mdir", mdir, "-o", "sim", f"-I{inc}"] + srcs, check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
     return [os.path.join(mdir, "sim")]
+
+
+def make_seglaw_input(g: Grid, pd: dict, v0: float, days, short: bool, laws) -> em.EngineInput:
+    """A jump law per expiry interval (laws cycled over the intervals; the damping segment takes the
+    first interval's).  Each segment carries its own lam*dt, and a quote sits where the frame of its
+    expiry has moved: the sum of every earlier segment's lam kbar dt."""
+    T = np.array(days) / 365.0
+    steps = 12 if short else 50
+    per = [laws[k % len(laws)] for k in range(len(T))]
+    lam_max = max(j.lam for j in per if j is not None)
+    sched = bj.schedule_for(T, total_steps=steps, max_dt=1.0 / lam_max)
+    seg_law = [per[0]] + per                     # segment 0 is the damping segment of the first interval
+    hs = [bf.HostSegment.from_float(s.dt, s.theta, s.nsteps, s.mode == "hv", lam=j.lam if j is not None else 0.0)
+          for s, j in zip(sched, seg_law)]
+    shift = np.cumsum([(float(j.shift(s.dt * s.nsteps)) if j is not None else 0.0) for s, j in zip(sched, seg_law)])
+    xs, segs = [], []
+    rng = np.random.default_rng(2)
+    for k, tau in enumerate(T):
+        sd = np.sqrt(max(v0, pd["theta"]) * tau)
+        for m in np.linspace(-1.5, 1.5, 9):
+            x = float(np.clip(m * sd + 0.003 * rng.standard_normal(), -1.2, 1.2))
+            xs.append(x - shift[k + 1])
+            segs.append(k + 1)
+    quotes, _ = em.make_quotes(g, xs, segs)
+    j0, wv = em.v_weights(g, v0, 1e-3 * max(v0, 0.05))
+    words = [jf.JumpWords.from_model(j.mu, j.delta) if j is not None else None for j in seg_law]
+    return em.EngineInput(bf.HostParams.from_model(**pd), hs, quotes, j0, wv, seg_jump=words)
 
 
 def make_input(g: Grid, pd: dict, v0: float, days, short: bool, jumps: bj.Jumps | None = None,
@@ -146,17 +188,19 @@ def main():
     ap.add_argument("--grid", choices=PROFILE_NAMES, default="wide")
     ap.add_argument("--lanes", type=int, default=0, help="lanes of the jump unit (0: build without it)")
     ap.add_argument("--mix", action="store_true", help="Heston and Bates solves interleaved on both grids")
+    ap.add_argument("--pick", default="", help="with --mix: only these cases, e.g. 1,9,10 (0-based)")
+    ap.add_argument("--tag", default="", help="suffix of the build files, so that runs can go in parallel")
     args = ap.parse_args()
     lnl = args.lanes.bit_length() - 1 if args.lanes else 0
     if args.lanes and (1 << lnl) != args.lanes:
         sys.exit("--lanes must be a power of two")
     if args.mix:
-        cases = MIX
+        cases = [MIX[int(i)] for i in args.pick.split(",")] if args.pick else MIX
     else:
         cases = [("Heston", n, args.grid, None, "") for n in (list(SETS) if args.set == "all" else [args.set])]
     grids = {n: Grid.profile(n) for n in PROFILE_NAMES}
-    run = build(args.sim, lnl)
-    out = os.path.join(ROOT, "build", "tv_engine")
+    run = build(args.sim, lnl, args.tag)
+    out = os.path.join(ROOT, "build", f"tv_engine{args.tag}")
     os.makedirs(out, exist_ok=True)
 
     # several solves back to back in ONE simulation: state left over from a
@@ -164,7 +208,10 @@ def main():
     inputs, refs = [], []
     for _, n, gn, j, var in cases:
         days = DAYS["wide" if var == "coarse" else gn][1 if args.full else 0]
-        inputs.append(make_input(grids[gn], SETS[n], V0[n], days, not args.full, JUMPS[j] if j else None, var))
+        if j in SEGLAWS:
+            inputs.append(make_seglaw_input(grids[gn], SETS[n], V0[n], days, not args.full, SEGLAWS[j]))
+        else:
+            inputs.append(make_input(grids[gn], SETS[n], V0[n], days, not args.full, JUMPS[j] if j else None, var))
         refs.append(em.run_engine(grids[gn], inputs[-1], jump_unit=lnl > 0))
     with open(f"{out}/script.txt", "w") as f:
         f.write("R 0017\n")
@@ -189,9 +236,10 @@ def main():
 
     ok = True
     caps = reads[0][1]
-    if caps != ((len(PROFILE_NAMES) << 4) | lnl):
+    want_caps = (len(PROFILE_NAMES) << 4) | lnl | (0x100 if lnl else 0)        # bit 8: a jump law per segment
+    if caps != want_caps:
         ok = False
-        print(f"CAPS register 0x{caps:x}, expected 0x{(len(PROFILE_NAMES) << 4) | lnl:x}")
+        print(f"CAPS register 0x{caps:x}, expected 0x{want_caps:x}")
     pos = 1
     for n, (inp, ref, (label, name, gn, jname, var)) in enumerate(zip(inputs, refs, cases)):
         g = grids[gn]

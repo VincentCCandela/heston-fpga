@@ -136,20 +136,26 @@ def jump_matrix(g: Grid, mu: float, delta: float) -> np.ndarray:
     return jump_coeffs3(g, mu, delta) @ K / 3.0
 
 
-def solve(g: Grid, p: af.Params, schedule: Sequence[af.Segment], jumps: Optional[Jumps] = None,
-          keep: bool = True):
-    """Run the schedule in the moving frame.  Returns (taus, snapshots) like adi_float.solve."""
-    on = jumps is not None and jumps.lam > 0.0
-    G3 = jump_coeffs3(g, jumps.mu, jumps.delta) if on else None
+def solve(g: Grid, p: af.Params, schedule: Sequence[af.Segment], jumps=None, keep: bool = True):
+    """Run the schedule in the moving frame.  Returns (taus, snapshots) like adi_float.solve.
+    jumps: one Jumps for every segment, or a list with a Jumps (or None) per segment - a jump law
+    per segment, as the engine's MODE bit 2 runs them.  The moving frame of segment s then advances
+    by its own lam kbar dt."""
+    per = jumps if isinstance(jumps, (list, tuple)) else [jumps] * len(schedule)
+    cache = {}
     U = g.payoff()
     tau = 0.0
     taus: List[float] = []
     snaps: List[np.ndarray] = []
-    for seg in schedule:
+    for seg, jp in zip(schedule, per):
+        on = jp is not None and jp.lam > 0.0
+        if on and (jp.mu, jp.delta) not in cache:
+            cache[(jp.mu, jp.delta)] = jump_coeffs3(g, jp.mu, jp.delta)
+        G3 = cache[(jp.mu, jp.delta)] if on else None
         ex = af.explicit_tables(g, p, seg.dt)
         xt = af.thomas_x_tables(g, seg.theta * seg.dt)
         vt = af.pcr_v_tables(g, p, seg.theta * seg.dt)
-        a = jumps.lam * seg.dt if on else 0.0
+        a = jp.lam * seg.dt if on else 0.0
         for _ in range(seg.nsteps):
             D0 = af.explicit(g, U, ex)
             if on:

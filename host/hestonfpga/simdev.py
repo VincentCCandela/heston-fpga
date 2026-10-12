@@ -43,6 +43,7 @@ class SimDevice:
         # PDE engine state
         self.reg: Dict[int, int] = {}
         self.sched: Dict[int, List[int]] = {}
+        self.jlaw: Dict[int, List[int]] = {}           # a jump law per segment (0x200 + 4k), MODE bit 2
         self.quote: Dict[int, List[int]] = {}
         self.res: Dict[int, int] = {}
         self.pde_status = 0
@@ -88,7 +89,7 @@ class SimDevice:
                 if d & 1:
                     self._pde_run()
             elif a == 0x12:
-                self.reg[a] = (d & 1) | ((d & 2) if self.jump_lnl else 0)
+                self.reg[a] = (d & 1) | ((d & 6) if self.jump_lnl else 0)
             elif 0x13 <= a <= 0x16 and not self.jump_lnl:
                 pass                                   # these registers do not exist without the jump unit
             else:
@@ -97,6 +98,9 @@ class SimDevice:
             if (a & 3) == 3 and not self.jump_lnl:
                 return
             self.sched.setdefault((a - 0x100) >> 2, [0, 0, 0, 0])[(a - 0x100) & 3] = d
+        elif a < 0x300:
+            if self.jump_lnl:
+                self.jlaw.setdefault(((a - 0x200) >> 2) & 0xF, [0, 0, 0, 0])[a & 3] = d
         elif 0x400 <= a < 0xC00:
             self.quote.setdefault((a - 0x400) >> 3, [0] * 8)[(a - 0x400) & 7] = d
 
@@ -118,13 +122,13 @@ class SimDevice:
         if a == 7:
             return self.reg.get(7, 0) & 0x3F
         if a == 0x12:
-            return self.reg.get(0x12, 0) & 3
+            return self.reg.get(0x12, 0) & 7
         if a in (0x13, 0x14, 0x15):
             return link.u32(sx(self.reg.get(a, 0), 27))
         if a == 0x16:
             return self.reg.get(0x16, 0) & 0xF
         if a == 0x17:
-            return (len(self.grids) << 4) | self.jump_lnl
+            return ((1 << 8) if self.jump_lnl else 0) | (len(self.grids) << 4) | self.jump_lnl
         return 0
 
     def _pde_run(self):
@@ -137,7 +141,13 @@ class SimDevice:
         mode = r.get(0x12, 0)
         g = self.grids[mode & 1]
         jump = None
-        if mode & 2:                                   # only ever set in a build with the jump unit
+        seg_jump = None
+        if mode & 6 == 6:                              # a jump law per segment, from the table at 0x200
+            seg_jump = []
+            for k in range(nseg):
+                w = self.jlaw.get(k, [0, 0, 0, 0])
+                seg_jump.append(jf.JumpWords(mu=sx(w[0], 27), idl=sx(w[1], 27), dl=sx(w[2], 27), jsh=w[3] & 0xF))
+        elif mode & 2:                                 # only ever set in a build with the jump unit
             jump = jf.JumpWords(mu=sx(r.get(0x13, 0), 27), idl=sx(r.get(0x14, 0), 27), dl=sx(r.get(0x15, 0), 27),
                                 jsh=r.get(0x16, 0) & 0xF)
         for k in range(nseg):
@@ -150,7 +160,7 @@ class SimDevice:
             quotes.append(em.Quote(seg=(w[0] >> 8) & 0xF, i0=w[0] & 0x7F,
                                    wx=(sx(w[1], 27), sx(w[2], 27), sx(w[3], 27), sx(w[4], 27))))
         wv = [tuple(sx(r.get(0x08 + 4 * s + k, 0), 27) for k in range(4)) for s in range(em.NVS)]
-        inp = em.EngineInput(params, sched, quotes, r.get(7, 0) & 0x3F, wv, jump=jump)
+        inp = em.EngineInput(params, sched, quotes, r.get(7, 0) & 0x3F, wv, jump=jump, seg_jump=seg_jump)
         out = em.run_engine(g, inp, jump_unit=self.jump_lnl > 0)
         for q, rr in enumerate(out.results):
             for s in range(em.NVS):

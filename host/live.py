@@ -3,7 +3,8 @@
 
     fast path   trade -> particle filter              spot variance after every trade
     slow path   option chain -> PDE calibration       (kappa, theta, sigma, rho, v0), with
-                                                      --model bates also (lam, mu_j, delta)
+                                                      --model bates also (lam, mu_j, delta),
+                                                      and the desk surface (on the computer)
     saving      everything that goes to disk          on a background thread
 
 The fast path is synchronous: a trade comes off the socket, becomes one
@@ -60,7 +61,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 warnings.filterwarnings("ignore")
 
-from hestonfpga import bars, calib, feeds, market, pde, pf, pricing, saver, session   # noqa: E402
+from hestonfpga import bars, calib, feeds, market, pde, pf, pricing, saver, session, surface   # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SAMPLE_BARS = os.path.join(HERE, "data", "deribit_btc_perp_1m_2026-10-04.csv")
@@ -80,7 +81,7 @@ class Runner:
         self.args = args
         self.pf = pf.PfClient(link, burst=min(1 << info["pf_lnb"], 1024))
         # polite: the calibration must never keep the filter waiting for the link
-        self.pde = pde.PdeClient(link, grid=args.grid, total_steps=args.steps, polite=True)
+        self.pde = pde.PdeClient(link, grid=args.grid, total_steps=args.steps, polite=True, otm=not args.no_otm)
         self.saver = saver.Saver()
         self.lat_host = []                  # seconds from a trade's arrival here to the filter's answer
         self.lat_venue = []                 # seconds from the venue's time stamp to the filter's answer
@@ -97,6 +98,7 @@ class Runner:
             if len(self.pf_jumps) != 3:
                 raise SystemExit("--pf-jumps takes lam,mu_j,delta")
         self.fit = None                     # last CalibResult
+        self.surface = None                 # last desk surface (hestonfpga/surface.py)
         self.n_fits = 0                     # calibrations completed
         self.n_bursts = 0                   # transfers to the filter
         self.n_priced = 0                   # options in the last price table (--prices)
@@ -114,11 +116,29 @@ class Runner:
         if len(cs) < 8:
             print(f"chain {now.isoformat(timespec='seconds')}: only {len(cs)} usable quotes, skipped")
             return False
+        if not self.args.no_desk:           # the desk's marks first: a fraction of a second, from the last surface
+            try:
+                self.surface = surface.fit(rows, now, min_days=self.args.desk_min_days, prev=self.surface)
+                q = self.surface.quality(rows)["surface"]
+                print(f"[chain {now.strftime('%H:%M:%S')}] desk surface: {self.surface.summary()}, "
+                      f"{q['between']} of {q['quotes']} quotes between bid and ask")
+            except ValueError as e:
+                print(f"[chain {now.strftime('%H:%M:%S')}] desk surface: none ({e})")
         # the first calibration searches (Bates: from every jump seed); later ones start from the last fit
         start = self.fit.params if self.fit is not None else None
+        clock0 = self.fit.clock if self.fit is not None and self.fit.clock is not None \
+            and len(self.fit.clock) == len(cs.expiries) else None
         budget = self.args.calib_solves
+        jumps = calib.jump_terms(self.args.jumps, self.pde) if self.args.model == "bates" else "one"
+        if jumps != "one" and (start is None or not np.ndim(start.get("lam", 0.0))):
+            if start is None:                   # a term structure starts from a one-law fit
+                res0 = calib.calibrate(self.pde, cs, None, max_solves=budget, model="bates",
+                                       screen_solves=40 if budget is None else min(40, budget),
+                                       clock=self.args.clock == "fit")
+                start, clock0 = res0.params, res0.clock
         res = calib.calibrate(self.pde, cs, start, max_solves=budget, model=self.args.model,
-                              screen_solves=40 if budget is None else min(40, budget))
+                              screen_solves=40 if budget is None else min(40, budget),
+                              clock=self.args.clock == "fit", clock_start=clock0, jumps=jumps)
         self.fit = res
         self.n_fits += 1
         ms = self.pde.last_cycles / self.clk * 1e3
@@ -128,10 +148,13 @@ class Runner:
         table = None
         if self.args.prices:                # every listed option, priced with what was just fitted
             table = pricing.price_rows(self.pde, rows, now, res.params, cs.expiries, fit_names=cs.names,
-                                       lam_max=calib.BOX["lam"][1] if self.args.model == "bates" else 0.0)
+                                       lam_max=calib.BOX["lam"][1] if self.args.model == "bates" else 0.0,
+                                       clock=res.clock)
+            if self.surface is not None and self.surface.now == now:
+                pricing.add_desk(table, self.surface)
             self.saver.do(pricing.write_csv, self.args.prices, table, [
                 f"snapshot {now.isoformat(timespec='seconds')}, model {self.args.model}: "
-                + ", ".join(f"{k} {v:.6g}" for k, v in res.params.items())])
+                + ", ".join(f"{k} {pricing.fmt_param(v)}" for k, v in res.params.items())])
             self.n_priced = len(table.options)
             print(f"             {len(table.options)} options priced in {table.solves} more "
                   f"solve{'s' if table.solves != 1 else ''}: model IV against market IV rms {table.rms_vol():.2f} "
@@ -475,7 +498,10 @@ def make_parser() -> argparse.ArgumentParser:
     c.add_argument("--grid", choices=["auto", "wide", "short"], default="auto",
                    help="x grid of the PDE engine (auto: short if the first expiry is closer than 10 days)")
     c.add_argument("--min-days", type=float, default=0.5, help="shortest expiry used (default 0.5)")
+    c.add_argument("--desk-min-days", type=float, default=surface.MIN_DAYS,
+                   help="shortest expiry the desk surface marks (default 15 minutes)")
     c.add_argument("--steps", type=int, default=50, help="time steps per PDE solve")
+    calib.add_model_arguments(c, jumps_default="one")
     c.add_argument("--calib-solves", type=int, default=None,
                    help="most PDE solves per calibration (default 150 for Heston, 300 for Bates)")
     o = ap.add_argument_group("output")
@@ -484,6 +510,7 @@ def make_parser() -> argparse.ArgumentParser:
     o.add_argument("--log", metavar="FILE", help="CSV of every observation and estimate")
     o.add_argument("--prices", metavar="FILE",
                    help="after every calibration: price every listed option and write the table here (see host/price.py)")
+    o.add_argument("--no-desk", action="store_true", help="no desk surface with the chains (hestonfpga/surface.py)")
     o.add_argument("--history", metavar="FILE", help="one line per calibration: time, fit, parameters")
     o.add_argument("--save", metavar="DIR",
                    help="keep everything in one directory: ticks.csv (--record), filter.csv (--log), prices.csv "
@@ -504,6 +531,8 @@ def main():
                           ("history", "fits.csv"), ("save_chains", "chains")):
             if not getattr(args, opt):
                 setattr(args, opt, os.path.join(args.save, name))
+    if args.save_chains:
+        os.makedirs(args.save_chains, exist_ok=True)
 
     if args.probe:
         asyncio.run(probe(args))

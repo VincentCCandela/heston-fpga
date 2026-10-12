@@ -1,0 +1,10 @@
+# A sample book on the BTC chain of 11 October 2026 (host/data/deribit_btc_options_2026-10-11.csv)
+instrument,quantity,price
+BTC-13OCT26-83000-P,20,0.0045
+BTC-16OCT26-85000-C,-15,
+BTC-30OCT26-83000-C,5,
+BTC-30OCT26-83000-P,5,
+BTC-20NOV26-90000-C,4,
+BTC-25DEC26-100000-C,10,0.021
+BTC-25DEC26-70000-P,-10,
+BTC-26MAR27-120000-C,-3,

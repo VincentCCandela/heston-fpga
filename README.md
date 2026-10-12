@@ -1,6 +1,6 @@
-# Heston and Bates on a Cyclone V GX: option pricing and a volatility filter
+# Heston, Bates, rough Bergomi and LSV on a Cyclone V GX: option pricing and a volatility filter
 
-Two engines for the Terasic Cyclone V GX Starter Kit (C5G, 5CGXFC5C6F27C7)
+Four engines for the Terasic Cyclone V GX Starter Kit (C5G, 5CGXFC5C6F27C7)
 and the software for an Ubuntu computer that feeds them market data.
 
 - **PDE engine.** Prices a whole option chain - every strike and expiry - in
@@ -9,6 +9,32 @@ and the software for an Ubuntu computer that feeds them market data.
   asking for solves, then has every listed option priced.
 - **Particle filter.** Tracks the spot variance from the stream of trades,
   one trade at a time, with or without jumps.
+- **Rough Bergomi Monte Carlo engine** (`rbergomi/`). Rough Bergomi has no
+  PDE and no closed form, so this engine simulates paths: six lanes, one
+  path-step per clock in each. One solve still prices every strike of every
+  expiry, and path-dependent options too: barriers, touches, lookbacks,
+  Asian and forward-start options. It has its own model, RTL, tests, host
+  software, bitstream and README (`rbergomi/README.md`).
+- **LSV engine** (`lsv/`). Local-stochastic volatility: Heston's variance
+  times a leverage function that makes the model reprice the desk's marks
+  (below). The engine marches the joint density of (x, v) forward, fits the
+  leverage at every step and evaluates the local variance from the surface
+  on chip; one march prices every strike and expiry. A second density on the
+  chip, marched with the same leverage, gives the model's spot greeks and
+  barrier options (knock-outs, knock-ins, touches; continuous or daily
+  fixings). It has its own model, RTL, tests, host software, bitstream and
+  README (`lsv/README.md`).
+
+The PDE engine and the filter share a bitstream, which comes in two
+variants (*Bitstreams*, below). The rough Bergomi and LSV engines have a
+bitstream each. The board runs one bitstream at a time, and all of them speak
+the same serial protocol.
+
+Next to the engines' prices the computer puts a desk's marks: an
+arbitrage-free volatility surface fitted to the market's bid-ask spreads in
+a second or two, inside them for 99.5 to 100 % of the quotes, and for 95 to
+99 % of quotes it was not given (*Desk-ready marks*, below). The FPGA's
+models are the dynamics; the surface is what a desk would book vanillas at.
 
 ## How it is wired
 
@@ -43,10 +69,10 @@ The software keeps three kinds of work apart:
 - **Fast path, synchronous.** A trade comes off the socket, becomes one
   observation, goes to the filter, and the answer is back before the next
   trade is looked at. Nothing else is in that loop.
-- **Slow path, in the background.** The option chain is fetched, the model
-  calibrated and every option priced in a second thread. It shares the USB
-  link in pieces of at most 5 ms and never holds it while the PDE engine
-  works, so the fast path does not wait for it.
+- **Slow path, in the background.** The option chain is fetched, the desk
+  surface fitted, the model calibrated and every option priced in a second
+  thread. It shares the USB link in pieces of at most 5 ms and never holds it
+  while the PDE engine works, so the fast path does not wait for it.
 - **Saving, asynchronous.** Everything that goes to disk is queued and
   written by a third thread. A slow disk makes the queue longer, nothing
   else.
@@ -56,8 +82,10 @@ The software keeps three kinds of work apart:
 **Verified on the board.** The Bates build (`bates_c5g`), compiled with
 Quartus Prime Lite 24.1std on Ubuntu 24.04, runs on the C5G:
 `host/board_check.py` finds every result word, status word and cycle count
-identical to the simulator - Heston and Bates solves on both grids, 300
-filter observations, and both engines at once. It calibrates to the live
+identical to the simulator: Heston and Bates solves on both grids (Bates with
+one jump law, an intensity per expiry interval and a law per interval), 300
+filter observations, and both engines at once. The build was rebuilt on 10
+October with a jump law per segment (`quartus/README.txt`). It calibrates to the live
 Deribit BTC chain and prices it (*A real session*, below). Two things in
 Quartus needed working around, both described in `quartus/README.txt`: the
 fitter runs on one processor (with several it crashed), and the v-direction
@@ -66,24 +94,91 @@ cannot feed them through the DSP blocks' input chain. Quartus had built that
 chain one register short, and the board's prices were then a little off
 with moderate parameters and far off with a large vol-of-vol.
 
+**Rough Bergomi, verified on the board as well** (`rbergomi/`). Its own
+check, `rbergomi/host/board_check_rb.py`, finds every word of 17 solves
+identical to its simulator: about 95 000 histogram words, path-dependent
+solves included, every status word and every cycle count. A whole
+calibration on the board is identical to the simulator's to the last bit.
+It calibrates to the live Deribit BTC chain on the board (*A real session*,
+below).
+
+**LSV, verified on the board as well** (`lsv/`, 2026-10-11/12, build "LSV2").
+Its board check, `lsv/host/board_check_lsv.py`, finds every price, every row of
+each final marginal and the flags of 23 marches identical to the bit-accurate
+model: the marches of four saved chains (one with an expiry an hour away,
+which gets a march of its own), the greeks' marches and those of two barrier
+options (one with daily fixings). On the board the model reprices
+the desk marks to 0.021-0.027 vol points rms. It puts as many quotes inside
+the market's spread as the marks do, give or take two: 407, 396 and 349 of
+441, 433 and 360. A chain takes 0.7 s. A live chain takes about 8 s: fetched
+from Deribit, its surface fitted on the computer, then its Heston part fitted
+on the engine and the chain priced. The LSV build runs its link at 2 Mbaud;
+the other builds run at 1 Mbaud. A chain's greeks take 1.5 s, a barrier option
+about 3 s; against a Monte Carlo of the same model its knock-outs agree to
+0.0002 of the forward and its no-touch probabilities to 0.001-0.003
+(`lsv/docs/products_validation.txt`). It prices every expiry from 15 minutes
+away, the day's own options included. As a service (`lsv/host/lsv_service.py`)
+it marks BTC and ETH every few minutes, holds its stochastic part between
+daily refits, and prices and checks three reference barrier options every
+cycle, with a deep check against float64 and a Monte Carlo every hour.
+
+**The better fits of *Fit quality* (below) were made on the board.** Bates
+with a jump law per interval ran on the rebuilt Bates bitstream; on it, the
+one-law fits come out exactly as on the one before. The Bates fit of the
+live chain on its clock ends at the same parameters, in the same 376 solves,
+on the board and on the simulator. Both board checks still agree with their
+simulators word for word (the rough Bergomi one now with a solve of the
+kernel with a cutoff).
+
+**Desk-ready marks, on the computer** (*Desk-ready marks*, below).
+`price.py` and `live.py` also fit an arbitrage-free surface to the bid-ask
+spreads of every chain they get, and price every option on it next to the
+FPGA model. On five saved chains it puts 99.5 to 100 % of the quotes it is
+fitted to between bid and ask (Deribit's own mark: 97.8 to 100 %), and 95
+to 99 % of quotes it was not given; it passes the static-arbitrage checks
+and takes one or two seconds, half a second from the previous snapshot. The
+self-test checks all of that, a known surface recovered from noisy quotes,
+and wrong quotes. In `price.py`'s table of the live 9 October chain, with
+Bates calibrated on the board, the desk's mark is inside the bid-ask spread
+for all 754 options with time value.
+
+**`host/live.py`, live, on the board** (11 October, 04:03 to 04:13 UTC).
+Deribit's BTC perpetual trades went into the board's filter: 436 trades, 113
+observations. From a trade's arrival to the filter's answer took 2.3 ms at
+the median and 7.5 ms at the longest, 83 us of it on the chip. Every five
+minutes a whole chain was fetched in the background, without holding up the
+filter:
+- the desk surface, in 1.4 s and then 0.6 s, put 399 of 401 and 397 of 400
+  quotes between bid and ask;
+- Bates with one jump law was calibrated on the board, in 223 s and then,
+  from the first fit, in 28 s;
+- all 866 options were priced with their Greeks in 7 more solves.
+
+The filter's vol (14.9 %) and the options' at-the-money level (14.4 %) came
+out together, above the 9.3 % realised in those ten minutes. The run found
+one bug, since fixed: `--save` did not create the folder it saves the
+chains in.
+
 **Verified, in simulation.** Every RTL block reproduces an integer Python
 model bit for bit: all table words, the whole field after every segment, all
 particles, every reply byte at the serial pins of both builds, even the
 cycle counters. The models are in turn measured against float64 and the
 closed-form Heston and Bates prices. `python3 tb/run_all.py` reruns all of
 it; `docs/test_report.txt` is what it printed here, on Ubuntu 24.04 with the
-versions of Python, numpy and scipy that Ubuntu 24.04 ships.
+versions of Python, numpy and scipy that Ubuntu 24.04 ships. The rough
+Bergomi engine is checked the same way by its own suite,
+`python3 rbergomi/tb/run_all.py` (34 steps, numpy and Icarus Verilog only;
+`rbergomi/docs/test_report.txt`).
 
 **Not done. Treat everything on this list as untested.**
 
 - The **Heston build** (`heston_c5g`) has not been compiled. Nor has the
-  100 MHz option: the Bates build's longest path is about 11.5 ns, more than
+  100 MHz option: the Bates build's longest path is about 12 ns, more than
   a 100 MHz clock allows.
-- **`host/live.py` has not been run on the board**: trades into the filter
-  with chains calibrated in the background. Its trade feeds were checked
-  against each venue's documentation and are tested against local servers
-  that speak those formats; the chain download it shares with `price.py`
-  and the serial link work for real.
+- **Only Deribit's trade feed has been run live** (`host/live.py`, above).
+  The Coinbase, Kraken and Binance feeds were checked against each venue's
+  documentation and are tested against local servers that speak those
+  formats.
 - `host/setup_ubuntu.sh` itself has only been run in its report-only mode.
 - The ITCH reader is written from the specification and tested only on
   files produced by its own encoder.
@@ -101,15 +196,21 @@ buffer in the board's LPDDR2.
 the FPGA behind the same register interface and serial protocol, and says so
 in its first line:
 
-    python3 host/selftest.py --quick   # the host software, about four minutes
+    python3 host/selftest.py --quick   # the host software, about six minutes
+    python3 host/risk.py --book host/data/sample_book.csv --chain host/data/deribit_btc_options_2026-10-11.csv
+    python3 host/check_marks.py --chain host/data/deribit_btc_options_2026-10-11.csv --hours 6 \
+                                --trades host/data/deribit_btc_option_trades_2026-10-11.csv
     python3 host/price.py --chain host/data/deribit_btc_options_2026-10-06_short.csv --model heston
     python3 host/live.py --plot replay.png        # replay a recorded morning through both engines
+    python3 rbergomi/host/price_rb.py --chain host/data/deribit_btc_options_2026-10-06_short.csv   # rough Bergomi
 
 The RTL tests also need the two simulators, which Ubuntu 24.04 has in the
 versions used here (`sudo apt install iverilog verilator`):
 
     python3 tb/run_all.py              # everything: 41 steps, about 25 minutes on two cores
     python3 tb/run_all.py --quick      # shorter schedules: about 13 minutes
+    python3 rbergomi/tb/run_all.py     # the rough Bergomi engine: 34 steps, about three minutes
+    python3 -s lsv/tb/run_all.py       # the LSV engine: 32 steps, about 35 minutes (needs Verilator too)
 
 **With the board:**
 
@@ -122,6 +223,9 @@ versions used here (`sudo apt install iverilog verilator`):
        python3 host/board_check.py              # board against simulator, word for word; times the USB link
        python3 host/price.py                    # fetch the BTC chain now, calibrate, price every option
        python3 host/price.py --watch 60         # ... again every minute
+       python3 host/price.py --target desk      # the model fitted to the desk's marks instead of Deribit's
+       python3 host/price.py --clock none --no-otm --jumps one   # as first published: calendar time, calls by
+                                                                 # parity, one jump law
        python3 host/live.py --venue deribit --save run1     # trades into the filter, a chain every two minutes;
                                                             # everything received and computed is kept in run1/
 
@@ -139,16 +243,42 @@ That is how the one build problem so far was found (`quartus/README.txt`).
 `price.py` is the short answer to "price options on the FPGA": the computer
 fetches the chain, the board calibrates and prices, and the table comes back
 on the terminal and in `prices.csv` - bid, ask, mark, the board's price,
-both implied volatilities, for every option.
+both implied volatilities, for every option. Next to them are the desk's
+marks (*Desk-ready marks*, below): `--target desk` fits the model to them
+instead of to Deribit's marks, `--no-desk` leaves them out.
 
-## Two bitstreams
+**Rough Bergomi on the board.** Program
+`rbergomi/quartus/output_files/rbergomi_c5g.sof` instead (compile it in
+`rbergomi/quartus/` if it is missing, `rbergomi/README.md`) and use its
+tools with `--port auto`:
 
-| | Heston build | Bates build |
-|---|---|---|
-| Quartus revision | `heston_c5g` | `bates_c5g` |
-| PDE engine prices | Heston | Bates **and** Heston |
-| particle filter | 4 x 1024 particles | 2 x 1024, with or without jumps |
-| one solve of the short-dated sample chain | 35 ms | Heston 35 ms, Bates 100 ms |
+    python3 rbergomi/host/board_check_rb.py --fit               # board against simulator, word for word, and a fit
+    python3 rbergomi/host/price_rb.py --live BTC --port auto     # fetch the BTC chain now, calibrate, price
+    python3 rbergomi/host/exotics_rb.py --live BTC --port auto   # then barriers, touches, lookbacks, Asians
+
+Programming one bitstream replaces the other, and a `.sof` is lost at power
+off. With another bitstream on the board, `board_check_rb.py` stops and says
+so; the other rough Bergomi tools say so on their first line and run on the
+simulator.
+
+**LSV on the board.** Program `lsv/quartus/output_files/lsv_c5g.sof` (compile
+it in `lsv/quartus/` if it is missing, `lsv/README.md`), then:
+
+    python3 tools/spread.py -- python3 -s lsv/host/board_check_lsv.py --port auto   # board against the model
+    python3 -s lsv/host/price_lsv.py --surface lsv/data/surface_btc_2026-10-11.json --port auto
+    python3 -s lsv/host/price_lsv.py --chain host/data/deribit_eth_options_2026-10-11.csv --fit --port auto
+    python3 -s lsv/host/price_lsv.py --live BTC --port auto      # the chain on Deribit now, fitted and priced
+    python3 -s lsv/host/products_lsv.py --surface lsv/data/surface_btc_2026-10-11.json --port auto \
+        barrier --days 28 --lo 0.90 --strikes 1.0 --put --greeks   # a down-and-out put, its greeks
+
+## Bitstreams
+
+| | Heston build | Bates build | rough Bergomi build | LSV build |
+|---|---|---|---|---|
+| Quartus revision | `heston_c5g` | `bates_c5g` | `rbergomi_c5g`, a project of its own in `rbergomi/quartus/` | `lsv_c5g`, a project of its own in `lsv/quartus/` |
+| prices | Heston (PDE) | Bates **and** Heston (PDE) | rough Bergomi (Monte Carlo), European and path-dependent | LSV (forward PDE): the desk's marks, with Heston's dynamics; greeks and barrier options |
+| particle filter | 4 x 1024 particles | 2 x 1024, with or without jumps | none | none |
+| one solve of the short-dated sample chain | 35 ms | Heston 35 ms, Bates 100 ms | 5.9 ms with 16 512 paths | a whole chain: 0.25 s (two marches) |
 
 **Both models on the board at once?** The Bates build is exactly that. Bates
 with the jump intensity at zero *is* Heston, and the engine was built so that
@@ -159,12 +289,19 @@ register, per solve.
 
 What does not fit next to the jump unit is the *larger filter*: jump unit
 plus 4 x 1024 particles came to an estimated 430 of 446 memory blocks, 134
-of 150 multipliers and 78 % of the logic in Yosys
+of 150 multipliers and 79 % of the logic in Yosys
 (`python3 tb/yosys_estimate.py --build bates --pf-p 4`), and the real fit of
-the Bates build with 2 x 1024 already takes 421 memory blocks and all 150
+the Bates build with 2 x 1024 already takes 425 memory blocks and all 150
 DSP blocks. The Bates build therefore carries 2 x 1024, which on a simulated
 path with jumps tracks as well as 4 x 1024 (`python3 model/exp_pf_jumps.py`).
 The Heston build is for when you want the larger filter and no jumps.
+
+**Rough Bergomi next to them?** It would not fit: its six lanes take 126 of
+the 150 DSP blocks, and the Bates build already uses all 150. So it is a
+bitstream of its own, and the board runs it instead of the other two. Its
+5.9 ms buys Monte Carlo prices with sampling error: on the live chain 0.4
+to 0.5 vol points per quote at 16 384 paths and about 0.1 at 262 144, the
+count it uses on the board (`rbergomi/docs/design.md`, 7.5).
 
 ## A real session
 
@@ -215,19 +352,50 @@ the practical answer:
     python3 host/price.py --min-days 7 --out prices_long.csv
 
 (15 keeps the two-week expiry, which the 14 above just missed.) Fitting the
-weekend itself would take a clock in which weekend hours count for less, a
-change to how the host turns dates into model time. That has not been done.
+weekend itself takes a clock in which weekend hours count for less, a
+change to how the host turns dates into model time. That is now done: the
+models run on a business-time clock fitted with them (*Fit quality*, below).
 
 A Bates solve of the whole chain takes 217 ms rather than 100: the explicit
 jump term keeps `lam dt` at or below 1 for the largest jump intensity the
 search may try (100 a year), which stretches the 50 time steps to 108 for a
 chain out to a year.
 
+**All three models on one live chain, 9 October, on the board.**
+`rbergomi/host/price_rb.py --live BTC` fetched 960 options at 06:59 UTC and
+kept 255 out-of-the-money quotes in 11 expiries, from 1 to 350 days. Heston
+and Bates were fitted to the same quotes on the Bates build
+(`host/calibrate.py --model both`; the quotes are in `rbergomi/data/`):
+
+| model | parameters | fit: rms / worst | solves, time |
+|---|---|---|---|
+| Heston | 5 | 2.06 / 7.68 vol pts | 66, 4.0 s |
+| Bates | 8 | 1.62 / 6.10 vol pts | 211, 59.6 s |
+| rough Bergomi, 262 144 paths | 3 + a forward variance level per expiry | 1.23 / 8.19 vol pts | 99, 26 s |
+| *the same quotes with the changes of Fit quality, below:* | | | |
+| Heston on a fitted clock | 5 + 10 clock speeds | 1.34 / 7.97 vol pts | 150, 18 s |
+| Bates on a fitted clock | 8 + 10 clock speeds | 0.75 / 3.72 vol pts | 376, 198 s |
+| Bates on a fitted clock, a jump law per interval | 5 + 33 + 10 clock speeds | **0.42 / 2.27 vol pts** | 1976, 15 min |
+| rough Bergomi with a kernel cutoff and jumps | 7 + 11 levels | 0.57 / 2.34 vol pts | 354, 288 s |
+
+The first three rows are as first published; this paragraph is about them.
+Rough Bergomi is best at 8 of the 11 expiries, most clearly at the short
+end: 1.6 vol points at one day, against 3.6 for Bates and 4.9 for Heston.
+It also has the most parameters, and its roughness ends at the floor of
+its search (H = 0.01). Its worst quotes are the far wings of the 77-day
+quarterly expiry, whose skew one rho cannot match. With the same fit,
+path-dependent options come out far from Black-Scholes at the same
+at-the-money vols: a one-touch one standard deviation up is worth about a
+third less, and a down-and-in put a quarter to a third more
+(`rbergomi/README.md`).
+
 **Saved chains, on the simulator.** `host/data/` holds what Deribit
 published on two mornings in October 2026. Both chains were retrieved
 through a fetch tool rather than a direct download, so the loader
 re-derives every option price from its quoted implied volatility and drops
-what does not match or is stale.
+what does not match or is stale. Next to them are two whole chains, BTC and
+ETH, that `price.py`'s own download fetched at 00:06 UTC on 11 October
+(*Desk-ready marks*, below).
 
 **Short-dated chain, 6 October** (55 out-of-the-money quotes, six expiries
 from 20 hours to 17 days, median bid-ask half-spread 0.86 vol points):
@@ -252,7 +420,9 @@ the 58 options land inside their bid-ask spread under Bates, 26 under Heston.
 These are the bit-accurate model's numbers. At both optima the engine is
 within 0.05 vol points of the closed-form prices (rms 0.02), and a
 calibration with the closed-form pricer lands on the same parameters (lam
-6.5, mu_j -0.013, delta 0.086).
+6.5, mu_j -0.013, delta 0.086). On a fitted clock (*Fit quality*, below)
+the same quotes give Heston 1.00 / 3.10 and Bates 0.51 / 1.57 vol points,
+50 of the 55 quotes inside their bid-ask spread under Bates (on the board).
 
 **Longer chain, 4 October** (44 quotes, eight expiries from 2 to 173 days,
 median half-spread 0.47 vol points):
@@ -271,7 +441,9 @@ The closed-form pricer has no such limit and goes on to lam 51 and rms 0.84.
 At the limit the engine's own error has grown to 0.4 vol points at the
 173-day expiry (0.06 at the Heston optimum). For chains that reach out half
 a year, Bates on this engine is a constrained fit; for the short-dated chains
-it was added for, the limit is far away.
+it was added for, the limit is far away. On a fitted clock the same quotes
+give Heston 1.38 / 4.65 and Bates 0.63 / 2.55 vol points (on the board),
+Bates again at that limit.
 
 **Filter** (seven hours of one-minute BTC-PERPETUAL bars, 344 observations
 after merging minutes without a trade):
@@ -284,6 +456,349 @@ the last hour (realised 17 %, filtered 9 %); that is the model it was given
 (`--pf-params`, default kappa 10, theta 0.09, sigma 2, rho -0.1), not
 arithmetic: the hourly means of the fixed-point filter are within 4 % of a
 float64 reference filter (`python3 model/exp_pf_real.py`).
+
+## Fit quality
+
+The first fits were mediocre: 1.2 to 2.1 vol points rms on the live chain
+of 9 October and 6 to 8 vol points on the worst quotes, with parameters at
+the edges of their search. Five things caused it. The first four are fixed
+on the computer's side. The fifth needed a new Bates bitstream.
+
+1. **The calendar.** Heston's and Bates' expected variance can only move
+   steadily towards one level, and the at-the-money term structure of a BTC
+   chain has weekends in it: 33 % forward vol to Saturday morning, 20 % to
+   Sunday, 30 % to Monday on 9 October. The fits spent their parameters on
+   that and still missed the first days by 4 to 5 vol points. Now the model
+   runs on a business-time clock fitted with it, one speed per interval
+   between expiries (the last one 1). That is a deterministic time change
+   of the model, so it stays arbitrage-free; the engine sees only other time
+   steps, and the whole clock costs one more solve per Jacobian. It is to
+   Heston and Bates what the forward variance curve is to rough Bergomi.
+   (`--clock none` turns it off; `docs/design.md` section 8.)
+2. **Calls far above the forward.** The PDE engine solves for the put and
+   gets a call by parity. Far above the forward, a year out, the put's small
+   error is a large part of a cheap call: at the old Bates fit of 9 October
+   the engine was 3.8 vol points off on such calls, hidden in the rms. Now
+   those calls come from a second solve of the model's mirror image (put-call
+   symmetry in the share measure), and the error is 0.08. This doubles the
+   engine time (`--no-otm` turns it off; `docs/design.md` section 1).
+3. **Rough Bergomi's single power law.** Its fits put H at the floor of the
+   search, buying the short end's smile with extreme roughness, and one
+   power law could not serve one day and one year: the quarterly expiry's
+   wings missed by 8 vol points. Now the kernel has a cutoff (old shocks
+   fade; new host words, same engine), and the forward has Merton jumps,
+   priced on the computer from the engine's histograms, so they cost no
+   engine time. The jumps keep the forward variance curve's clock (a quiet
+   weekend has few of them). On the live chain H comes off its floor (to
+   0.12), and the quarterly expiry's wings miss by 2.3 instead of 8
+   (`--plain` turns both off; `rbergomi/docs/design.md` 7.7).
+4. **Which quotes.** The PDE host cut its sorted list at the engine's 256
+   quotes, which dropped the longest expiries of a full live chain. It now
+   thins every expiry evenly, the same 255 quotes the rough Bergomi host
+   picks.
+5. **One jump law for a year of expiries.** With the clock, Bates still
+   missed the live chain by 0.75 vol points rms: the jumps that shape a
+   one-day smile are not the ones that shape a one-year smile. The Bates
+   bitstream now takes a jump law per interval between expiries (rebuilt
+   2026-10-10, `quartus/README.txt`). The jump unit rebuilds its kernel at
+   the start of every segment: 3 % more engine time, no more multipliers.
+   One march still prices every expiry exactly, because the jumps are
+   independent of the variance (`docs/design.md` section 2). On the
+   computer's side, a Jacobian bumps the 33 jump parameters only every
+   fourth step and updates them in between. The search also keeps the
+   jumps' drift of the engine's frame within 0.5, where its prices are
+   accurate. A first fit without that limit reported 0.51 vol points on the
+   board, but the same parameters priced exactly gave 0.66 (`docs/design.md`
+   section 8). `--jumps one` keeps one law.
+
+All on the board, rms / worst in vol points, and in brackets how many of
+the calibration quotes the fit puts inside their bid-ask spread:
+
+| | 9 October, live (255 quotes, 1 to 350 days) | 6 October (55 quotes, 0.8 to 17 days) | 4 October (44 quotes, 2 to 173 days) |
+|---|---|---|---|
+| Heston | 2.06 / 7.68 (68) | 1.86 / 5.24 (26) | 1.55 / 5.22 (8) |
+| Heston, fitted clock | 1.34 / 7.97 (82) | 1.00 / 3.10 (33) | 1.38 / 4.65 (16) |
+| Bates | 1.62 / 6.10 (75) | 0.76 / 2.05 (43) | 0.93 / 4.18 (22) |
+| Bates, fitted clock | 0.75 / 3.72 (148) | 0.51 / 1.57 (50) | 0.63 / 2.55 (24) |
+| Bates, fitted clock, a jump law per interval | **0.42 / 2.27 (221)** | **0.26 / 0.87 (54)** | **0.07 / 0.19 (44)** |
+| rough Bergomi | 1.23 / 8.19 (76) | 0.83 / 2.41 (39) | 1.13 / 2.82 (14) |
+| rough Bergomi, cutoff and jumps | 0.57 / 2.34 (185) | 0.54 / 1.56 (48) | 0.32 / 1.12 (41) |
+
+`host/price.py` on the board then prices every listed option of the 9
+October chain (882, three more solves): 0.41 vol points rms over the 754
+with time value to speak of, with a jump law per interval (its default on
+the rebuilt bitstream; 19 minutes from chain to table). It gave 0.74 with one
+law (`--jumps one`), and 1.52 with `--clock none --no-otm --jumps one`.
+
+What to keep in mind:
+
+- **More parameters.** A clock speed per interval adds ten to Heston and
+  Bates on the live chain, the cutoff and the jumps four to rough Bergomi.
+  Every model now has a free term structure, so the comparison between them
+  is like for like: on 4 October Bates with one law and rough Bergomi both
+  have 15 parameters for 44 quotes, and there an expiry with one quote (two
+  of them) fits exactly. A jump law per interval adds three parameters per
+  interval: 48 on the live chain, and 36 for the 44 quotes of 4 October,
+  where the fit comes close to interpolating them. On the live chain it holds
+  up on the 122 quotes the calibration left out: 0.38 vol points rms there,
+  in exact prices, against 0.43 on the 255 it used. Bold marks the best fit
+  of each chain.
+- **The engine against exact prices.** At each fit's parameters, the
+  closed form's prices give 0.43, 0.29 and 0.13 vol points rms for the three
+  chains with a law per interval. The engine is within 0.05 to 0.10 rms of
+  them, most at the shortest expiries. The fit keeps the jumps' drift of the
+  engine's frame within 0.5 (`docs/design.md` section 8). Without that, a fit
+  of the live chain had reported 0.51 that was 0.66 in exact prices.
+- **Heston uses the clock for more than the calendar.** It runs the first
+  day at the speed limit (4) with v0 at its floor: business time stands in
+  for the short-dated smile curvature Heston cannot produce. Bates' clock
+  reads as a calendar - 0.27 from Saturday to Sunday, 0.57 to Monday on 9
+  October.
+- **Bates with one law ends at sigma = 5.5**, the register range. The closed
+  form with no such limit gains nothing (0.750 against 0.748). With a law
+  per interval it does not (3.3 on 9 October).
+- **Rough Bergomi's jumps are for vanillas.** Path-dependent payoffs would
+  need them on the paths, which the engine does not simulate;
+  `exotics_rb.py` keeps fitting rough Bergomi without the extensions.
+- **On the live chain rough Bergomi's jump rate ends at the top of its range**
+  (100 a year, of about 3 %): many small jumps act like a second, steadier
+  diffusion next to the rough one. On the two small chains the extensions
+  gain less, and on the 17-day chain of 6 October H stays at its floor.
+- **Time on the board, 9 October:** Heston 18 s, Bates 3.3 min with one law and
+  15 min with a law per interval, rough Bergomi 4.8 min (it reads every
+  histogram, 45 KB a solve, for the jumps). A law per interval costs 33
+  solves for a full Jacobian, so its columns are bumped only every fourth
+  Jacobian and updated in between (`docs/design.md` section 8).
+
+## Desk-ready marks
+
+A desk books its vanillas at marks from a surface that sits inside the
+market's bid-ask spreads and allows no static arbitrage, and prices exotics
+and hedges with a dynamic model. The FPGA's models are the dynamics. None of
+them is a marking surface: a handful of parameters for a year of expiries
+does not sit inside the spreads (Bates with a jump law per interval, the
+best fit above, puts 83 % of the live chain's quotes between bid and ask).
+The marks come from `host/hestonfpga/surface.py`, on the computer: a whole
+chain is a few small least-squares problems, one or two seconds from
+scratch and half a second from the previous snapshot, and the Bates
+bitstream has no multiplier left for it. `price.py` fits it every round and
+lists its marks next to the board's prices (the `desk` columns of
+`prices.csv`); `live.py` fits it with every chain.
+
+It marks every expiry from 15 minutes away (`surface.MIN_DAYS`; until 12
+October it left out those under half a day), including the day's own
+options before their 08:00 UTC settlement. Such an expiry has few two-sided
+quotes (2 to 9 on the snapshots of 11 and 12 October, from 1 to 8 hours
+away); its smile then rests on the surface's shared backbone, every one of
+those quotes is inside its spread, and the other expiries are unchanged. The
+FPGA calibrations keep their own `--min-days` (0.5); `--desk-min-days` sets
+the surface's.
+
+Near the money the surface keeps the density away from zero: within one
+width of the smile from the money (its lowest quoted vol times the root of
+the expiry), Gatheral's g stays at 0.25 or more
+(`surface.G_NEAR`; elsewhere 0.001). On 12 October the mids of one expiry
+zig-zagged near the money, and its smile came out with g = 0.010 there, a
+near-hole in the density that no market means and that made the LSV engine's
+march of the chain fail. On the 46 snapshots tested the floor changed 5
+smiles, by at most 0.05 vol points within three widths of the money, and no
+quote's place against its spread (15 850 of 15 939 inside, before and after).
+
+Against the order book, over every out-of-the-money quote with a bid and an
+ask; vol points from the mid (median and rms), and how far beyond the bid or
+the ask the worst one is:
+
+| chain | quotes | desk surface: between bid and ask | median | rms | worst outside | Deribit's mark: between | median | rms | worst outside | fit |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 4 October | 45 | **45** | 0.02 | 0.06 | 0.00 | 45 | 0.05 | 0.12 | 0.00 | 0.7 s |
+| 6 October | 57 | **57** | 0.11 | 0.31 | 0.00 | 56 | 0.18 | 0.32 | 0.15 | 1.0 s |
+| 9 October, live | 408 | **408** | 0.07 | 0.22 | 0.00 | 399 | 0.06 | 0.29 | 0.38 | 2.3 s |
+| 11 October, BTC | 400 | **398** | 0.07 | 0.25 | 0.03 | 392 | 0.04 | 0.28 | 0.21 | 1.4 s |
+| 11 October, ETH | 349 | **349** | 0.06 | 0.24 | 0.00 | 346 | 0.05 | 0.32 | 0.34 | 1.0 s |
+
+Every one of them passes the static-arbitrage checks: butterflies (the
+density is positive), calendar spreads (total variance grows with the
+expiry), and the call prices themselves (decreasing and convex in the
+strike, growing with the expiry), on a fine grid of strikes from 0.0025 to
+400 times the forward. On the calibration quotes of the first three chains,
+the board's Bates fits with a jump law per interval (priced exactly) have 43
+of 44, 53 of 55 and 212 of 255 between bid and ask, 0.11 to 0.23 vol points
+from the mid at the median and up to 1.45 outside a spread. The two
+11 October chains are in `host/data/`, so these numbers can be rerun.
+
+**Quotes it was not given.** The table is about the quotes the surface was
+fitted to, and the fit aims at exactly what it measures. What a desk needs
+from its marks is also what they say where nobody quotes: the strikes beyond
+the last quote, the ones with only an ask, the ones between. So the surface
+is also judged, and its settings were chosen, on quotes it was not given:
+every fourth strike of each expiry hidden in turn (put and call), the surface
+fitted to the rest, the hidden quotes marked. On the three whole chains:
+
+| hidden quotes | quotes | desk surface: between bid and ask | median | rms | worst outside | Deribit's mark: between | rms | a line between neighbours: between | rms |
+|---|---|---|---|---|---|---|---|---|---|
+| 9 October, live | 408 | **392** | 0.10 | 0.33 | 1.41 | 399 | 0.29 | 373 | 1.05 |
+| 11 October, BTC | 400 | **381** | 0.10 | 0.35 | 0.57 | 392 | 0.28 | 359 | 1.12 |
+| 11 October, ETH | 349 | **347** | 0.09 | 0.35 | 0.19 | 346 | 0.33 | 320 | 2.13 |
+
+Deribit's mark saw those quotes, so it is no fair comparison; it shows what
+is still to gain. The same test against the other ways of marking them,
+harder versions of it included: the outermost two strikes on each side of
+every expiry hidden (extrapolation), and a whole expiry hidden in turn
+(interpolation in time). Per cent of the hidden quotes inside their bid-ask
+spread, with the rms distance from the mid in vol points:
+
+| hidden | desk surface | its SVI backbone | SSVI | Heston | Bates, one law | Bates, a law per interval | naive | Deribit's mark (saw them) |
+|---|---|---|---|---|---|---|---|---|
+| strikes (1 157 quotes) | **96.8 % (0.34)** | 90.9 % (0.44) | 28.7 % (2.38) | 28.5 % (2.23) | 51.5 % (1.61) | 67.0 % (1.20) | 90.9 % (1.48) | 98.3 % (0.30) |
+| wings (132) | **88.6 % (0.93)** | 78.8 % (1.31) | 23.5 % (5.75) | 21.2 % (5.20) | 40.2 % (4.12) | 49.2 % (3.28) | 10.6 % (7.32) | 98.5 % (0.63) |
+| expiries (970) | **58.4 % (1.06)** | 56.0 % (1.16) | 27.7 % (2.30) | 29.5 % (2.47) | 37.8 % (2.48) | 48.7 % (2.01) | 51.0 % (3.41) | 98.4 % (0.26) |
+
+The models are fitted to every quote that is left, on a fitted clock, in
+closed form: the equations the FPGA solves, without its grid. Their hidden
+expiry is priced at its own time (the clock and the jump law of its
+interval). SSVI is the backbone's starting point, one skew for all
+expiries. Naive means a straight line in total variance between the
+neighbouring quotes; for the wings, the vol of the last quote kept; for an
+expiry, the neighbouring expiries' mids, linear in time. A whole expiry is
+the hard case for everything that did not see it: its level and shape are
+its own. Interpolating at a fixed standardised moneyness instead of a fixed
+k gives 58.0 %. A straight line in total variance between the neighbouring
+quotes misses by up to 18 vol points. Three things moved the surface from
+384, 377 and 340 (0.39 to 0.59 rms) to these numbers. First, the backbone
+gives each expiry its own smile, so a missing quote falls back on that
+expiry's shape rather than an average of all of them. Second, the
+in-the-money quotes are fitted too, by put-call parity. Third, the smoothness
+was set by this test rather than by the quotes the fit sees.
+
+End to end, `python3 host/price.py --chain rbergomi/data/deribit_btc_options_2026-10-09.csv`
+on the board: the desk surface (under 3 s on this chain), then Bates with a
+jump law per interval calibrated in 19 minutes, then all 882 listed options
+priced. The desk's mark is inside the bid-ask spread for all 754 options
+with time value, in-the-money ones included; the board's Bates price for
+694. Bates is 0.41 vol points rms from the desk's marks. (The board run was
+made with the surface before its last changes; the desk's column here is
+that run's table repriced with the surface as it is now.)
+
+How it is built (`docs/design.md` section 8). The backbone is a raw SVI
+smile for every expiry, fitted together. The slopes of their wings far out
+grow from one expiry to the next, so the tails, where nobody quotes, are in
+calendar order, and their densities are positive. It starts from an eSSVI
+fit (Hendriks and Martini), itself started from SSVI (Gatheral and
+Jacquier). On it, each expiry has a smooth correction with a knot at every
+quoted strike. Each quote is measured against its own spread, with a cost
+that grows slowly for a quote far away, so one wrong quote cannot drag a
+smile with it; the arbitrage conditions are penalties wherever a correction
+reaches. A quote no arbitrage-free smile can go near (more than three
+half-spreads outside) is left out and named. Fitted from the previous
+snapshot, as `price.py --watch` and `live.py` do, an unchanged chain moves
+by at most 0.01 vol points, in a quarter to a half of the time. Plotted against their
+quotes, the smiles of the live chains are smooth, and beyond the last quote
+each carries on the way its quotes were going.
+
+Between and beyond the listed expiries it interpolates in time
+(`Surface.iv_at`): total variance linear in time at a fixed k between the
+two expiries around it, constant vol before the first and after the last.
+That keeps calendar spreads in order, and on all five chains the smiles in
+between pass the butterfly check. With an expiry hidden it does as in the
+table above: better than any model here, far from a quoted expiry.
+
+What it does not do yet: the FPGA's models are fitted to it (`--target
+desk`), not made to reproduce it. Its Greeks, and the FPGA model's next to
+them, are in the next section.
+That would take a local volatility on top of the stochastic one, and the
+engine prices every strike in one march only because its prices scale with
+the strike, which a local volatility breaks.
+
+## From marks to a desk
+
+**Greeks.** `price.py`'s table has two sets for every option, per one BTC,
+in USD (`hestonfpga/pricing.py`):
+- **The desk's own Greeks:** Black's at the desk's vol (sticky strike), that
+  is delta, gamma, vega per vol point and theta per day.
+- **The FPGA model's delta and gamma, read off the engine's grid in the same
+  solve.** Each strike is also sampled a tenth of a standard deviation
+  either side, so these Greeks cost sampling points, not solves. Against the
+  closed form, delta is within 0.0005 and gamma within 0.1 % at the median.
+
+`desk_delta_smile` joins the two: the level from the desk's marks, the way
+the smile moves with the forward from the FPGA model. It is Black's delta
+plus vega times the dσ/dF that makes Black's delta at the model's vol equal
+the model's delta, the delta a desk hedges with when its model is not its
+mark. Every mark also says how it came about (`desk_mark_source`: quoted,
+between quotes, beyond the quotes). It also says how far it can be trusted
+(`desk_uncertainty_vol_pts`): the half-spread if quoted, else what such
+marks missed by when their quotes were hidden.
+
+**A book.** `host/risk.py` marks a book of positions on the desk surface
+(`hestonfpga/book.py`). The book is a CSV of instrument, quantity and
+optionally the price traded at. The tool prints:
+- every position's mark and Greeks;
+- the same by expiry and in total;
+- the book's P&L for moves of the forward and shifts of the vols, with
+  every position revalued on the surface;
+- with `--explain`, the P&L since an earlier snapshot, split into what that
+  snapshot's Greeks said and the residual.
+
+An expiry the chain does not list is marked between the listed ones and
+says so. With `--prices` it takes a `price.py` table and adds each
+position's delta with the FPGA model's smile dynamics. The sample book on
+the chain of 11 October, explained from 9 October:
+
+    python3 host/risk.py --book host/data/sample_book.csv --chain host/data/deribit_btc_options_2026-10-11.csv \
+                         --explain rbergomi/data/deribit_btc_options_2026-10-09.csv
+
+      instrument                   qty  vol %      mark        value    delta  gamma 1%   vega/pt  theta/day  mark: how, +- vol pts
+      BTC-13OCT26-83000-P        20.00  25.36   0.00842       13,966  -10.178    3.9371     528.5    -2877.7  quoted +-1.57
+      BTC-20NOV26-90000-C         4.00  35.76   0.01961        6,545    1.128    0.1137     374.8     -166.2  between expiries +-1.06
+      ...
+      total                                                   34,276   -9.941    3.2435     924.3    -2260.3
+
+      forward       vol -10      vol -5      vol +0      vol +5     vol +10
+         -10 %      158,600     154,872     151,980     149,887     148,482
+          +0 %       -9,777      -4,746           0       4,512       8,829
+         +10 %      -55,602     -49,104     -43,085     -37,543     -32,423
+
+      explain: ... to now, 41.1 hours
+        actual P&L -9,977   delta -4,024   gamma 167   vega -2,854   theta -3,345   residual 79
+
+The self-test holds it to its Greeks:
+- **No shock:** revalues to zero.
+- **Small moves:** 1 % of the forward and 1 vol point revalue to within 1 %
+  of what delta, gamma and vega say.
+- **A known move** (forwards +1 %, vols +1 point, an hour later) is
+  explained to a residual of 55 USD out of 6,054.
+
+**The marks against the trades that followed.** `host/check_marks.py`
+takes a snapshot, fits the desk surface and fetches every option trade of
+the following hours from Deribit's public archive. It sets each trade's
+implied vol against two marks of the snapshot, both read at the trade's
+moneyness (each expiry's forward moved with the index): the desk's, and
+Deribit's own. Trades in an option within half a day of expiry are left out
+(they trade at vols like 999 %). In vol points:
+
+| snapshot, trades after it | trades | desk: median distance | rms | Deribit's mark: median | rms | desk closer | within the snapshot's half-spread: desk | Deribit's mark |
+|---|---|---|---|---|---|---|---|---|
+| 9 October BTC, one hour | 408 | 0.31 | 1.24 | 0.32 | 1.25 | 205 | 275 of 403 | 291 |
+| 11 October BTC, six hours | 229 | 0.28 | 0.99 | 0.34 | 0.97 | 111 | 176 of 225 | 158 |
+| 11 October ETH, six hours | 97 | 1.06 | 2.60 | 0.95 | 3.42 | 47 | 53 of 95 | 57 |
+
+On the trades that followed, the desk's marks are as good as the exchange's
+own: closer about half the time, the same median distance for BTC within a
+few hundredths, and the same share of trades within the half-spread. The
+11 October trades are saved in `host/data/`, so these numbers rerun without
+a network:
+
+    python3 host/check_marks.py --chain host/data/deribit_btc_options_2026-10-11.csv --hours 6 \
+                                --trades host/data/deribit_btc_option_trades_2026-10-11.csv
+
+**What a desk would still miss.**
+- The FPGA's models are not made to reproduce the marks, so their prices
+  are not the desk's (a local volatility on top; *Desk-ready marks*). Their
+  dynamics already enter the desk's delta.
+- The book is a file, and the risk is the vanillas' own. There is no trade
+  capture, no limits, and nothing exotic in the book.
+- Everything rests on five snapshots from one week, without a stressed
+  market among them.
 
 ## Data
 
@@ -300,7 +815,7 @@ prints what a feed sends.
 | Nasdaq, `emi.nasdaq.com/ITCH/Nasdaq ITCH/` | full-day ITCH 5.0 files, 3.5-5.6 GB each | replay with `--itch FILE --symbol AAPL` |
 
 The options are Deribit's BTC and ETH options: European, quoted with a
-forward per expiry, which is exactly what the engine prices. US stock options
+forward per expiry, which is exactly what the engines price. US stock options
 are American and their free quotes are delayed; adding a delayed index chain
 (Cboe publishes SPX) would be a new parser in `host/hestonfpga/feeds.py` and
 nothing else.
@@ -326,6 +841,12 @@ closer than ten days, *wide* otherwise.
 Fixed point costs less than 2e-6 in price. Details and the parameter sets:
 `docs/design.md`.
 
+Beyond two standard deviations above the forward, a call priced by parity
+from the put solve loses accuracy fast: 4.2 vol points at 2.5 standard
+deviations a year out, with a vol-of-vol of 5.5 and many small jumps. The
+tools therefore price those calls from a second, mirrored solve (*Fit
+quality*, item 2): 0.10 vol points there, for twice the engine time.
+
 **Speed**, exact cycle counts from simulation, at 50 MHz. The board's cycle
 counters give the same numbers (`board_check.py` compares them).
 
@@ -338,18 +859,28 @@ counters give the same numbers (`board_check.py` compares them).
 | Bates solve, the whole live chain of 8 October (13 segments, 108 steps, 256 quotes) | 10 845 964 | 217 ms |
 | Bates calibration to it, on the board | 324 solves | 70 s (92 s with the computer's share) |
 | pricing the chain once calibrated | 1 solve per 256 strike-expiry points | |
+| desk surface of the live chain of 9 October (11 expiries), on the computer | | 2.3 s; 0.5 s from the previous snapshot's |
 | particle filter, one observation | 4 155 (4 159 with jumps) | 83 us |
+| rough Bergomi solve, short-dated sample chain (6 expiries, 105 steps, 16 512 paths) | 293 766 | 5.9 ms |
+| rough Bergomi calibration to that chain, on the board | 71 solves | 0.42 s (3.1 s in all) |
+| rough Bergomi calibration to the live chain of 9 October (255 quotes, 175 steps, 262 144 paths), on the board | 99 solves | 15 s (26 s in all) |
+| rough Bergomi path-dependent menu on that chain, two models, four seeds, on the board | 56 solves | 4.7 s (17.6 s in all) |
 
-**Size.** Quartus' fit of the Bates build: 16 315 of 29 080 ALMs (56 %), 421
-of 446 M10K blocks (94 %) and all 150 DSP blocks. Its first compile, before
-the change to `rtl/pde/pde_pcr.v` described in `quartus/README.txt`, had
-8.46 ns of setup slack at 50 MHz. The Yosys estimate (`synth_intel_alm`,
-`python3 tb/yosys_estimate.py`), for both builds:
+For rough Bergomi the 1 Mbaud link takes longer than the engine: 29 of the
+35 ms of a calibration solve go to sending its words and reading back
+histogram entries, and a path-dependent solve reads whole histograms
+(`rbergomi/docs/design.md`, 7.4).
+
+**Size.** Quartus' fit of the Bates build, as rebuilt on 10 October with a
+jump law per segment: 16 417 of 29 080 ALMs (56 %), 425 of 446 M10K blocks
+(95 %) and all 150 DSP blocks, with 7.96 ns of setup slack at 50 MHz. The
+table of jump laws takes four of those memory blocks. The Yosys estimate
+(`synth_intel_alm`, `python3 tb/yosys_estimate.py`), for both builds:
 
 | | Heston build | Bates build | device |
 |---|---|---|---|
-| LUT cells | 37 100 | 39 300 | 29 080 ALMs of two each |
-| flip-flops | 47 400 | 53 600 | 116 320 |
+| LUT cells | 36 800 | 39 900 | 29 080 ALMs of two each |
+| flip-flops | 48 300 | 56 000 | 116 320 |
 | M10K blocks | 374 | 374 | 446 |
 | DSP blocks | 92 | 114 | 150 |
 
@@ -359,17 +890,24 @@ the real fit has fewer ALMs and more memory and DSP blocks than the
 estimate. If a build does not fit, the cheap knobs are in
 `quartus/README.txt`.
 
+The rough Bergomi build, compiled from `rbergomi/quartus/`: 15 859 ALMs
+(55 %), 316 M10K blocks (71 %) and 126 DSP blocks (84 %), with 5.2 ns of
+setup slack at 50 MHz.
+
 ## What to expect from it
 
 This is a complete, checkable implementation of non-trivial numerical
-algorithms in fixed-point hardware. It is not a speed record. Both engines
-handle one grid point or one particle per element per clock, which at 50 MHz
-is, by my estimate, about what one desktop core does with the same algorithms
-in compiled code - and for Heston and Bates a semi-analytic pricer on a PC
-calibrates faster than any PDE solver. What the PDE route buys is generality
-(the same machine prices under models with no closed form), and what the
-hardware buys is determinism: every solve of a chain takes exactly the same
-number of clock cycles.
+algorithms in fixed-point hardware. It is not a speed record. The engines
+handle one grid point, one particle or one path-step per element per clock,
+which at 50 MHz is, by my estimate, about what one desktop core does with the
+same algorithms in compiled code - and for Heston and Bates a semi-analytic
+pricer on a PC calibrates faster than any PDE solver. What the PDE route buys
+is generality (the same machine prices under models with no closed form).
+Rough Bergomi has neither a closed form nor a PDE, so its engine is Monte
+Carlo, which also prices path-dependent options. What the hardware buys is determinism: every
+solve of a chain takes exactly the same number of clock cycles. What it does
+not do is mark vanillas inside their spreads: that takes a free shape per
+expiry, which the computer fits next to the engines (*Desk-ready marks*).
 
 ## Where things are
 
@@ -377,10 +915,12 @@ number of clock cycles.
                 (adi_fixed, builder_fixed, jump_fixed, engine_model, pf_fixed), closed forms, experiments
     rtl/        common/  pde/  pf/  top/      Verilog-2005; */gen/ is written by model/gen_rtl.py
     tb/         testbenches and their Python runners; run_all.py; check_project.py; yosys_estimate.py
-    host/       setup_ubuntu.sh, price.py, live.py, calibrate.py, board_check.py, selftest.py,
-                pde_probe.py, pde_field_probe.py, virtual_board.py, hestonfpga/ (library), data/
+    host/       setup_ubuntu.sh, price.py, live.py, calibrate.py, risk.py, check_marks.py, board_check.py,
+                selftest.py, pde_probe.py, pde_field_probe.py, virtual_board.py, hestonfpga/ (library),
+                data/ (saved chains and trades, a sample book)
     quartus/    project with two revisions, pins, constraints, compile notes and checklist
+    tools/      spread.py: runs a long job with its busy threads moved from core to core
     docs/       design.md: how everything works, register maps, what the tests cover;
                 test_report.txt: the last full regression; size_estimates.txt: the Yosys numbers
-# hft_fpga
-# hft_fpga
+    rbergomi/   the rough Bergomi Monte Carlo engine, separate from the rest: model/, rtl/, tb/, host/,
+                quartus/, docs/ (design notes, test and board reports), data/; README.md

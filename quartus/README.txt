@@ -11,6 +11,16 @@ rtl/pde/pde_pcr.v below, met timing at 50 MHz in all four corners (worst
 setup slack 8.46 ns, so about 85 MHz at most; hold met).  heston_c5g has not
 been compiled.
 
+2026-10-10: bates_c5g rebuilt with a jump law per segment (MODE bit 2, CAPS
+bit 8, the table at 0x0200; docs/design.md sections 4 and 7).  16,417 ALMs
+(56 %), 425 M10K blocks (95 %), 150 DSP blocks; timing met in all four
+corners (worst setup slack 7.96 ns, worst hold slack 0.044 ns); no DSP input
+chain (the check below gives 0); 11 minutes.  board_check, which now also
+runs a solve with an intensity per expiry interval, one with a law per
+interval and one with one law after it, finds every word identical to the
+simulator.  The bitstream before it is kept as
+output_files/bates_c5g_one_law_2026-10-08.sof.
+
 Two things Quartus 24.1 got wrong on this design
 ------------------------------------------------
 1. The fitter crashed twice with all processors ("Segment Violation" in
@@ -116,13 +126,13 @@ First compilation: what to check
 
 2. Fitter > Resource Section.  Expected, from a Yosys estimate
    (python3 tb/yosys_estimate.py [--build bates]; not a fit).  The real fit
-   of bates_c5g needs more DSP and memory blocks than this (150 DSP, 421
+   of bates_c5g needs more DSP and memory blocks than this (150 DSP, 425
    M10K: Quartus gives many 18 x 18 products a DSP block of their own) and
-   fewer ALMs (16,315):
+   fewer ALMs (16,417):
 
                        heston_c5g      bates_c5g       device
-     LUT cells           37 100          39 300        29 080 ALMs (two each)
-     flip-flops          47 400          53 600        116 320
+     LUT cells           36 800          39 900        29 080 ALMs (two each)
+     flip-flops          48 300          56 000        116 320
      M10K blocks            374             374        446
      DSP blocks              92             114        150
 
@@ -175,9 +185,9 @@ First compilation: what to check
 
 100 MHz
 -------
-Not as the design stands: the first fit of bates_c5g has a longest path of
-about 11.5 ns, and 100 MHz allows 10.  The Timing Analyzer's worst paths
-show what would have to be pipelined first.  After that:
+Not as the design stands: the fit of bates_c5g has a longest path of about
+12 ns (11.5 in its first fit), and 100 MHz allows 10.  The Timing Analyzer's
+worst paths show what would have to be pipelined first.  After that:
   - in the .qsf of the revision enable the USE_PLL macro and the sys_pll.v
     source line (tb/check_project.py will then report that the two revisions
     differ, which is true),
