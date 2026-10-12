@@ -7,6 +7,7 @@
 #   lsv/host/lsvctl.sh stop        # the service and its deep-check worker (its whole process group)
 #   lsv/host/lsvctl.sh restart
 #   lsv/host/lsvctl.sh log         # follow its log
+#   lsv/host/lsvctl.sh summary     # the run so far, from its tables (also after it stopped)
 #   lsv/host/lsvctl.sh unit        # print the systemd unit `install` would write
 #   lsv/host/lsvctl.sh install     # permanently: now, at every boot (even with nobody logged in), after a crash
 #   lsv/host/lsvctl.sh uninstall   # back to starting it by hand
@@ -147,6 +148,7 @@ case "${1:-status}" in
     stop) stop ;;
     restart) stop; start ;;
     log) tail -n 20 -f "$DIR/service.log" ;;
+    summary) cd "$REPO" && python3 -s lsv/host/run_summary.py --dir "$DIR" --every "$EVERY" --print ;;
     unit) unit ;;
     install) install ;;
     uninstall) uninstall ;;

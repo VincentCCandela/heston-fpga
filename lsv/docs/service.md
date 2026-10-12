@@ -1,8 +1,9 @@
 # Running the LSV service
 
 `lsv/host/lsv_service.py` marks the BTC and ETH option chains every 5 minutes on the FPGA and records everything in
-`~/lsv_runs`. `lsv/host/lsvctl.sh` starts it, stops it, reports on it and installs it permanently. Every command
-below runs from the repository (`~/Downloads/heston-fpga`).
+`~/lsv_runs`. `lsv/host/lsvctl.sh` starts it, stops it, reports on it, summarizes its run and installs it
+permanently. Every command below runs from the repository (`~/Downloads/heston-fpga`). *Viewing the results*
+(below) shows how to read what it records, while it runs and afterwards.
 
 ## Is it running?
 
@@ -93,24 +94,82 @@ comes back running it.
 Each start writes a notice to `~/lsv_runs/notifications.txt` with how long the service was down. Without a UPS,
 the cycles in between are lost; `summary.txt` lists the gaps.
 
-## Where the results are
+## Viewing the results
+
+Everything is in `~/lsv_runs`, and it stays there when the service stops. Only the web address below needs the
+service running.
+
+### While it runs
+
+- **At a glance:** `lsv/host/lsvctl.sh status`. It shows the last cycle's time and the board. Per currency, it
+  shows where the marks came from and their rms against the desk's.
+- **Alerts and notices:** `less +G ~/lsv_runs/notifications.txt` (the newest at the end). Each entry starts with a
+  line `==== <time> UTC  <subject>`, so `grep '^====' ~/lsv_runs/notifications.txt` lists them. The file gets:
+  - alerts: new, still on after 6 hours, or cleared;
+  - a notice at each start, with how long the service was down;
+  - a summary of the day after 08:30 UTC. If that summary is missing, the computer was down.
+- **The run so far:** `lsv/host/lsvctl.sh summary`. It reads the tables below and prints, per currency:
+  - the cycles and the gaps between them;
+  - how often the engine's numbers were published, and why not;
+  - the marks against the desk's (rms: median, 95 %, worst), the stochastic part, the cycle times, the problems;
+  - the reference products, the deep checks and the latest greeks.
+
+  It ends with the disk used and free. The service also writes the same into `~/lsv_runs/summary.txt` every hour.
+- **Each cycle as it comes:** `lsv/host/lsvctl.sh log` follows `service.log`. It has one line a cycle per currency
+  (the quotes, the marks' rms and max against the desk's, the quotes inside bid..ask, the cycle's time). It also
+  has the hourly greeks and deep checks, the alerts, the warnings and the refits.
+- **The marks themselves:** every cycle's `<date>/<CUR>/<HHMM>_quotes.csv` has every quote's bid, ask, desk and
+  LSV vol, and the LSV price. To open the newest in a spreadsheet:
+
+      localc "$(ls -t ~/lsv_runs/*/BTC/*_quotes.csv | head -1)"
+
+- **For programs, or a browser on this computer:** `http://127.0.0.1:8765/health` and
+  `http://127.0.0.1:8765/latest/BTC` (or `ETH`). They serve `health.json` and `latest_<CUR>.json`: the cycle's
+  numbers, the stochastic part, the engine's status, every quote, the reference products and the problems. From
+  another computer, forward the port with `ssh -L 8765:127.0.0.1:8765 <this computer>` and use the same addresses
+  there.
+- **Charts:** open a table in LibreOffice Calc, e.g. `localc ~/lsv_runs/BTC_cycles.csv`, select `snapshot_utc`
+  and `rms`, then Insert > Chart. Close it without saving, because the service keeps appending to the file.
+
+### Afterwards
+
+The files stay where they are; only the web address stops with the service.
+
+- `lsv/host/lsvctl.sh summary` summarizes the whole run from its tables, at any time. Without the script:
+  `python3 -s lsv/host/run_summary.py --dir ~/lsv_runs --print`.
+- The tables and the snapshots open as above.
+- A past snapshot can be priced again on the board, for instance to price a new product on that cycle's surface.
+  The snapshot keeps the desk surface (`_surface.json`). That cycle's stochastic part is in its line of
+  `<CUR>_cycles.csv`, in the columns kappa to v0:
+
+      H=$(grep "^[^,]*,2026-10-12T23:32" ~/lsv_runs/BTC_cycles.csv | cut -d, -f11-15)
+      python3 -s lsv/host/price_lsv.py --surface ~/lsv_runs/2026-10-12/BTC/2332_surface.json --heston "$H"
+      python3 -s lsv/host/products_lsv.py --surface ~/lsv_runs/2026-10-12/BTC/2332_surface.json --heston "$H" \
+          barrier --days 28 --lo 0.90 --strikes 1.0 --put --greeks
+
+  This was tested on that snapshot. The chain came back with the published marks: rms 0.013 over the 387
+  two-sided quotes, and the same clock count. The 28-day down-and-out put came back with the published no-touch
+  (0.73786) and knock-out (0.008642). While the service runs, these commands wait for the end of its cycle
+  (*Using the board while it runs*).
+
+### What each file holds
 
 All of these are in `~/lsv_runs`:
-- `notifications.txt` gets:
-  - alerts: new, still on after 6 hours, or cleared;
-  - a notice at each start;
-  - a summary of the day after 08:30 UTC. If that summary is missing, the computer was down.
-- `summary.txt`: the run so far, rewritten hourly (`python3 -s lsv/host/run_summary.py --print` makes it now):
-  - cycles and gaps;
-  - how often the engine's numbers were published, and why not;
-  - mark quality and the stochastic part;
-  - the reference products, the deep checks and the latest greeks.
-- `latest_BTC.json`, `latest_ETH.json` and `health.json` hold the latest cycle. They are also served at
-  `http://127.0.0.1:8765/latest/BTC` and `/health`.
-- The tables, one line per cycle or check: `<CUR>_cycles.csv`, `<CUR>_products.csv`, `<CUR>_greeks.csv` (hourly)
-  and `<CUR>_deep.csv` (hourly).
-- Every snapshot: `<date>/<CUR>/<HHMM>_chain.csv`, `_surface.json`, `_quotes.csv`, about 130 MB a day.
-- `service.log` holds everything it did; `stdout.log` its console output.
+- `notifications.txt` and `summary.txt`: above.
+- `<CUR>_cycles.csv`: one line a cycle. It has:
+  - the times and the counts;
+  - the stochastic part (kappa, theta, xi, rho, v0) and what was done with it;
+  - the marks against the desk's (median, rms, max, quotes inside);
+  - the engine's status, `lsv_ok` (1: the engine's numbers were published) and the problems.
+- `<CUR>_products.csv`: the three reference barrier options every cycle: spot, forward, vanilla, knock-out,
+  knock-in, no-touch.
+- `<CUR>_greeks.csv` (hourly): their delta and gamma under sticky strike and sticky moneyness.
+- `<CUR>_deep.csv` (hourly): the engine against float64, and the no-touch against a Monte Carlo.
+- `<CUR>_heston.json`: the stochastic part held now, its fit and the reason.
+- `latest_<CUR>.json` and `health.json`: the latest cycle, replaced in one step.
+- `<date>/<CUR>/<HHMM>_chain.csv`, `_surface.json`, `_quotes.csv`: every snapshot as fetched, its desk surface,
+  and the marks. Together they take 110-130 MB a day.
+- `service.log`: everything it did; `stdout.log`: its console output.
 
 ## Using the board while it runs
 
@@ -132,4 +191,4 @@ bitstream again on its next cycle.
 - **"the board is busy".** Another program holds it. `lsvctl.sh status` and `service.log` name the holder's PID.
 - **Alerts about the marks** (`the marks are off`, an engine flag). The cycle published the desk surface's marks
   and left the engine's numbers out; `summary.txt` counts how often this happens.
-- **Disk.** About 130 MB a day; `summary.txt` reports the space left.
+- **Disk.** 110-130 MB a day; `lsvctl.sh summary` reports the space left.

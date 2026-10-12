@@ -104,10 +104,11 @@ below).
 
 **LSV, verified on the board as well** (`lsv/`, 2026-10-11/12, build "LSV2").
 Its board check, `lsv/host/board_check_lsv.py`, finds every price, every row of
-each final marginal and the flags of 23 marches identical to the bit-accurate
+each final marginal and the flags of 25 marches identical to the bit-accurate
 model: the marches of four saved chains (one with an expiry an hour away,
-which gets a march of its own), the greeks' marches and those of two barrier
-options (one with daily fixings). On the board the model reprices
+which gets a march of its own), the greeks' marches, those of two barrier
+options (one with daily fixings) and those of two surfaces that the greeks
+and the vega move. On the board the model reprices
 the desk marks to 0.021-0.027 vol points rms. It puts as many quotes inside
 the market's spread as the marks do, give or take two: 407, 396 and 349 of
 441, 433 and 360. A chain takes 0.7 s. A live chain takes about 8 s: fetched
@@ -123,6 +124,9 @@ away, the day's own options included. As a service (`lsv/host/lsv_service.py`)
 it marks BTC and ETH every few minutes, holds its stochastic part between
 daily refits, and prices and checks three reference barrier options every
 cycle, with a deep check against float64 and a Monte Carlo every hour.
+`lsv/host/lsvctl.sh` starts it, stops it, reports on it and installs it
+permanently. `lsv/docs/service.md` explains each step, and shows how to view
+the results while it runs and afterwards.
 
 **The better fits of *Fit quality* (below) were made on the board.** Bates
 with a jump law per interval ran on the rebuilt Bates bitstream; on it, the
@@ -272,6 +276,8 @@ it in `lsv/quartus/` if it is missing, `lsv/README.md`), then:
     python3 -s lsv/host/price_lsv.py --live BTC --port auto      # the chain on Deribit now, fitted and priced
     python3 -s lsv/host/products_lsv.py --surface lsv/data/surface_btc_2026-10-11.json --port auto \
         barrier --days 28 --lo 0.90 --strikes 1.0 --put --greeks   # a down-and-out put, its greeks
+    lsv/host/lsvctl.sh start       # the desk service: BTC and ETH every 5 minutes, into ~/lsv_runs
+    lsv/host/lsvctl.sh status      # and summary, log, stop: lsv/docs/service.md
 
 ## Bitstreams
 
@@ -926,3 +932,6 @@ expiry, which the computer fits next to the engines (*Desk-ready marks*).
                 test_report.txt: the last full regression; size_estimates.txt: the Yosys numbers
     rbergomi/   the rough Bergomi Monte Carlo engine, separate from the rest: model/, rtl/, tb/, host/,
                 quartus/, docs/ (design notes, test and board reports), data/; README.md
+    lsv/        the LSV engine, separate from the rest: model/, rtl/, tb/, host/ (with the desk service:
+                lsv_service.py, lsvctl.sh), quartus/, docs/ (design.md; service.md: running the service and
+                viewing its results; validations), data/; README.md

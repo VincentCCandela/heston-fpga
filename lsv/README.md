@@ -27,11 +27,16 @@ host refuses it).
 
 ## Status
 
-**Verified on the board** (2026-10-11/12, build "LSV2"). `host/board_check_lsv.py` runs 17 marches on the board
-and on the bit-accurate model: the six marches of the three saved chains (fine and coarse, 120 to 200 steps
-each), the greeks' marches with the second density (from the forward times 1.01 and 0.99), and the marches of a
-28-day double barrier option and of a 20-day barrier with daily fixings. Every price, every row of each final
-marginal and the flags are identical.
+**Verified on the board** (2026-10-11/12, build "LSV2"). `host/board_check_lsv.py` runs 25 marches on the board
+and on the bit-accurate model:
+- the nine marches of the four saved chains: fine and coarse, 120 to 200 steps each, and a short one for the
+  1-hour expiry of 12 October;
+- the greeks' nine marches with the second density, which starts from the forward moved by the greeks' bump;
+- the marches of a 28-day double barrier option and of a 20-day barrier with daily fixings;
+- the fine marches of two surfaces that the greeks and the vega move: by 1 % in k, and one expiry's vols up a
+  point.
+
+Every price, every row of each final marginal and the flags are identical.
 
 **Pricing a chain on the board** takes 0.7 s: 0.37 s on the serial link, of which 0.25 s is engine time. The
 two marches take 94 and 157 ms at 50 MHz (an expiry within hours adds a short march of 10-50 ms). Against the
@@ -103,7 +108,7 @@ without the second density ("LSV1").
 
 ## Layout
 
-    model/   lsv_float.py   float64 design: grids, scheme, leverage, two marches, the marks check
+    model/   lsv_float.py   float64 design: grids, scheme, leverage, the plan of marches, the marks check
              lfloat.py      the LF floating point, exact integer operations
              lsv_fixed.py   the bit-accurate integer model of the engine (run_program)
              lsv_builder.py the on-chip table builder, bit-accurate
@@ -119,11 +124,13 @@ without the second density ("LSV1").
              alt/ the pipelined Dupire unit and combiner (not in the build)
     tb/      a testbench and runner per unit, run_engine.py (the engine against run_program),
              run_lsv_top.py (serial pins), check_project.py, run_all.py
-    host/    lsvfpga/ (program words, simulated device, session, client, chain, Heston fit, products),
-             price_lsv.py, products_lsv.py (greeks, barrier options), lsv_service.py (+ .service: systemd;
-             lsv_mail.py sets up its e-mail; lsvctl.sh starts, stops and installs it: docs/service.md),
-             board_check_lsv.py, selftest_lsv.py, validate_products.py, validate_greeks.py (on the board:
-             docs/greeks_validation.txt), export_surface.py
+    host/    lsvfpga/ (program words, simulated device, session, client, chain, Heston fit, products, the
+             products' checks, mail), price_lsv.py, products_lsv.py (greeks, barrier options),
+             lsv_service.py (the desk service; lsvctl.sh starts, stops, installs and summarizes it;
+             run_summary.py, the run so far; lsv_mail.py, its e-mail; lsv_service.service, its systemd unit),
+             board_check_lsv.py, selftest_lsv.py, validate_products.py, validate_greeks.py, export_surface.py
+    docs/    design.md; service.md (running the service, viewing its results); products_validation.txt and
+             greeks_validation.txt (on the board); test_report.txt (run_all.py's last output)
     data/    the saved desk surfaces (export_surface.py)
     quartus/ lsv_c5g.qpf/.qsf/.sdc
 
@@ -219,8 +226,10 @@ rows or more from the spot. Maturities go to the surface's last expiry. One prod
 
 ## Running it as a service
 
-**Start, stop, status, install permanently:** `lsv/host/lsvctl.sh start|stop|restart|status|log|install|uninstall`,
-explained step by step in [`docs/service.md`](docs/service.md).
+**Start, stop, status, install permanently:**
+`lsv/host/lsvctl.sh start|stop|restart|status|log|summary|install|uninstall`, explained step by step in
+[`docs/service.md`](docs/service.md). That document also shows how to view the results while it runs and
+afterwards (below, *Viewing the results*).
 
 `host/lsv_service.py` runs the chains of BTC and ETH every few minutes (`--every`, default 5). Each cycle, per
 currency:
@@ -246,12 +255,12 @@ that keeps the board for long, such as `price_lsv.py --watch` or `validate_greek
 desk's marks meanwhile. The deep check's second process is started afresh rather than forked: a fork would keep
 the port and the lock open and shut every tool out.
 
-**Notifications** (`--notify-file FILE`, as it runs now). The same three things as the e-mail below, appended to
-a file to read by hand: alerts (new, still on after `--alert-repeat` hours, cleared), a notice at start with the
-time down, and the day's summary. Every `--summary-every` cycles (12, hourly) the service also rewrites
+**Notifications** (`--notify-file FILE`, which `lsvctl.sh` sets). The same three things as the e-mail below,
+appended to a file to read by hand: alerts (new, still on after `--alert-repeat` hours, cleared), a notice at start
+with the time down, and the day's summary. Every `--summary-every` cycles (12, hourly) the service also rewrites
 `<dir>/summary.txt` with the run so far, read from its tables: cycles and gaps, how often the engine's numbers were
 published and why not, the marks, the stochastic part, timings, problems, the products, the deep checks and the
-latest greeks (`run_summary.py --dir ~/lsv_runs --print` does it by hand).
+latest greeks (`lsvctl.sh summary` makes it at any time).
 
 **E-mail** (`--mail`). The service can mail the same three things through SMTP, with the settings in
 `~/.config/lsv/mail.env` (owner-only, outside the repository; `lsv/host/lsv_mail.py --init ADDRESS` writes it
@@ -298,8 +307,9 @@ which catches a fault of the device or the link. The Monte Carlo must agree with
 errors. In a 5-cycle test on 12 October, every check passed: the engine matched float64 to 1.6e-7 (BTC) and
 5e-8 (ETH), and the no-touch matched the Monte Carlo within 0.0005 (its standard error 0.0009).
 
+    lsv/host/lsvctl.sh start        # runs the following in a session of its own (docs/service.md)
     python3 tools/spread.py -- python3 -s lsv/host/lsv_service.py --cur BTC,ETH --every 5 --dir ~/lsv_runs \
-        --http 8765 --program --alert-cmd 'notify-send LSV "{msg}"'
+        --http 8765 --port auto --program --notify-file ~/lsv_runs/notifications.txt
 
 What it keeps and publishes:
 - `<dir>/<date>/<CUR>/<HHMM>_chain.csv`, `_surface.json`, `_quotes.csv`: every snapshot, its surface, and every
@@ -313,7 +323,18 @@ What it keeps and publishes:
 - `<dir>/latest_<CUR>.json` and `<dir>/health.json`, replaced in one step each cycle. With `--http PORT` they
   are also served at `http://127.0.0.1:PORT/latest/<CUR>` and `/health`.
 
-Alerts (log, `health.json`, and `--alert-cmd`):
+**Viewing the results** ([`docs/service.md`](docs/service.md) has the details). While it runs:
+- `lsvctl.sh status` at a glance;
+- `notifications.txt` for the alerts;
+- `lsvctl.sh summary` for the run so far, and `lsvctl.sh log` for each cycle;
+- the newest `_quotes.csv` for the marks, and the web address for programs.
+
+Afterwards the files stay, and `lsvctl.sh summary` covers the whole run. A saved snapshot can be priced again on
+the board with that cycle's stochastic part: `--surface <HHMM>_surface.json`, with `--heston` from
+`<CUR>_cycles.csv`. On 12 October that gave back the published marks (rms 0.013, the same clock count) and the
+published no-touch (0.73786).
+
+Alerts (the log, `health.json`, `--notify-file`, `--mail` and `--alert-cmd`):
 - a chain that cannot be fetched twice in a row;
 - a failed surface or Heston fit;
 - an engine saturation flag;
@@ -322,9 +343,9 @@ Alerts (log, `health.json`, and `--alert-cmd`):
 - more than `--max-gap` quotes (10) outside their spread beyond those the desk surface leaves;
 - a board that does not answer (the desk's marks published alone).
 
-Warnings: the board held by another program past `--board-wait` (the desk's marks alone), the leverage at its bounds, a chain older than `--stale` minutes, a cycle longer than its period, a
-product check's warning (an oversized control variate, an unexplained move, a Monte Carlo somewhat off). Notes:
-the stochastic part refitted.
+Warnings: the board held by another program past `--board-wait` (the desk's marks alone), the leverage at its
+bounds, a chain older than `--stale` minutes, a cycle longer than its period, a product check's warning (an
+oversized control variate, an unexplained move, a Monte Carlo somewhat off). Notes: the stochastic part refitted.
 
 With `--program` the service loads `quartus/output_files/lsv_c5g.sof` whenever the board answers as another
 build or not at all, e.g. after a power cycle. Tested: with the Bates build loaded, it reprogrammed the board,
@@ -332,4 +353,4 @@ reconnected and priced within 20 s. After every march the client also reads back
 board reprogrammed under it, which comes up with zeros, is caught there, and the march runs again with every
 word.
 
-`host/lsv_service.service` is a systemd user unit for it; its header has the install commands.
+`host/lsv_service.service` is a systemd user unit for it; `lsvctl.sh install` installs it (`docs/service.md`).

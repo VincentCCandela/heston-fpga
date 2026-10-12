@@ -156,7 +156,7 @@ def write(d: str, every_min: float = 5.0) -> str:
     d = os.path.expanduser(d)
     text = summarize(d, every_min)
     path = os.path.join(d, "summary.txt")
-    tmp = path + ".tmp"
+    tmp = f"{path}.{os.getpid()}.tmp"           # the service's and a run by hand never share one
     with open(tmp, "w") as f:
         f.write(text)
     os.replace(tmp, path)
