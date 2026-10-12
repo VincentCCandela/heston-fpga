@@ -121,7 +121,7 @@ without the second density ("LSV1").
              run_lsv_top.py (serial pins), check_project.py, run_all.py
     host/    lsvfpga/ (program words, simulated device, session, client, chain, Heston fit, products),
              price_lsv.py, products_lsv.py (greeks, barrier options), lsv_service.py (+ .service: systemd;
-             lsv_mail.py sets up its e-mail),
+             lsv_mail.py sets up its e-mail; lsvctl.sh starts, stops and installs it: docs/service.md),
              board_check_lsv.py, selftest_lsv.py, validate_products.py, validate_greeks.py (on the board:
              docs/greeks_validation.txt), export_surface.py
     data/    the saved desk surfaces (export_surface.py)
@@ -218,6 +218,9 @@ points of each other (1.52 and 1.42 rms), and a 28-day double no-touch at 0.90 /
 rows or more from the spot. Maturities go to the surface's last expiry. One product per march.
 
 ## Running it as a service
+
+**Start, stop, status, install permanently:** `lsv/host/lsvctl.sh start|stop|restart|status|log|install|uninstall`,
+explained step by step in [`docs/service.md`](docs/service.md).
 
 `host/lsv_service.py` runs the chains of BTC and ETH every few minutes (`--every`, default 5). Each cycle, per
 currency:
