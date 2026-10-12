@@ -355,6 +355,14 @@ def mail_checks() -> bool:
         cycle([])
         subjects = [email.message_from_bytes(open(f, "rb").read())["Subject"]
                     for f in sorted(glob.glob(os.path.join(d, "*.eml")))]
+        # the same to a file (--notify-file): one block a notification
+        nf = os.path.join(d, "notifications.txt")
+        m2 = svc_mod.Mailer(fake, nf)
+        m2.started("")
+        m2.alert("ETH", "the board does not answer")
+        m2.end_cycle()
+        blocks = [b for b in open(nf).read().split("==== ") if b.strip()]
+        file_ok = len(blocks) == 2 and "started" in blocks[0] and "1 new alert (ETH)" in blocks[1]
     finally:
         svc_mod.utcnow = real_now
         for k, v in keep.items():
@@ -364,9 +372,9 @@ def mail_checks() -> bool:
                 os.environ[k] = v
     want = ["LSV: the service started on", "LSV: 1 new alert (BTC)", "LSV: 1 new alert, 1 still on (BTC, ETH)",
             "LSV: the day to", "LSV: 2 cleared (BTC, ETH)"]
-    good = len(subjects) == len(want) and all(s_.startswith(w) for s_, w in zip(subjects, want))
-    print(f"[{'ok  ' if good else 'FAIL'}] the service's e-mail through a made-up day: {len(subjects)} messages - "
-          + "; ".join(s_[5:] for s_ in subjects), flush=True)
+    good = len(subjects) == len(want) and all(s_.startswith(w) for s_, w in zip(subjects, want)) and file_ok
+    print(f"[{'ok  ' if good else 'FAIL'}] the service's notifications through a made-up day: {len(subjects)} "
+          "messages - " + "; ".join(s_[5:] for s_ in subjects) + f"; to a file as well: {file_ok}", flush=True)
     return good
 
 

@@ -8,7 +8,8 @@
 # --program loads lsv/quartus/output_files/lsv_c5g.sof whenever the board answers as another build or not at
 # all (after a power cycle the board comes up with what is in its configuration flash, which holds the LSV build
 # since 12 Oct 2026: lsv/README.md); the programmer needs the USB-Blaster udev rule (host/setup_ubuntu.sh
-# --blaster).  --mail e-mails alerts, a notice at start and a daily summary (lsv/host/lsv_mail.py sets it up).
+# --blaster).  --notify-file appends alerts, a notice at start and a daily summary to a file (--mail would
+# e-mail them: lsv/host/lsv_mail.py sets that up).
 # The working directory is the repository.
 [Unit]
 Description=LSV engine desk service (heston-fpga)
@@ -18,7 +19,7 @@ After=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=%h/Downloads/heston-fpga
-ExecStart=/usr/bin/python3 tools/spread.py -- /usr/bin/python3 -s lsv/host/lsv_service.py --cur BTC,ETH --every 5 --dir %h/lsv_runs --http 8765 --program --mail
+ExecStart=/usr/bin/python3 tools/spread.py -- /usr/bin/python3 -s lsv/host/lsv_service.py --cur BTC,ETH --every 5 --dir %h/lsv_runs --http 8765 --program --notify-file %h/lsv_runs/notifications.txt
 Restart=on-failure
 RestartSec=30
 Environment=PYTHONUNBUFFERED=1

@@ -24,7 +24,8 @@ Each cycle, for each currency:
     greeks     (--greeks-every N cycles) the reference products' delta and gamma under both sticky dynamics
                (products.barrier_greeks), kept in <dir>/<CUR>_greeks.csv
     keep       <dir>/<date>/<CUR>/<HHMM>_chain.csv, _surface.json and _quotes.csv;
-               <dir>/<CUR>_cycles.csv: one line a cycle
+               <dir>/<CUR>_cycles.csv: one line a cycle; _products.csv, _deep.csv, _greeks.csv; and every
+               --summary-every cycles <dir>/summary.txt, the run so far (run_summary.py)
     publish    <dir>/latest_<CUR>.json, replaced in one step (never half-written); <dir>/health.json;
                with --http PORT the same at http://127.0.0.1:PORT/latest/<CUR> and /health.  Every cycle with a
                chain publishes fresh marks: the desk surface's always, the LSV engine's numbers only when it
@@ -77,6 +78,7 @@ from lsvfpga.client import LsvClient  # noqa: E402
 from hestonfpga import feeds, market  # noqa: E402
 
 import export_surface  # noqa: E402
+import run_summary  # noqa: E402
 import lsv_float as lf  # noqa: E402
 import smiles  # noqa: E402
 
@@ -99,6 +101,8 @@ QUOTE_FIELDS = ["instrument", "expiry_utc", "T_years", "k", "type", "bid_iv", "a
                 "lsv_price_fwd", "two_sided"]
 QUOTE_KEYS = ["instrument", "expiry_utc", "T", "k", "type", "bid_iv", "ask_iv", "desk_iv", "lsv_iv", "lsv_price_fwd",
               "two_sided"]
+DEEP_HEADER = ("snapshot_utc,checked_utc,product,engine_minus_float64,no_touch,mc_no_touch,mc_no_touch_se,"
+               "ko_max_diff_mc,mc_paths,seconds,result")
 GREEKS_HEADER = ("snapshot_utc,product,dynamics,spot,forward,h_up,h_down,rows,no_touch,no_touch_delta,no_touch_gamma,"
                  "ko,ko_delta,ko_gamma,vanilla,vanilla_delta,vanilla_gamma,seconds")
 PRODUCTS_HEADER = ("snapshot_utc,product,spot,forward,vanilla,knock_out,knock_in,no_touch,no_touch_at_steps,"
@@ -106,13 +110,15 @@ PRODUCTS_HEADER = ("snapshot_utc,product,spot,forward,vanilla,knock_out,knock_in
 
 
 class Mailer:
-    """The service's e-mail (--mail; lsvfpga/mail.py has where to): at most one message a cycle, for alerts that
-    are new, still on after --alert-repeat hours, or cleared; a notice when the service starts (and how long it
-    was down: with no UPS a power cut is a gap); a summary of the day after --daily-utc, whose absence is itself
-    the news that the computer is down.  Warnings and notes stay in the log and health.json."""
+    """The service's notifications, to a file (--notify-file) or by e-mail (--mail; lsvfpga/mail.py has where to):
+    at most one a cycle, for alerts that are new, still on after --alert-repeat hours, or cleared; a notice when
+    the service starts (and how long it was down: with no UPS a power cut is a gap); a summary of the day after
+    --daily-utc, whose absence is itself the news that the computer is down.  Warnings and notes stay in the log
+    and health.json."""
 
-    def __init__(self, svc):
+    def __init__(self, svc, file: str = ""):
         self.svc = svc
+        self.file = os.path.expanduser(file) if file else ""
         self.active = {}                  # key -> dict(cur, msg, first, last_sent, cycles)
         self.cycle_alerts = []            # this cycle's (cur, message)
         self.records = []                 # (time, cur, summary) of the last day's cycles
@@ -140,6 +146,15 @@ class Mailer:
         self.records = [r for r in self.records if r[0] >= cut]
 
     def send(self, subject: str, body: str) -> bool:
+        if self.file:                                  # appended, for reading by hand
+            try:
+                with open(self.file, "a") as f:
+                    f.write(f"==== {utcnow():%Y-%m-%d %H:%M} UTC  {subject}\n{body.rstrip()}\n\n")
+                self.svc.log(f"notified ({os.path.basename(self.file)}): {subject}")
+                return True
+            except OSError as e:
+                self.svc.log(f"could not write the notification ({subject}): {e}")
+                return False
         try:
             where = mail.send(subject, body)
             self.svc.log(f"mailed {where}: {subject}")
@@ -289,7 +304,7 @@ class Service:
         self.deep = {c: None for c in self.curs}        # a running deep check (a future)
         self.pool = None
         self.fails = {c: 0 for c in self.curs}          # fetches failed in a row
-        self.mailer = Mailer(self) if a.mail else None
+        self.mailer = Mailer(self, a.notify_file) if (a.mail or a.notify_file) else None
         self.board_note = ""                            # why the board is not ours this cycle
         self.board_busy = False                         # ... because a tool holds it
         self.last_port = None
@@ -549,7 +564,8 @@ class Service:
                     # a fresh interpreter, not a fork: a forked worker would keep the board's port and lock open
                     # (they are this process's while a cycle runs) and shut every tool out until it ends
                     self.pool = ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"))
-                self.deep[cur] = (self.pool.submit(_deep, surf, sv, opt, prd.BARRIER_STEPS, s), time.time())
+                self.deep[cur] = (self.pool.submit(_deep, surf, sv, opt, prd.BARRIER_STEPS, s), time.time(),
+                                  rec.get("snapshot_utc", ""))
                 self.log(f"{cur}: the deep check of {name} started (float64's marches and a Monte Carlo)")
         rec["products"] = out
         rec["products_s"] = round(time.time() - t0, 2)
@@ -604,8 +620,14 @@ class Service:
             self.raise_("warn", cur, f"the deep check failed: {e!r}", problems)
             return
         r["seconds"] = round(time.time() - job[1], 1)
+        r["snapshot_utc"] = job[2]
         rec["deep_check"] = r
         found = checks.deep_check(r)
+        self.append_csv(f"{cur}_deep.csv", DEEP_HEADER, (
+            r["snapshot_utc"], utcnow().isoformat(timespec="seconds"), f'"{r["name"]}"', f"{r['engine_vs_float']:.3g}",
+            f"{r['no_touch']:.6f}", f"{r['mc_no_touch']:.6f}", f"{r['mc_no_touch_se']:.6f}",
+            f"{max(abs(a_ - b_) for a_, b_ in zip(r['ko'], r['mc_ko'])):.6f}", r["paths"], r["seconds"],
+            "ok" if not found else '"' + "; ".join(m_ for _, m_ in found).replace('"', "'") + '"'))
         for level, msg in found:
             self.raise_(level, cur, msg, problems)
         self.log(f"{cur}: deep check of {r['name']}: engine - float64 {r['engine_vs_float']:.1e}; no-touch "
@@ -675,7 +697,7 @@ class Service:
             self.serve(a.http)
         self.log(f"LSV service: {', '.join(self.curs)} every {a.every:g} min into {self.dir}")
         if self.mailer is not None:
-            why = mail.ready()
+            why = None if self.mailer.file else mail.ready()
             if why:
                 self.log(f"--mail: {why}; alerts go to the log until it is set")
             last = ""
@@ -698,6 +720,11 @@ class Service:
                 self.release()
             if self.mailer is not None:
                 self.mailer.end_cycle()
+            if a.summary_every and self.cycle % a.summary_every == 0:
+                try:                              # the run so far, for reading by hand (run_summary.py)
+                    run_summary.write(self.dir, a.every)
+                except Exception as e:
+                    self.log(f"could not write the summary: {e!r}")
             self.cycle += 1
             took = time.time() - t0
             if took > a.every * 60.0:
@@ -764,10 +791,15 @@ def main():
     ap.add_argument("--max-gap", type=int, default=10, help="alert when this many more quotes are outside than desk")
     ap.add_argument("--stale", type=float, default=10.0, help="warn when the chain is older (minutes)")
     ap.add_argument("--alert-cmd", default="", help="shell command for alerts; {msg} is replaced by the message")
+    ap.add_argument("--notify-file", default="",
+                    help="append the notifications (alerts new, still on or cleared; a notice at start; a daily "
+                         "summary) to this file")
     ap.add_argument("--mail", action="store_true",
-                    help="e-mail alerts, a notice at start and a daily summary (lsvfpga/mail.py: ~/.config/lsv/mail.env)")
-    ap.add_argument("--alert-repeat", type=float, default=6.0, help="--mail: hours between reminders of an alert")
-    ap.add_argument("--daily-utc", default="08:30", help="--mail: the daily summary after this UTC time")
+                    help="e-mail them instead (lsvfpga/mail.py: ~/.config/lsv/mail.env)")
+    ap.add_argument("--alert-repeat", type=float, default=6.0, help="hours between reminders of an alert")
+    ap.add_argument("--summary-every", type=int, default=12,
+                    help="cycles between rewrites of <dir>/summary.txt, the run so far (0: never)")
+    ap.add_argument("--daily-utc", default="08:30", help="the daily summary after this UTC time")
     ap.add_argument("--cycles", type=int, default=0, help="stop after this many cycles (0: never)")
     a = ap.parse_args()
     try:

@@ -243,7 +243,14 @@ that keeps the board for long, such as `price_lsv.py --watch` or `validate_greek
 desk's marks meanwhile. The deep check's second process is started afresh rather than forked: a fork would keep
 the port and the lock open and shut every tool out.
 
-**E-mail** (`--mail`). The service mails three things through SMTP, with the settings in
+**Notifications** (`--notify-file FILE`, as it runs now). The same three things as the e-mail below, appended to
+a file to read by hand: alerts (new, still on after `--alert-repeat` hours, cleared), a notice at start with the
+time down, and the day's summary. Every `--summary-every` cycles (12, hourly) the service also rewrites
+`<dir>/summary.txt` with the run so far, read from its tables: cycles and gaps, how often the engine's numbers were
+published and why not, the marks, the stochastic part, timings, problems, the products, the deep checks and the
+latest greeks (`run_summary.py --dir ~/lsv_runs --print` does it by hand).
+
+**E-mail** (`--mail`). The service can mail the same three things through SMTP, with the settings in
 `~/.config/lsv/mail.env` (owner-only, outside the repository; `lsv/host/lsv_mail.py --init ADDRESS` writes it
 without the password):
 - alerts: at most one message a cycle, for alerts that are new, still on after `--alert-repeat` hours (6), or
@@ -298,7 +305,8 @@ What it keeps and publishes:
   statistics, engine status, problems).
 - `<dir>/<CUR>_products.csv`: one line per reference product per check (spot, forward, vanilla, knock-out,
   knock-in, no-touch); `<dir>/<CUR>_greeks.csv`: their greeks under both dynamics, each `--greeks-every` cycles;
-  `<dir>/<CUR>_heston.json`: the held stochastic part.
+  `<dir>/<CUR>_deep.csv`: the deep checks; `<dir>/<CUR>_heston.json`: the held stochastic part.
+- `<dir>/notifications.txt` (with `--notify-file`) and `<dir>/summary.txt`: for reading by hand.
 - `<dir>/latest_<CUR>.json` and `<dir>/health.json`, replaced in one step each cycle. With `--http PORT` they
   are also served at `http://127.0.0.1:PORT/latest/<CUR>` and `/health`.
 
