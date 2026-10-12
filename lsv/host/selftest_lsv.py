@@ -15,6 +15,10 @@
     client's prices of such a chain = the integer model's; the greeks' plan of such a chain (the short expiry
     bumped by its own width) and its short second density through the client = the model; a short march that
     cannot be built (its steps under the engine's shortest) left out: its expiries nan, the others priced
+  - greeks with the leverage refitted: the surface moved in k exactly and a vol bump to 3 % of itself; the chain's
+    sticky-strike and sticky-moneyness greeks through the client = float64's marches of the same plan, and = the
+    desk surface's own greeks by the same bumps but for the LSV's repricing error; a barrier's bumped pricings
+    pinned to its rows moved by whole rows; the uneven differences exact on a parabola
   - a chain whose mids zig-zag near the money (BTC, 12 Oct 17:17 UTC): with the desk surface's floor on g there
     (surface.G_NEAR) the 28-day barrier option's march (400 fine steps) stays stable in float64; without it, it
     left the leverage's bounds and saturated the datapath on the board
@@ -204,6 +208,81 @@ def short_checks(cl) -> bool:
     return good and good2 and good3
 
 
+def dynamics_checks(cl, surf, sv) -> bool:
+    """Greeks with the leverage refitted (lsvfpga.products greeks' sticky dynamics, barrier_greeks' whole rows)."""
+    import math
+    from lsvfpga import products as prd
+    ok = True
+    t0 = time.time()
+    sh, vb = smiles.check_bumps(surf)
+    good = sh < 1e-12 and vb < 0.03
+    ok &= good
+    print(f"[{'ok  ' if good else 'FAIL'}] the surface moved by 1 % in k: exact to {sh:.1e}; one vol point up: within "
+          f"{vb * 100:.2f} % of it over four standard deviations ({time.time() - t0:.0f} s)", flush=True)
+    # the chain's sticky greeks on the first three expiries (a short fine march): the client's against float64's
+    t0 = time.time()
+    s3 = smiles.Surface(now=surf.now, smiles=surf.smiles[:3], quotes=[q for q in surf.quotes if q.n < 3],
+                        source=surf.source)
+    h = 0.01
+    dyn = ("sticky_strike", "sticky_moneyness")
+    gk = prd.greeks(cl, s3, sv, h=h, fine_steps=60, dynamics=dyn)
+    ks, cs, _, _ = quotes_of(s3)
+    shifted = {sg: s3.shifted(math.log1p(sg * h)) for sg in (1, -1)}
+    cases = [(sv, s3, (0.0,), (0.0,))] + [(sv, shifted[sg], (0.0,), (0.0,)) for sg in (1, -1)]
+    mr = prd.common_plan(s3.T, cases, fine_steps=60)[0]
+    g = lf.make_grid(mr.profile)
+
+    def fprices(sf, d):
+        run = lf.march(g, sv, mr.sched, sf.after(mr.first).slices(g.x), extrapolate=mr.extrapolate)
+        out = {}
+        for n in mr.expiries:
+            C, P = lf.node_prices(g, run.snaps[n - mr.first])
+            out[n] = lf.quote_prices(g, C, P, ks[n] - d, cs[n])
+        return out
+    base = fprices(s3, 0.0)
+    emax = gmax = dmax = gdesk = 0.0
+    for dy in dyn:
+        v = {sg: fprices(s3 if dy == "sticky_moneyness" else shifted[sg], math.log1p(sg * h)) for sg in (1, -1)}
+        for n in mr.expiries:
+            up, dn = (1 + h) * v[1][n], (1 - h) * v[-1][n]
+            d = (up - dn) / (2 * h)
+            gm = (up - 2 * base[n] + dn) / (h * h)
+            dl, gg = gk.by_dynamics[dy]
+            j = int(np.argmin(np.abs(ks[n])))
+            emax = max(emax, float(np.abs(d - dl[n]).max()))
+            gmax = max(gmax, float(np.abs(gm - gg[n]).max() / abs(gm[j])))
+            rd, rg = gk.desk[dy]
+            dmax = max(dmax, float(np.abs(dl[n] - rd[n]).max()))
+            gdesk = max(gdesk, float(np.abs(gg[n] - rg[n]).max() / abs(rg[n][j])))
+    good = emax < 1e-4 and gmax < 2e-2 and dmax < 3e-3 and gdesk < 0.05
+    ok &= good
+    print(f"[{'ok  ' if good else 'FAIL'}] greeks, sticky strike and sticky moneyness (3 expiries, 60 steps, "
+          f"{len(gk.runs)} marches) = float64's marches: delta to {emax:.1e}, gamma to {gmax * 100:.2f} % of the ATM "
+          f"gamma; against the desk surface's own: delta to {dmax:.4f}, gamma to {gdesk * 100:.1f} % "
+          f"({time.time() - t0:.0f} s)", flush=True)
+    # a barrier's bumped pricings: its rows moved by whole rows, the weight kept (no device)
+    opt = prd.BarrierOption(T=28 / 365.0, lo=0.90, hi=1.12, strikes=[1.0], calls=[False])
+    pl = prd.barrier_plan(surf, sv, opt)
+    good = True
+    for k in (-2, 1, 3):
+        rr, dist = prd.moved_rows(pl, k)
+        f = math.exp(-float(np.mean(list(dist.values()))))       # the spot move that brings the barriers there
+        pl2 = prd.barrier_plan(surf, sv, prd.bumped_option(opt, f), rows=rr)
+        for side, (lo_r, w) in pl["rows"].items():
+            r2, w2 = pl2["rows"][side]
+            good &= list(r2) == [r + k for r in lo_r] and w2 == w and (dist[side] < 0) == (k < 0)
+    u1, u2 = -0.0047, 0.0051
+    a, b, c = 0.3, -1.7, 42.0
+    q = (lambda u: a + b * u + 0.5 * c * u * u)
+    d1, d2 = prd.uneven_derivatives(u1, u2, q(u1), q(0.0), q(u2))
+    good &= abs(d1 - b) < 1e-9 and abs(d2 - c) < 1e-6
+    ok &= good
+    print(f"[{'ok  ' if good else 'FAIL'}] barrier greeks: the bumped pricings pinned to the base's rows moved by "
+          "whole rows with its weight (a double barrier, three moves); uneven differences exact on a parabola",
+          flush=True)
+    return ok
+
+
 def zigzag_checks() -> bool:
     """The march of a 28-day barrier option on a chain whose mids zig-zag near the money, in float64: no negative
     mass and the leverage well inside its bounds (the desk surface keeps g >= surface.G_NEAR near the money)."""
@@ -355,6 +434,8 @@ def main():
           f"{fi['rms']:.2f} vol pts over {fi['nquotes']} quotes ({fi['seconds']:.0f} s on the simulated link)")
     # ---- products ----------------------------------------------------------------------------------------
     ok &= products_checks(cl, smiles.load(os.path.join(DATA, "surface_btc_2026-10-11.json")),
+                          lf.SURFACES["surface_btc_2026-10-11.json"])
+    ok &= dynamics_checks(cl, smiles.load(os.path.join(DATA, "surface_btc_2026-10-11.json")),
                           lf.SURFACES["surface_btc_2026-10-11.json"])
     ok &= short_checks(cl)
     ok &= zigzag_checks()

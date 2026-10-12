@@ -121,7 +121,8 @@ without the second density ("LSV1").
              run_lsv_top.py (serial pins), check_project.py, run_all.py
     host/    lsvfpga/ (program words, simulated device, session, client, chain, Heston fit, products),
              price_lsv.py, products_lsv.py (greeks, barrier options), lsv_service.py (+ .service: systemd),
-             board_check_lsv.py, selftest_lsv.py, validate_products.py, export_surface.py
+             board_check_lsv.py, selftest_lsv.py, validate_products.py, validate_greeks.py (on the board:
+             docs/greeks_validation.txt), export_surface.py
     data/    the saved desk surfaces (export_surface.py)
     quartus/ lsv_c5g.qpf/.qsf/.sdc
 
@@ -140,9 +141,10 @@ Without a board, `--port sim` runs the same programs on the bit-accurate simulat
 
 ## Products: greeks and barrier options
 
-    python3 -s lsv/host/products_lsv.py --surface lsv/data/surface_btc_2026-10-11.json --port auto greeks
+    python3 -s lsv/host/products_lsv.py --surface lsv/data/surface_btc_2026-10-11.json --port auto greeks \
+        --dynamics strike,moneyness,model
     python3 -s lsv/host/products_lsv.py --surface lsv/data/surface_btc_2026-10-11.json --port auto \
-        barrier --days 28 --lo 0.90 --strikes 1.05,1.0,0.95 --put --greeks
+        barrier --days 28 --lo 0.90 --strikes 1.05,1.0,0.95 --put --greeks --dynamics both --vega
     python3 -s lsv/host/products_lsv.py --live BTC --port auto barrier --days 30 --hi 95000 --strikes 85000 \
         --monitor daily
     python3 -s lsv/host/products_lsv.py --chain host/data/deribit_btc_options_2026-10-11.csv --port auto \
@@ -159,14 +161,42 @@ days), the knock-outs agree to 0.0002 in units of the forward (they are worth 0.
 0.001 for one barrier, 0.003 for two and 0.0024 with daily fixings (`docs/products_validation.txt`). Without the
 control variate (the absorbing march alone) the no-touch is 0.5-1.4 % off.
 
-**Greeks.** `greeks` gives every quote's model delta dV/dF and gamma F d2V/dF2 with the leverage held: three
-marches per march of the chain, 1.5 s on the board. They are the frozen model's own: a Monte Carlo of it agrees
-(19-day ATM delta 0.529 against 0.528). The deltas are within 0.01-0.06 of Black's at the marks. The gammas are 2-3
-times Black's, because the 1.3-day smile's local vol has a valley at today's spot that the frozen leverage keeps
-there (`docs/design.md`, 9): use the deltas, not these gammas, for hedging. An expiry within hours is bumped by
-half its standard deviation (at least three grid cells: 0.27 % for the 1-hour BTC expiry of 12 October) instead
-of 1 %, which would be several of its standard deviations. `--out` writes the chain's options with these numbers
-in `host/price.py`'s table, which `host/risk.py --prices` reads: the book's deltas with the LSV model's dynamics.
+**Greeks** (`docs/design.md`, 12). `greeks` gives every quote's delta dV/dF and gamma F d2V/dF2, the forward
+bumped by 1 %, under three dynamics (`--dynamics`):
+- `strike`: each strike keeps its implied vol. The surface moves with the spot in k, and the engine refits the
+  leverage to it.
+- `moneyness`: the surface stays the same in ln(K / F). The same march, with the quotes moved.
+- `model`: the leverage frozen as a function of the level, the model's own dynamics.
+
+All three share one schedule and the unbumped march: a chain takes 14-21 marches, 3 s on the board. For the
+vanillas the refitted greeks are the desk surface's own, since the model reprices the surface. On the four saved
+chains they agree with the surface's greeks under the same bumps to 0.0004 in delta (0.0024 for a 1-hour expiry).
+Gammas agree to 0.8 % of the ATM gamma (moneyness) and 1-3 % (strike: the moved surface's march differs from the
+base's by the repricing error, which the second difference magnifies; up to 12 % on one chain's coarse march). So
+a book of vanillas should use the desk surface's greeks (`host/risk.py`), and the LSV's refitted greeks are for the
+exotics. The model's own gammas are 1-3 times Black's: the frozen leverage keeps the short smile's local-vol valley
+at today's spot (`docs/design.md`, 9). An expiry within hours is bumped by half its standard deviation (at least
+three grid cells: 0.27 % for the 1-hour BTC expiry of 12 October) instead of 1 %, which would be several of its
+standard deviations. `--out` writes the chain's options with the first dynamics' numbers in `host/price.py`'s
+table, which `host/risk.py --prices` reads.
+
+**Barrier greeks** (`barrier ... --greeks --dynamics moneyness|strike|both`): the knock-outs', knock-ins' and the
+no-touch's delta and gamma with the leverage refitted at the moved spot, in three pricings (8-15 s). A barrier sits
+between two grid rows, which the pricing brackets and interpolates. A bump that moved it by part of a row changed
+that discretization between the pricings, and the gammas became noise: a no-touch's gamma came out +71, +4 and -8
+at bumps of 0.5, 1 and 2 %. So the spot now moves by exactly what moves the barriers by whole rows, with the rows
+pinned. The move is about 1 %, at most a tenth of the way to the nearest barrier, and for sticky strike on the
+coarse grid at least 2 %. On five products (`docs/greeks_validation.txt`) the greeks then change by about 1 %
+(delta) and 2-4 % (gamma) between half and twice the bump. The tightest, a 7-day double no-touch at 0.95 / 1.05,
+keeps a 3-4 % truncation error in its delta. The vanillas' greeks from the same pricings match the desk surface's
+to 0.0001 (moneyness) and 0.0003 (strike).
+
+**Vega** (`barrier ... --vega`). Each expiry the option sees has its implied vols raised by one point (the smile's
+spline refitted on its knots, and capped at half the calendar spread to the next expiry). The leverage is refitted
+and the Heston part held. All of those expiries are also bumped at once, for the option's expiries + 2 pricings,
+24-44 s. The vanillas' vega matches the desk surface's own to 1e-6 and comes only from the two expiries around the
+maturity. The knock-outs' and the no-touch's vega spreads over the earlier ones as well, and the expiries' sum
+matches the parallel bump to 0.2-2.3 %.
 
 **Model risk** (`barrier ... --model-risk`). The vanillas fix the leverage, not the stochastic part: change
 kappa, xi or rho and the leverage takes up the difference, so the vanillas stay on the marks (they moved by under

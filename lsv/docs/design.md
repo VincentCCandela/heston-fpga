@@ -496,3 +496,76 @@ within 0.31-352, and the board replayed all 44 snapshots without a flag.
   and a 200 000-path Monte Carlo of the model with the march's leverage (knock-outs within 0.001, no-touch within
   0.012; an alert beyond twice that). In the service runs of 12 October the engine matched float64 to 1.5-1.6e-7
   (BTC) and 5e-8 (ETH), and the no-touch matched the Monte Carlo within 0.0009, about its standard error.
+
+## 12. Greeks and vega with the leverage refitted
+
+Section 9's greeks freeze the leverage as a function of the level: the model's own dynamics. Their gammas are 1-3
+times Black's, because the short smile's local-vol valley stays at today's spot. A desk hedges under a convention
+for how the smile moves with the spot instead, and the model is refitted in the moved world. `lsvfpga/products.py`
+does this on the engine. The host only builds the bumped worlds and takes differences.
+
+**The moved worlds.** With the spot times f = 1 + h:
+- sticky moneyness: the surface stays the same in ln(K / F). Every strike and level, relative to the new spot, is
+  divided by f. Prices come out in units of the new forward and are multiplied by f.
+- sticky strike: each strike also keeps its implied vol. Every smile moves by ln f in k, which
+  `Surface.shifted` does exactly: SVI's m and the spline's knots move by -ln f, to 7e-16.
+
+The leverage is refitted on the engine in both, the Heston part is held, and the prices are then differenced. A
+march of the chain under sticky moneyness is the base march with its quotes moved, which makes those greeks nearly
+exact. Under sticky strike the moved surface gets a march of its own. All the pricings of one greek run on the same
+schedule (`common_plan`, the most cautious damping) and, for barriers, on the same control variate (`pinned`).
+
+**For the vanillas** the refitted greeks are the desk surface's own (`desk_greeks`, Black at the surface's vols
+under the same bumps), less the repricing error. On the four saved chains, at 1 %:
+- deltas agree to 0.0004 (0.0024 for a 1-hour expiry);
+- sticky-moneyness gammas agree to 0.8 % of the ATM gamma;
+- sticky-strike gammas agree to 1-3 % (up to 12 % on the coarse march of BTC 11 Oct).
+
+The sticky-strike error is the base and moved marches' different repricing errors (a hundredth of a vol point)
+divided by h². A 2 % bump cuts it fourfold, but a 3 % shift of BTC 11 Oct's 1.3-day smile, about two of its widths,
+saturated the engine. That moved world has a short smile centred away from the spot, which no market quotes. The
+chain therefore stays at 1 %, and the desk surface's greeks are the ones to use for vanillas.
+
+**Barriers.** A barrier between two grid rows is priced by bracketing it with marches absorbed at each row and
+interpolating, with one duration-weighted weight over the march's segments (section 9). Moving the spot by an
+arbitrary h moves the barriers by part of a row, which changes the interpolation and, where the carry carries a
+level across a row, the rows themselves. The second difference turned that into noise: the 90-day down-and-out
+call's no-touch gamma came out +71, +4.3 and -7.8 at h = 0.5, 1 and 2 %. Its vanilla, priced by the same marches,
+was exact. Vega, which leaves the barrier in place, was clean, which confirmed the cause.
+
+The fix moves the spot by exactly what moves the barriers by k whole rows (`moved_rows`). The bumped pricings take
+the base's rows moved by k, with its weight, and the levels move with the spot; the control variate's exact price,
+at the true levels, takes up the difference between the two levels a double barrier's rows stand for. k is the
+number nearest the bump aimed at (`barrier_bump`): 1 %, at most a tenth of the way to the nearest barrier (the price
+curves steeply there), and for sticky strike on the coarse grid at least 2 %. Should a sticky-strike move saturate
+the engine, k comes down by one. The bumps come out slightly uneven (+1.03 / -0.93 %), so the derivatives are those
+of the parabola through the three points.
+
+On five products (BTC 12 Oct, `docs/greeks_validation.txt`), half and twice the default bump give:
+- deltas within about 1 %, gammas within 2-4 % (the 28-day up-and-out call's no-touch gamma within 0.2 %, the
+  90-day down-and-out call's within 1 %);
+- the 7-day double no-touch at 0.95 / 1.05, curved most tightly, keeps a 3-4 % truncation error in its delta at the
+  default 0.48 % (Richardson from 0.24 and 0.48 % gives -1.25 against -1.20);
+- the vanillas' greeks matching the desk surface's under the same uneven bumps to 0.0001 (moneyness) and 0.0003
+  (strike).
+
+**Vega per expiry.** `barrier_vega` raises one expiry's implied vols by a point, w + 2 eps sqrt(w T) + eps^2 T, for
+each expiry the option's marches see, and then all of them at once. SVI is kept and the bump goes into the spline,
+refitted on its own knots by least squares over |k| <= 3.5, weighted to the density. Within four ATM standard
+deviations it is the bump to 1.6 % of itself (the 1-hour smile; 0.7-1.4 % on the others). Far out in the long
+expiries' wings, where the knots are a unit of k apart, Dupire's g of the bumped smile is off by up to 8 % (beyond
+3.3 standard deviations). A one-point bump of one expiry crossed the next one's total variance far out in BTC 9 Oct's
+right wing (the 7- and 14-day smiles lie within 2e-5 there). The leverage then hit its lower bound, so a bump is
+capped at half the calendar spread to the next expiry.
+
+On the five products:
+- the vanillas' vega matches the desk surface's own under the same bumps to 1e-6, and only the two expiries around
+  the maturity move it, as the time interpolation says;
+- the knock-outs' and the no-touch's vega spreads over the earlier expiries as well;
+- the expiries' sum matches the parallel bump to 0.2-2.3 %;
+- an option's ladder takes its expiries + 2 pricings, 24-44 s on the board.
+
+**Checks.** `selftest_lsv.py`, on the simulated device: the moved surface is exact and the bump within 3 %; the
+chain's sticky greeks through the client equal float64's marches to 4e-8 in delta and the desk surface's to 0.0003;
+the whole-row rows and the uneven differences behave. `board_check_lsv.py` adds a march of a moved surface and one of
+a bumped expiry, bit-exact on the board. `validate_greeks.py` writes the report above.

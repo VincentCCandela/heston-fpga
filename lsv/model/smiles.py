@@ -76,6 +76,9 @@ def implied_vol(p, k, T, call, iters: int = 100):
 
 
 # ---- the smiles --------------------------------------------------------------------------------------
+BUMP_FIT_K = 3.5                # a vol bump is refitted over |k| <= this ...
+BUMP_WEIGHT_SD = 5.0            # ... weighted exp(-(k / (this * the ATM sd))^2 / 2) ...
+BUMP_WEIGHT_FLOOR = 1e-3        # ... plus this
 
 def _rawsvi(a, b, rho, m, sig, k):
     """Raw SVI total variance and its first two k-derivatives."""
@@ -94,6 +97,13 @@ def _padded(t):
 def _bspline(tp, c, x, nu):
     """Cubic spline with knots tp and coefficients c (len(tp) - 4 of them), or its nu-th derivative, at x;
     zero outside [tp[3], tp[-4]] (scipy's BSpline with extrapolate=False, nan set to zero)."""
+    B = _bspline_basis(tp, x, nu)
+    return B[:, :len(c)] @ c
+
+
+def _bspline_basis(tp, x, nu):
+    """Every cubic B-spline of the knots tp (or its nu-th derivative) at x: [len(x), len(tp) - 4], zero rows
+    outside [tp[3], tp[-4]]."""
     x = np.asarray(x, dtype=float)
     n = len(tp) - 1
     # degree-0 bases
@@ -115,9 +125,8 @@ def _bspline(tp, c, x, nu):
         Bn += B[:, :m] * a[None, :]
         Bn -= B[:, 1:m + 1] * b[None, :]
         B = Bn
-    out = B[:, :len(c)] @ c
     inside = (x >= tp[3]) & (x <= tp[-4])
-    return np.where(inside, out, 0.0)
+    return np.where(inside[:, None], B[:, :len(tp) - 4], 0.0)
 
 
 @dataclass
@@ -144,6 +153,37 @@ class Smile:
 
     def w(self, k):
         return self.w_derivs(k)[0]
+
+    def shifted(self, delta: float) -> "Smile":
+        """This smile moved by delta in k, exactly: w'(k) = w(k + delta) (SVI's m and the correction's knots move by
+        -delta), and the forward times e^delta.  With every forward moved so, each strike keeps its implied vol: the
+        smile after a move of the spot by e^delta, sticky strike."""
+        a, b, rho, m, sig = (float(v) for v in self.svi)
+        return Smile(T=self.T, forward=self.forward * math.exp(delta), svi=np.array([a, b, rho, m - delta, sig]),
+                     knots=self.knots - delta, coef=self.coef.copy(), expiry=self.expiry)
+
+    def basis(self, k, nu: int = 0) -> np.ndarray:
+        """The correction's B-spline basis (its free coefficients) or its nu-th derivative at k: [len(k), ncoef]."""
+        k = np.atleast_1d(np.asarray(k, dtype=float))
+        return _bspline_basis(self._tp, k, nu)[:, 3:3 + len(self.coef)]
+
+    def vol_bumped(self, eps: float, cap=None) -> "Smile":
+        """This smile with its implied vol raised by eps at every k (eps = 0.01: one vol point), w + 2 eps sqrt(w T)
+        + eps^2 T.  The SVI part stays and the bump goes into the correction, refitted on its own knots by least
+        squares over |k| <= BUMP_FIT_K (the grids reach 3), weighted to the density (BUMP_WEIGHT_SD of the ATM
+        standard deviation, a floor beyond): within four of those standard deviations it is eps to about 2 % of
+        eps (check_bumps); far out in the wings of the long expiries, where the knots are a unit of k apart, it is
+        rougher.  cap: a function of k bounding the bump (Surface.vol_bumped: half the calendar spread to the next
+        expiry, where that one is not bumped too)."""
+        sd = math.sqrt(max(float(self.w(np.array([0.0]))[0]), 1e-12))
+        k = np.linspace(-BUMP_FIT_K, BUMP_FIT_K, 7001)
+        target = 2.0 * eps * np.sqrt(np.maximum(self.w(k), 0.0) * self.T) + eps * eps * self.T
+        if cap is not None:
+            target = np.minimum(target, cap(k))
+        wt = np.sqrt(np.exp(-0.5 * (k / (BUMP_WEIGHT_SD * sd)) ** 2) + BUMP_WEIGHT_FLOOR)
+        dc = np.linalg.lstsq(self.basis(k) * wt[:, None], target * wt, rcond=None)[0]
+        return Smile(T=self.T, forward=self.forward, svi=self.svi.copy(), knots=self.knots.copy(), coef=self.coef + dc,
+                     expiry=self.expiry)
 
     def pieces(self, lo: float, hi: float):
         """The correction as cubic pieces on its knot intervals that meet [lo, hi]: rows (t_j, s0, s1, s2, s3)
@@ -189,6 +229,30 @@ class Surface:
     def w_derivs(self, n: int, k):
         return self.smiles[n].w_derivs(k)
 
+    def shifted(self, delta: float) -> "Surface":
+        """The surface after the spot moved by e^delta, each strike keeping its implied vol (sticky strike): every
+        smile moved by delta in k and every forward by e^delta (Smile.shifted); the quotes keep their strikes, so
+        their k moves by -delta."""
+        return Surface(now=self.now, smiles=[s.shifted(delta) for s in self.smiles],
+                       quotes=[dataclasses.replace(q, k=q.k - delta) for q in self.quotes], source=self.source)
+
+    def vol_bumped(self, eps: float, which: Optional[Sequence[int]] = None) -> "Surface":
+        """The expiries `which` (None: all) with their implied vols raised by eps (Smile.vol_bumped).  Where the next
+        expiry is not bumped too, the bump stays within half the calendar spread to it, so the bumped surface
+        keeps its calendar order (far out in a wing two expiries can lie within less than a vol point)."""
+        sel = set(range(len(self.smiles))) if which is None else set(int(n) for n in which)
+        out = []
+        for n, s in enumerate(self.smiles):
+            if n not in sel:
+                out.append(s)
+                continue
+            cap = None
+            if n + 1 < len(self.smiles) and n + 1 not in sel:
+                nxt = self.smiles[n + 1]
+                cap = (lambda k, s=s, nxt=nxt: 0.5 * np.maximum(nxt.w(k) - s.w(k), 0.0))
+            out.append(s.vol_bumped(eps, cap))
+        return Surface(now=self.now, smiles=out, quotes=list(self.quotes), source=self.source)
+
     def w(self, n: int, k):
         return self.smiles[n].w(k)
 
@@ -233,6 +297,22 @@ class Slices:
         u = 1.0 - k * w1 / (2.0 * ws)
         g = u * u - w1 * w1 / 4.0 * (1.0 / ws + 0.25) + w2 / 2.0
         return np.clip(np.maximum(wT, 0.0) / np.maximum(g, g_floor), 0.0, cap)
+
+
+def check_bumps(surf: Surface, delta: float = 0.01, eps: float = 0.01, z: float = 4.0):
+    """(the largest |w'(k - delta) - w(k)| of the shifted smiles, the largest |iv' - iv - eps| of the vol-bumped ones
+    within z ATM standard deviations, in units of eps): how exactly Surface.shifted and Surface.vol_bumped do
+    what they say."""
+    k = np.linspace(-3.0, 3.0, 6001)
+    sh, vb = 0.0, 0.0
+    for s in surf.smiles:
+        sh = max(sh, float(np.abs(s.shifted(delta).w(k - delta) - s.w(k)).max()))
+        sd = math.sqrt(max(float(s.w(np.array([0.0]))[0]), 1e-12))
+        kz = np.linspace(-z * sd, z * sd, 801)
+        iv = np.sqrt(np.maximum(s.w(kz), 0.0) / s.T)
+        ivb = np.sqrt(np.maximum(s.vol_bumped(eps).w(kz), 0.0) / s.T)
+        vb = max(vb, float(np.abs(ivb - iv - eps).max()) / eps)
+    return sh, vb
 
 
 def load(path: str) -> Surface:

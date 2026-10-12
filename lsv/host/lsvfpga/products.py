@@ -32,7 +32,7 @@ from __future__ import annotations
 import itertools
 import math
 from dataclasses import dataclass, field
-from typing import List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -45,12 +45,19 @@ import adi_float as af  # noqa: E402
 import lsv_fixed as fx  # noqa: E402
 import lsv_float as lf  # noqa: E402
 import products as pm  # noqa: E402
+import smiles  # noqa: E402
 
 BUMP = 0.01                     # the greeks' relative bump of the forward ...
 SHORT_BUMP_SD = 0.5             # ... for expiries under lsv_float.SHORT_DAYS: half a standard deviation (the ATM
 SHORT_BUMP_CELLS = 3            # total one), at least three grid cells at the money, at most BUMP
 BARRIER_STEPS = 400             # time steps of a barrier option's marches (damping steps included)
 DAY = 1.0 / 365.0
+DYNAMICS = ("model", "sticky_strike", "sticky_moneyness")   # how the smile moves with the spot (greeks)
+VEGA_BUMP = 0.01                # the vega's bump of an expiry's implied vol: one vol point
+BARRIER_BUMP_SHARE = 0.1        # a barrier option's spot bump: at most this share of the way to the nearest barrier
+STRIKE_BUMP_COARSE = 0.02       # ... and, sticky strike on the coarse grid, at least this (validate_greeks.py: the
+                                # moved surface's march differs from the base's by the repricing error, which the
+                                # second difference would turn into gamma noise at smaller bumps)
 
 
 class ProductError(ValueError):
@@ -110,13 +117,16 @@ class GreeksResult:
     k: List[np.ndarray]                  # per expiry: the quotes' log-moneyness ln(K / F)
     call: List[np.ndarray]
     price: List[np.ndarray]              # the model's prices / F (the unbumped march)
-    delta: List[np.ndarray]              # dV/dF, the leverage frozen as a function of the level
+    delta: List[np.ndarray]              # dV/dF under the first of `dynamics`
     gamma: List[np.ndarray]              # F d2V/dF2
     bs_delta: List[np.ndarray]           # Black at the desk's marks: sticky strike
     bs_gamma: List[np.ndarray]
     h: float
     runs: List[MarchResult] = field(default_factory=list)
     h_used: List[float] = field(default_factory=list)    # per expiry: the bump its march used
+    dynamics: List[str] = field(default_factory=lambda: ["model"])
+    by_dynamics: Dict[str, Tuple[list, list]] = field(default_factory=dict)   # dynamics -> (delta, gamma)
+    desk: Dict[str, Tuple[list, list]] = field(default_factory=dict)          # the desk surface's own, the same way
 
 
 def _black_greeks(k, w, call):
@@ -144,41 +154,129 @@ def short_bump(surf, h: float = BUMP) -> float:
     return min(h, max(SHORT_BUMP_SD * sd, SHORT_BUMP_CELLS * float(g.x[i0 + 1] - g.x[i0])))
 
 
+def dynamics_name(name: str) -> str:
+    """One of DYNAMICS, also from its short form (model, strike, moneyness)."""
+    full = {"strike": "sticky_strike", "moneyness": "sticky_moneyness"}.get(name, name)
+    if full not in DYNAMICS:
+        raise ValueError(f"dynamics {name!r}: one of {', '.join(DYNAMICS)} (or strike, moneyness)")
+    return full
+
+
+def common_plan(T, cases, fine_steps: int = lf.FINE_STEPS, coarse_steps: int = lf.COARSE_STEPS) -> List[lf.March]:
+    """One plan (lsv_float.plan) for pricings that are differenced (greeks, vega): cases [(sv, surf, x0s,
+    short_x0s)], each march taking the schedule of the most cautious of them (its shortest damping steps; the
+    rest of a schedule depends on the expiries alone), so that every pricing runs on the same steps.  A march that
+    some case cannot build (lsv_float.plan leaves it out) is left out of all."""
+    plans = [lf.plan(T, fine_steps=fine_steps, coarse_steps=coarse_steps, p=sv, surf=sf, x0s=x0s, short_x0s=sx0s)
+             for sv, sf, x0s, sx0s in cases]
+    out = []
+    for mr in plans[0]:
+        alts = [next((m for m in pl if m.name == mr.name), None) for pl in plans]
+        if all(m is not None for m in alts):
+            out.append(min(alts, key=lambda m: m.sched[0].dt))
+    return out
+
+
+def desk_greeks(surf, ks, cs, hs, dynamics: str):
+    """The desk surface's own delta and gamma by greeks()'s recipe for a sticky dynamics: Black at the surface's
+    vols with the forward times 1 +- h (hs: per expiry), each strike keeping its vol (sticky_strike) or the surface
+    the same in ln(K / F) (sticky_moneyness); prices / F, as the engine's.  The LSV model with its leverage refitted
+    reprices the surface, so these are what its greeks come to for the vanillas, but for its repricing error."""
+    dl_, gm_ = [], []
+    for n in range(len(surf.T)):
+        k, c, hh = np.asarray(ks[n], dtype=float), np.asarray(cs[n], dtype=bool), hs[n]
+        w0 = surf.w(n, k)
+        v0 = smiles.black(k, w0, c)
+        v = {}
+        for sgn in (1, -1):
+            d = math.log1p(sgn * hh)
+            v[sgn] = (1.0 + sgn * hh) * smiles.black(k - d, w0 if dynamics == "sticky_strike" else surf.w(n, k - d), c)
+        dl_.append((v[1] - v[-1]) / (2.0 * hh))
+        gm_.append((v[1] - 2.0 * v0 + v[-1]) / (hh * hh))
+    return dl_, gm_
+
+
 def greeks(cl: LsvClient, surf, sv: lf.SvParams, h: float = BUMP, leverage: bool = True,
-           fine_steps: int = lf.FINE_STEPS, coarse_steps: int = lf.COARSE_STEPS, ks=None, cs=None) -> GreeksResult:
-    """Every quote's model delta and gamma: per march of the chain's plan, the march itself and its second
-    density started at the forward times 1 + h and 1 - h, on one schedule.  ks, cs: per expiry, other strikes
-    (ln(K / F)) and call flags than the surface's quotes."""
+           fine_steps: int = lf.FINE_STEPS, coarse_steps: int = lf.COARSE_STEPS, ks=None, cs=None,
+           dynamics: Sequence[str] = ("model",)) -> GreeksResult:
+    """Every quote's delta and gamma with the forward bumped by 1 +- h, under one or more dynamics:
+      model             the model's own: the leverage frozen as a function of the level x, the second density of
+                        each march started at the forward times 1 +- h (two marches more per march)
+      sticky_strike     each strike keeps its implied vol: the surface moved by ln(1 +- h) in k (Surface.shifted),
+                        the leverage refitted to it on the engine (a march of its own each way)
+      sticky_moneyness  the surface the same in ln(K / F): the base march again, the quotes at k - ln(1 +- h)
+    All of them run on one schedule (common_plan) and share the base march; prices of the bumped worlds are taken
+    back to units of today's forward.  delta and gamma are the first dynamics'; by_dynamics has them all, desk the
+    desk surface's own for the sticky ones (desk_greeks).  ks, cs: per expiry, other strikes (ln(K / F)) and call
+    flags than the surface's quotes."""
     T = surf.T
     if ks is None:
         ks, cs, _, _ = quotes_of(surf)
+    dyn = [dynamics_name(d) for d in ([dynamics] if isinstance(dynamics, str) else dynamics)]
+    if not leverage and any(d != "model" for d in dyn):
+        raise ValueError("the sticky dynamics refit the leverage: they need leverage=True")
     hsh = short_bump(surf, h)
+    sf = surf if leverage else None
+    cases = [(sv, sf, (0.0,), (0.0,))]
+    if "model" in dyn:
+        cases.append((sv, sf, bumps(h), bumps(hsh)))
+    shifted = {}
+    if "sticky_strike" in dyn:
+        for hh in sorted({h, hsh}):
+            for sgn in (1, -1):
+                d = math.log1p(sgn * hh)
+                shifted[d] = surf.shifted(d)
+                cases.append((sv, shifted[d], (0.0,), (0.0,)))
+    plan = common_plan(T, cases, fine_steps, coarse_steps)
     base: List[np.ndarray] = [np.full(len(k), np.nan) for k in ks]     # nan: an expiry no march prices
-    up: List[np.ndarray] = [np.full(len(k), np.nan) for k in ks]
-    dn: List[np.ndarray] = [np.full(len(k), np.nan) for k in ks]
+    bumped = {d: {sgn: [np.full(len(k), np.nan) for k in ks] for sgn in (1, -1)} for d in dyn}
     hs = [h] * len(T)
-    runs = []
-    for mr in lf.plan(T, fine_steps=fine_steps, coarse_steps=coarse_steps, p=sv, surf=surf if leverage else None,
-                      x0s=bumps(h), short_x0s=bumps(hsh)):
+    runs: List[MarchResult] = []
+
+    def run(prog, what):
+        res = _checked(cl.run(prog, rows=False, reuse=bool(runs)), f"greeks march ({what})")
+        runs.append(res)
+        return [np.array([_q(v) for v in pr]) for pr in res.prices]
+
+    for mr in plan:
         g = lf.make_grid(mr.profile)
         hm = hsh if mr.name == "short" else h
-        quotes = [[fx.make_quote(g, k, c) for k, c in zip(ks[n], cs[n])] for n in mr.expiries]
-        for x0, out in ((None, base), (math.log1p(hm), up), (math.log1p(-hm), dn)):
-            prog = fx.march_program(mr, sv, surf, quotes, leverage=leverage, second_x0=x0)
-            res = _checked(cl.run(prog, rows=False, reuse=bool(runs)), f"greeks march ({mr.name or mr.profile})")
-            runs.append(res)
-            for r, n in enumerate(mr.expiries):
-                out[n] = np.array([_q(v) for v in res.prices[r]])
-                hs[n] = hm
-    delta = [(u - d) / (2.0 * hh) for u, d, hh in zip(up, dn, hs)]
-    gamma = [(u - 2.0 * b + d) / (hh * hh) for u, b, d, hh in zip(up, base, dn, hs)]
+
+        def quotes_at(d):
+            return [[fx.make_quote(g, k - d, c) for k, c in zip(ks[n], cs[n])] for n in mr.expiries]
+        q0 = quotes_at(0.0)
+        pr = run(fx.march_program(mr, sv, surf, q0, leverage=leverage), mr.name)
+        for r, n in enumerate(mr.expiries):
+            base[n] = pr[r]
+            hs[n] = hm
+        for dy in dyn:
+            for sgn in (1, -1):
+                d = math.log1p(sgn * hm)
+                if dy == "model":            # the second density from the bumped forward, today's leverage
+                    pr = run(fx.march_program(mr, sv, surf, q0, leverage=leverage, second_x0=d), f"{mr.name}, model")
+                    scale = 1.0
+                elif dy == "sticky_moneyness":
+                    pr = run(fx.march_program(mr, sv, surf, quotes_at(d), leverage=leverage), f"{mr.name}, moneyness")
+                    scale = 1.0 + sgn * hm
+                else:
+                    pr = run(fx.march_program(mr, sv, shifted[d], quotes_at(d), leverage=leverage),
+                             f"{mr.name}, strike")
+                    scale = 1.0 + sgn * hm
+                for r, n in enumerate(mr.expiries):
+                    bumped[dy][sgn][n] = pr[r] * scale
+    by = {}
+    for dy in dyn:
+        up, dn = bumped[dy][1], bumped[dy][-1]
+        by[dy] = ([(u - v) / (2.0 * hh) for u, v, hh in zip(up, dn, hs)],
+                  [(u - 2.0 * b + v) / (hh * hh) for u, b, v, hh in zip(up, base, dn, hs)])
     bsd, bsg = [], []
     for n in range(len(T)):
         dd, gg = _black_greeks(ks[n], surf.w(n, ks[n]), cs[n])
         bsd.append(dd)
         bsg.append(gg)
-    return GreeksResult(T=np.asarray(T), k=ks, call=cs, price=base, delta=delta, gamma=gamma, bs_delta=bsd,
-                        bs_gamma=bsg, h=h, runs=runs, h_used=hs)
+    desk = {dy: desk_greeks(surf, ks, cs, hs, dy) for dy in dyn if dy != "model"}
+    return GreeksResult(T=np.asarray(T), k=ks, call=cs, price=base, delta=by[dyn[0]][0], gamma=by[dyn[0]][1],
+                        bs_delta=bsd, bs_gamma=bsg, h=h, runs=runs, h_used=hs, dynamics=dyn, by_dynamics=by, desk=desk)
 
 
 # ---- barrier options ------------------------------------------------------------------------------------------
@@ -304,8 +402,12 @@ def fixing_schedule(bounds: Sequence[float], first: float, period: float, steps:
 MAX_SEGMENTS = 64
 
 
-def barrier_plan(surf, sv: lf.SvParams, opt: BarrierOption, steps: int = BARRIER_STEPS):
-    """Everything about an option's marches but the marches: the schedule, the levels, the rows."""
+def barrier_plan(surf, sv: lf.SvParams, opt: BarrierOption, steps: int = BARRIER_STEPS,
+                 damp_cap: Optional[float] = None, cv_var: Optional[float] = None, rows: Optional[dict] = None):
+    """Everything about an option's marches but the marches: the schedule, the levels, the rows.  damp_cap and
+    cv_var pin the damping steps' cap and the control variate's variance (pinned(): pricings that are differenced
+    share them); rows ({side: (per-segment lower rows, weight)}) the bracketing rows (barrier_greeks: a bumped
+    spot's, the base's moved by whole rows)."""
     if opt.lo is None and opt.hi is None:
         raise ProductError("a barrier option needs a lower or an upper barrier")
     if (opt.lo is not None and opt.lo >= 1.0) or (opt.hi is not None and opt.hi <= 1.0):
@@ -339,10 +441,10 @@ def barrier_plan(surf, sv: lf.SvParams, opt: BarrierOption, steps: int = BARRIER
     # the control variate's vol: the desk's implied vol at the barriers at T, on a v node of the grid
     kb = [b - drift * T for b in lv.values() if b is not None]
     sig = float(np.mean([implied_vol_at(surf, T, k) for k in kb]))
-    jv = int(np.argmin(np.abs(g.v - sig * sig)))
-    pbs = lf.SvParams(kappa=1.0, theta=float(g.v[jv]), xi=1e-4, rho=0.0, v0=float(g.v[jv]))
+    vcv = float(g.v[int(np.argmin(np.abs(g.v - sig * sig)))]) if cv_var is None else float(cv_var)
+    pbs = lf.SvParams(kappa=1.0, theta=vcv, xi=1e-4, rho=0.0, v0=vcv)
     sl = surf.slices(g.x)
-    cap = min(lf.damping_cap(g, sv, sl), lf.damping_cap(g, pbs, None))
+    cap = min(lf.damping_cap(g, sv, sl), lf.damping_cap(g, pbs, None)) if damp_cap is None else float(damp_cap)
     fmin = lf.FIRST_MIN if profile == "fine" else 0
     absorb = None
     if opt.monitor == "daily":
@@ -354,7 +456,7 @@ def barrier_plan(surf, sv: lf.SvParams, opt: BarrierOption, steps: int = BARRIER
             fmin = min(fmin, steps - lf.DAMPING)
         sched = lf.schedule(ends, steps, min_steps=1, first_min=fmin, damp_dt_max=cap)
     # every segment's level (at its midpoint) and the rows around it
-    rows = {}
+    pinned_rows, rows = rows, {}
     rom = fx.Rom.build(profile)
     t = 0.0
     mids = []
@@ -365,12 +467,20 @@ def barrier_plan(surf, sv: lf.SvParams, opt: BarrierOption, steps: int = BARRIER
     for side, b in lv.items():
         if b is None:
             continue
-        xs = [b - drift * tm for tm in mids]
-        lo_r = [int(np.searchsorted(g.x, x, side="right")) - 1 for x in xs]
+        if pinned_rows is not None:
+            lo_r, wt = pinned_rows[side]
+            lo_r = [int(r) for r in lo_r]
+            if len(lo_r) != len(sched):
+                raise ProductError("pinned rows for another schedule")
+        else:
+            xs = [b - drift * tm for tm in mids]
+            lo_r = [int(np.searchsorted(g.x, x, side="right")) - 1 for x in xs]
+            w = np.array([(x - g.x[r]) / (g.x[r + 1] - g.x[r]) for x, r in zip(xs, lo_r)]) if min(lo_r) >= 0 \
+                and max(lo_r) + 1 < g.NX else None
+            wt = None if w is None else float((w * dur).sum() / dur.sum())
         if min(lo_r) < 0 or max(lo_r) + 1 >= g.NX:
             raise ProductError(f"the {side} barrier leaves the grid (x in [{g.x[0]:.2f}, {g.x[-1]:.2f}])")
-        w = np.array([(x - g.x[r]) / (g.x[r + 1] - g.x[r]) for x, r in zip(xs, lo_r)])
-        rows[side] = (lo_r, float((w * dur).sum() / dur.sum()))
+        rows[side] = (lo_r, wt)
     # the start (rows i0, i0 + 1) must lie strictly inside every bracketing barrier
     if "lo" in rows and max(rows["lo"][0]) + 1 >= rom.i0:
         raise ProductError("the lower barrier is too close to the spot for the grid")
@@ -378,7 +488,32 @@ def barrier_plan(surf, sv: lf.SvParams, opt: BarrierOption, steps: int = BARRIER
         raise ProductError("the upper barrier is too close to the spot for the grid")
     kap = np.array([K * S0 / FT for K in opt.strikes], dtype=float)
     return dict(S0=S0, FT=FT, carry=carry, ends=ends, profile=profile, g=g, sched=sched, rows=rows, lv=lv,
-                drift=drift, sig=sig, pbs=pbs, kap=kap, absorb=absorb, surf=surf)
+                drift=drift, sig=sig, pbs=pbs, kap=kap, absorb=absorb, surf=surf, cap=cap, dur=dur)
+
+
+def moved_rows(pl: dict, k: int):
+    """The plan's bracketing rows moved by k whole rows (k < 0: towards lower x), the weight kept, and how far that
+    moves the barriers: the duration-weighted mean, over the segments, of the distance between the levels the
+    rows stand for (the lower row plus the weight of the next interval).  Returns (rows, {side: distance})."""
+    g, dur = pl["g"], pl["dur"]
+    out, dist = {}, {}
+    for side, (lo_r, w) in pl["rows"].items():
+        r0 = np.array(lo_r)
+        r1 = r0 + k
+        if r1.min() < 0 or r1.max() + 1 >= g.NX:
+            raise ProductError(f"the {side} barrier moved by {k} rows leaves the grid")
+        at = (lambda r: g.x[r] + w * (g.x[r + 1] - g.x[r]))
+        dist[side] = float(((at(r1) - at(r0)) * dur).sum() / dur.sum())
+        out[side] = ([int(r) for r in r1], w)
+    return out, dist
+
+
+def pinned(scenarios, sv: lf.SvParams, steps: int = BARRIER_STEPS) -> dict:
+    """What every pricing of a difference (greeks, vega) shares, so that they differ by what is bumped and not by
+    their steps or their control variate: the most cautious damping cap of their plans and the first one's control
+    variate variance.  scenarios: [(surf, option)], the unbumped first."""
+    pls = [barrier_plan(sf, sv, o, steps) for sf, o in scenarios]
+    return dict(damp_cap=min(pl["cap"] for pl in pls), cv_var=pls[0]["pbs"].theta)
 
 
 def _corners(rows: dict):
@@ -414,12 +549,13 @@ def float_second(pl: dict, rr: dict, v0: float):
                      first=[r[2][0] for r in rows], every=[r[2][1] for r in rows])
 
 
-def barrier_programs(surf, sv: lf.SvParams, opt: BarrierOption, steps: int = BARRIER_STEPS, control: bool = True):
+def barrier_programs(surf, sv: lf.SvParams, opt: BarrierOption, steps: int = BARRIER_STEPS, control: bool = True,
+                     pin: Optional[dict] = None):
     """(plan, [(kind, weight, program)]): the option's marches.  kind "vanilla": without the second density;
     "ko": a corner of the bracketing rows (weight: its interpolation weight); "cv": a corner of the Black-Scholes
     control variate (control and monitor not "steps").  Every program prices the strikes at the maturity, the
-    second density's also its mass (the last quote)."""
-    pl = barrier_plan(surf, sv, opt, steps)
+    second density's also its mass (the last quote).  pin: barrier_plan's damp_cap and cv_var (pinned())."""
+    pl = barrier_plan(surf, sv, opt, steps, **(pin or {}))
     g, sched, ends, profile, kap = pl["g"], pl["sched"], pl["ends"], pl["profile"], pl["kap"]
     surf = pl["surf"]                                # the march's surface (without the short expiries past them)
     calls = [bool(c) for c in opt.calls]
@@ -443,10 +579,11 @@ def barrier_programs(surf, sv: lf.SvParams, opt: BarrierOption, steps: int = BAR
 
 
 def price_barrier(cl: LsvClient, surf, sv: lf.SvParams, opt: BarrierOption, steps: int = BARRIER_STEPS,
-                  control: bool = True) -> BarrierResult:
+                  control: bool = True, pin: Optional[dict] = None) -> BarrierResult:
     """The option's vanillas, knock-outs and survival: the march without the second density (the vanillas),
-    the bracketing knock-out marches, and (control, monitor not "steps") the Black-Scholes control variate's."""
-    pl, progs = barrier_programs(surf, sv, opt, steps, control)
+    the bracketing knock-out marches, and (control, monitor not "steps") the Black-Scholes control variate's.
+    pin: what a difference's pricings share (pinned())."""
+    pl, progs = barrier_programs(surf, sv, opt, steps, control, pin)
     kap = pl["kap"]
     calls = [bool(c) for c in opt.calls]
     runs: List[MarchResult] = []
@@ -487,9 +624,9 @@ def price_barrier(cl: LsvClient, surf, sv: lf.SvParams, opt: BarrierOption, step
 @dataclass
 class BarrierGreeks:
     base: BarrierResult
-    up: BarrierResult                    # the spot times 1 + h, the smile moved with it
-    down: BarrierResult
-    h: float
+    up: BarrierResult                    # the spot moved up by h_up (the smile moved as `dynamics` says)
+    down: BarrierResult                  # and down by h_down
+    h: float                             # the bump asked for
     ko_delta: np.ndarray                 # dV/dF of the knock-outs (V / F_0(T) per unit of F / F_0)
     ko_gamma: np.ndarray                 # F d2V/dF2
     ki_delta: np.ndarray
@@ -498,34 +635,153 @@ class BarrierGreeks:
     vanilla_gamma: np.ndarray
     nt_delta: float                      # the no-touch's change per unit relative move of the forward
     nt_gamma: float                      # and its second derivative
+    dynamics: str = "sticky_moneyness"
+    h_up: float = 0.0                    # the relative moves of the spot used: the barriers move by `rows` grid
+    h_down: float = 0.0                  # rows each way (barrier_greeks)
+    rows: int = 0
 
 
-def barrier_greeks(cl: LsvClient, surf, sv: lf.SvParams, opt: BarrierOption, h: float = BUMP,
-                   steps: int = BARRIER_STEPS, control: bool = True) -> BarrierGreeks:
-    """Spot delta and gamma with the smile moving with the spot (sticky moneyness, the surface the same in
-    ln(K / F)): the option priced at the spot times 1 + h and 1 - h is the same model with every level and strike,
-    relative to the new spot, divided by 1 +- h; its prices, in units of the new forward, times 1 +- h are in the
-    old one's.  Three pricings (price_barrier), each with its own rows."""
+def bumped_option(opt: BarrierOption, f: float) -> BarrierOption:
+    """The option seen from the spot times f: every level and strike, relative to the spot, divided by f."""
     from dataclasses import replace
-    base = price_barrier(cl, surf, sv, opt, steps, control)
-    res = {}
-    for sgn in (1, -1):
-        f = 1.0 + sgn * h
-        o2 = replace(opt, lo=None if opt.lo is None else opt.lo / f, hi=None if opt.hi is None else opt.hi / f,
-                     strikes=[K / f for K in opt.strikes])
-        res[sgn] = price_barrier(cl, surf, sv, o2, steps, control)
+    return replace(opt, lo=None if opt.lo is None else opt.lo / f, hi=None if opt.hi is None else opt.hi / f,
+                   strikes=[K / f for K in opt.strikes])
+
+
+def uneven_derivatives(u1: float, u2: float, v1, v0, v2):
+    """The first and second derivatives at 0 of the parabola through (u1, v1), (0, v0), (u2, v2), u1 < 0 < u2."""
+    a = (u1 * u1 * (v2 - v0) - u2 * u2 * (v1 - v0)) / (u1 * u2 * (u1 - u2))
+    b = (u1 * (v2 - v0) - u2 * (v1 - v0)) / (u1 * u2 * (u2 - u1))
+    return a, 2.0 * b
+
+
+def barrier_bump(pl: dict, dynamics: str, h: Optional[float] = None) -> float:
+    """The spot bump barrier_greeks aims at: h if given, else BUMP, at most BARRIER_BUMP_SHARE of the log distance
+    to the nearest barrier (the price curves steeply there), and for sticky strike on the coarse grid at least
+    STRIKE_BUMP_COARSE."""
+    if h is not None:
+        return float(h)
+    dist = min(abs(b) for b in pl["lv"].values() if b is not None)
+    hh = min(BUMP, BARRIER_BUMP_SHARE * dist)
+    if dynamics == "sticky_strike" and pl["profile"] == "coarse":
+        hh = max(hh, STRIKE_BUMP_COARSE)
+    return hh
+
+
+def barrier_greeks(cl: LsvClient, surf, sv: lf.SvParams, opt: BarrierOption, h: Optional[float] = None,
+                   steps: int = BARRIER_STEPS, control: bool = True,
+                   dynamics: str = "sticky_moneyness") -> BarrierGreeks:
+    """Spot delta and gamma, the option priced with the spot moved up and down and the leverage refitted: every
+    level and strike, relative to the new spot, divided by the move (bumped_option); its prices, in units of the
+    new forward, times the move are in the old one's.  dynamics: sticky_moneyness (the surface the same in
+    ln(K / F)) or sticky_strike (each strike keeps its implied vol: the surface moved in k, Surface.shifted).
+    A barrier lies between two grid rows, which the pricing brackets and interpolates (barrier_plan): moving it by a
+    fraction of a row would change that discretization between the pricings, which the second difference turns
+    into noise far larger than the gamma (a no-touch's gamma came out +71, +4 and -8 for bumps of 0.5, 1 and 2 %).
+    So the spot moves by what moves the barriers by k whole rows each way, k the number nearest to h, and the
+    bumped pricings take the base's rows moved by k with its weight (moved_rows; for two barriers the moves
+    differ a little, and the control variate, at the true levels, takes up the rest); the derivatives come from
+    the three uneven points (uneven_derivatives).  Three pricings on the same steps and control variate
+    (pinned()).  h: the bump aimed at (default barrier_bump()); should a sticky-strike move of the surface be
+    more than the engine can march (a smile within a day moved by about two of its widths saturates it), k comes
+    down by one row at a time."""
+    dy = dynamics_name(dynamics)
+    if dy == "model":
+        raise ProductError("barrier greeks refit the leverage: sticky_strike or sticky_moneyness")
+    pl = barrier_plan(surf, sv, opt, steps)
+    hh = barrier_bump(pl, dy, h)
+    _, one = moved_rows(pl, 1)
+    span = float(np.mean([abs(d) for d in one.values()]))
+    k = max(1, int(round(math.log1p(hh) / span)))
+    while True:
+        rows_up, d_up = moved_rows(pl, -k)          # the spot up: the barriers come down towards lower x
+        rows_dn, d_dn = moved_rows(pl, k)
+        f_up = math.exp(float(np.mean([-d for d in d_up.values()])))
+        f_dn = math.exp(-float(np.mean(list(d_dn.values()))))
+        scen = [(surf, opt, pl["rows"])]
+        for f, rr in ((f_up, rows_up), (f_dn, rows_dn)):
+            scen.append((surf if dy == "sticky_moneyness" else surf.shifted(math.log(f)), bumped_option(opt, f), rr))
+        pin = pinned([(sf, o) for sf, o, _ in scen], sv, steps)
+        try:
+            base, up, down = (price_barrier(cl, sf, sv, o, steps, control, dict(pin, rows=rr)) for sf, o, rr in scen)
+            break
+        except ProductError:
+            if k == 1 or dy != "sticky_strike":
+                raise
+            k -= 1
+    u1, u2 = f_dn - 1.0, f_up - 1.0
 
     def dg(get, scale=True):
-        u = get(res[1]) * ((1.0 + h) if scale else 1.0)
-        d = get(res[-1]) * ((1.0 - h) if scale else 1.0)
-        b = get(base)
-        return (u - d) / (2.0 * h), (u - 2.0 * b + d) / (h * h)
+        return uneven_derivatives(u1, u2, get(down) * (f_dn if scale else 1.0), get(base),
+                                  get(up) * (f_up if scale else 1.0))
     kd, kg = dg(lambda r: r.ko)
     idl, ig = dg(lambda r: r.ki)
     vd, vg = dg(lambda r: r.vanilla)
     nd, ng = dg(lambda r: np.float64(r.survival), scale=False)
-    return BarrierGreeks(base=base, up=res[1], down=res[-1], h=h, ko_delta=kd, ko_gamma=kg, ki_delta=idl,
-                         ki_gamma=ig, vanilla_delta=vd, vanilla_gamma=vg, nt_delta=float(nd), nt_gamma=float(ng))
+    return BarrierGreeks(base=base, up=up, down=down, h=h, ko_delta=kd, ko_gamma=kg, ki_delta=idl, ki_gamma=ig,
+                         vanilla_delta=vd, vanilla_gamma=vg, nt_delta=float(nd), nt_gamma=float(ng), dynamics=dy,
+                         h_up=u2, h_down=-u1, rows=k)
+
+
+@dataclass
+class BarrierVega:
+    base: BarrierResult
+    eps: float                           # the bump of the implied vols
+    expiries: List[int]                  # the surface's expiries bumped one at a time (all the option's marches see)
+    T: np.ndarray                        # their times
+    bumped: List[BarrierResult]          # the option with each one's vols up eps
+    parallel: BarrierResult              # with all of them up eps
+    # per vol point, [expiry, strike] (no-touch: [expiry]); the parallel bump's as the last row
+    vanilla: np.ndarray
+    ko: np.ndarray
+    ki: np.ndarray
+    no_touch: np.ndarray
+    desk_vanilla: np.ndarray             # the desk surface's own vanilla vega, the same bumps (desk_vanilla_price)
+
+
+def vega_expiries(surf, T: float) -> List[int]:
+    """The expiries a maturity T's marches see: those before it (not the ones under half a day once T is past
+    half a day, as barrier_plan) and the first one at or after it."""
+    Ts = surf.T
+    first = 0 if T * 365.0 < lf.SHORT_DAYS else int(np.sum(Ts * 365.0 < lf.SHORT_DAYS))
+    out = [n for n in range(first, len(Ts)) if Ts[n] < T - 1e-9]
+    nxt = [n for n in range(first, len(Ts)) if Ts[n] >= T - 1e-9]
+    return out + nxt[:1]
+
+
+def desk_vanilla_price(surf, opt: BarrierOption) -> np.ndarray:
+    """The option's vanillas from the desk surface itself (Black at its vols, total variance linear in T between
+    the expiries), in units of the forward to the maturity: what the vanilla march reprices."""
+    S0, fwd = forward_curve(surf)
+    T = float(opt.T)
+    k = np.log(np.array([K * S0 / fwd(T) for K in opt.strikes], dtype=float))
+    w = np.array([implied_vol_at(surf, T, kk) ** 2 * T for kk in k])
+    return smiles.black(k, w, np.array([bool(c) for c in opt.calls]))
+
+
+def barrier_vega(cl: LsvClient, surf, sv: lf.SvParams, opt: BarrierOption, eps: float = VEGA_BUMP,
+                 steps: int = BARRIER_STEPS, control: bool = True, which: Optional[Sequence[int]] = None) -> BarrierVega:
+    """Vega per expiry: the option priced with each expiry's implied vols up eps (Surface.vol_bumped; which: the
+    expiries, default vega_expiries) and with all of them up at once, the leverage refitted to each, the Heston part
+    held; every pricing on the same steps and control variate (pinned()).  Per vol point (eps = 0.01: the
+    differences themselves)."""
+    T = float(opt.T)
+    which = vega_expiries(surf, T) if which is None else [int(n) for n in which]
+    if not which:
+        raise ProductError("no expiry to bump")
+    surfs = [surf] + [surf.vol_bumped(eps, [n]) for n in which] + [surf.vol_bumped(eps, which)]
+    pin = pinned([(sf, opt) for sf in surfs], sv, steps)
+    res = [price_barrier(cl, sf, sv, opt, steps, control, pin) for sf in surfs]
+    base, bumped, par = res[0], res[1:-1], res[-1]
+    per = 0.01 / eps
+
+    def rows(get):
+        return np.array([(get(r) - get(base)) * per for r in bumped + [par]])
+    dv0 = desk_vanilla_price(surf, opt)
+    desk = np.array([(desk_vanilla_price(sf, opt) - dv0) * per for sf in surfs[1:]])
+    return BarrierVega(base=base, eps=eps, expiries=which, T=surf.T[which], bumped=bumped, parallel=par,
+                       vanilla=rows(lambda r: r.vanilla), ko=rows(lambda r: r.ko), ki=rows(lambda r: r.ki),
+                       no_touch=rows(lambda r: np.float64(r.survival)), desk_vanilla=desk)
 
 
 # ---- how much an option depends on the stochastic part ---------------------------------------------------------

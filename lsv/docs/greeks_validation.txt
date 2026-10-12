@@ -1,0 +1,117 @@
+lsv/host/validate_greeks.py, 2026-10-12 20:35 UTC, the board (/dev/ttyUSB0, ID 0x4c535632); surface surface_btc_2026-10-12.json, Heston SvParams(kappa=9.292, theta=0.1961, xi=3.789, rho=-0.2073, v0=0.1439)
+
+1. The chain, the forward bumped by 1 +- 0.01 (21 marches, 3.00 s on the link, 3.4 s)
+   per expiry: delta - the desk's own, largest |.|; gamma - the desk's own, largest |.| over the ATM gamma
+       expiry             sticky strike          sticky moneyness      model (frozen) / Black
+       0.04 d           0.0024   1.44 %           0.0015   0.74 %     0.0960  ATM gamma x1.14
+       1.04 d           0.0001   0.03 %           0.0001   0.04 %     0.0436  ATM gamma x1.05
+       2.04 d           0.0001   0.02 %           0.0001   0.04 %     0.0449  ATM gamma x1.18
+       3.04 d           0.0001   0.09 %           0.0001   0.03 %     0.0454  ATM gamma x1.32
+       4.04 d           0.0001   0.10 %           0.0001   0.05 %     0.0444  ATM gamma x1.40
+      11.04 d           0.0008   0.96 %           0.0002   0.77 %     0.0534  ATM gamma x1.69
+      18.04 d           0.0007   1.27 %           0.0001   0.08 %     0.0591  ATM gamma x1.82
+      46.04 d           0.0004   2.19 %           0.0002   0.05 %     0.0655  ATM gamma x1.95
+      74.04 d           0.0002   2.06 %           0.0001   0.18 %     0.0647  ATM gamma x1.94
+     165.04 d           0.0002   2.42 %           0.0000   0.12 %     0.0583  ATM gamma x1.88
+     256.04 d           0.0001   2.59 %           0.0000   0.18 %     0.0507  ATM gamma x1.84
+     347.04 d           0.0001   2.69 %           0.0000   0.29 %     0.0452  ATM gamma x1.81
+
+2. Barrier options: delta dV/dF and gamma F d2V/dF2 (prices in units of the maturity's forward), the leverage refitted at the bumped spot
+   28 d down-and-out puts, H 0.90
+     sticky_moneyness x0.5     1 row  (+0.50 / -0.48 %): no-touch delta +3.2189 gamma  -48.185; knock-outs -0.1680  -2.524  -0.0829  -0.154  -0.0142  +0.027; vanilla - desk's: delta 0.0001, gamma 0.001 (8 s)
+     sticky_moneyness default  2 rows (+1.03 / -0.93 %): no-touch delta +3.2301 gamma  -47.703; knock-outs -0.1663  -2.504  -0.0823  -0.155  -0.0141  +0.028; vanilla - desk's: delta 0.0001, gamma 0.001 (8 s)
+     sticky_moneyness x2       4 rows (+2.17 / -1.78 %): no-touch delta +3.2667 gamma  -46.764; knock-outs -0.1603  -2.440  -0.0803  -0.155  -0.0138  +0.032; vanilla - desk's: delta 0.0001, gamma 0.001 (8 s)
+     sticky_strike    x0.5     1 row  (+0.50 / -0.48 %): no-touch delta +3.7152 gamma  -43.466; knock-outs -0.0844  -2.957  -0.0470  -0.874  -0.0083  -0.092; vanilla - desk's: delta 0.0004, gamma 0.451 (8 s)
+     sticky_strike    default  2 rows (+1.03 / -0.93 %): no-touch delta +3.7197 gamma  -44.405; knock-outs -0.0837  -2.765  -0.0467  -0.765  -0.0082  -0.073; vanilla - desk's: delta 0.0003, gamma 0.127 (8 s)
+     sticky_strike    x2       4 rows (+2.17 / -1.78 %): no-touch delta +3.7438 gamma  -44.708; knock-outs -0.0800  -2.715  -0.0451  -0.737  -0.0079  -0.069; vanilla - desk's: delta 0.0001, gamma 0.021 (8 s)
+
+   28 d up-and-out calls, H 1.10
+     sticky_moneyness x0.5     1 row  (+0.42 / -0.43 %): no-touch delta -4.2479 gamma  -50.380; knock-outs +0.0900  -5.007  +0.0760  -1.247  +0.0182  +0.224; vanilla - desk's: delta 0.0001, gamma 0.001 (8 s)
+     sticky_moneyness default  2 rows (+0.82 / -0.89 %): no-touch delta -4.2523 gamma  -50.360; knock-outs +0.0890  -5.001  +0.0753  -1.255  +0.0181  +0.205; vanilla - desk's: delta 0.0001, gamma 0.001 (8 s)
+     sticky_moneyness x2       4 rows (+1.57 / -1.84 %): no-touch delta -4.2711 gamma  -50.282; knock-outs +0.0849  -4.975  +0.0725  -1.270  +0.0178  +0.150; vanilla - desk's: delta 0.0001, gamma 0.001 (8 s)
+     sticky_strike    x0.5     1 row  (+0.42 / -0.43 %): no-touch delta -4.2353 gamma  -47.861; knock-outs +0.0425  -4.300  +0.0424  -1.534  +0.0116  -0.197; vanilla - desk's: delta 0.0000, gamma 0.085 (8 s)
+     sticky_strike    default  2 rows (+0.82 / -0.89 %): no-touch delta -4.2388 gamma  -48.824; knock-outs +0.0418  -4.497  +0.0421  -1.640  +0.0115  -0.234; vanilla - desk's: delta 0.0000, gamma 0.023 (8 s)
+     sticky_strike    x2       4 rows (+1.57 / -1.84 %): no-touch delta -4.2515 gamma  -47.847; knock-outs +0.0393  -4.354  +0.0408  -1.574  +0.0112  -0.226; vanilla - desk's: delta 0.0000, gamma 0.041 (8 s)
+
+   28 d double 0.88 / 1.12, call and put at the money
+     sticky_moneyness x0.5     1 row  (+0.55 / -0.54 %): no-touch delta -1.1121 gamma  -93.561; knock-outs +0.1322  -1.203  -0.1495  -0.593; vanilla - desk's: delta 0.0001, gamma 0.001 (15 s)
+     sticky_moneyness default  2 rows (+1.11 / -1.09 %): no-touch delta -1.0975 gamma  -93.454; knock-outs +0.1321  -1.219  -0.1488  -0.599; vanilla - desk's: delta 0.0001, gamma 0.001 (15 s)
+     sticky_moneyness x2       4 rows (+2.24 / -2.16 %): no-touch delta -1.0443 gamma  -92.589; knock-outs +0.1313  -1.248  -0.1461  -0.603; vanilla - desk's: delta 0.0001, gamma 0.001 (15 s)
+     sticky_strike    x0.5     1 row  (+0.55 / -0.54 %): no-touch delta -0.6122 gamma  -86.642; knock-outs +0.0994  -1.321  -0.1029  -1.707; vanilla - desk's: delta 0.0002, gamma 0.340 (15 s)
+     sticky_strike    default  2 rows (+1.11 / -1.09 %): no-touch delta -0.6063 gamma  -92.657; knock-outs +0.0993  -1.651  -0.1023  -1.713; vanilla - desk's: delta 0.0003, gamma 0.099 (15 s)
+     sticky_strike    x2       4 rows (+2.24 / -2.16 %): no-touch delta -0.5648 gamma  -93.329; knock-outs +0.0993  -1.716  -0.0997  -1.676; vanilla - desk's: delta 0.0000, gamma 0.031 (15 s)
+
+   7 d double no-touch 0.95 / 1.05, daily
+     sticky_moneyness x0.5     1 row  (+0.24 / -0.24 %): no-touch delta -1.2370 gamma -450.635; knock-outs +0.1096  -3.572; vanilla - desk's: delta 0.0000, gamma 0.000 (14 s)
+     sticky_moneyness default  2 rows (+0.48 / -0.48 %): no-touch delta -1.1974 gamma -436.963; knock-outs +0.1108  -2.956; vanilla - desk's: delta 0.0000, gamma 0.000 (14 s)
+     sticky_moneyness x2       4 rows (+0.98 / -0.96 %): no-touch delta -1.1112 gamma -428.516; knock-outs +0.1122  -2.653; vanilla - desk's: delta 0.0000, gamma 0.000 (14 s)
+     sticky_strike    x0.5     1 row  (+0.24 / -0.24 %): no-touch delta -0.9185 gamma -373.657; knock-outs +0.0798  -3.517; vanilla - desk's: delta 0.0003, gamma 0.342 (14 s)
+     sticky_strike    default  2 rows (+0.48 / -0.48 %): no-touch delta -0.8736 gamma -374.879; knock-outs +0.0813  -2.653; vanilla - desk's: delta 0.0001, gamma 0.097 (14 s)
+     sticky_strike    x2       4 rows (+0.98 / -0.96 %): no-touch delta -0.8646 gamma -378.071; knock-outs +0.0798  -3.275; vanilla - desk's: delta 0.0001, gamma 0.008 (14 s)
+
+   90 d down-and-out calls, H 0.80
+     sticky_moneyness x0.5     1 row  (+0.81 / -0.78 %): no-touch delta +1.5574 gamma  -13.005; knock-outs +0.8389  +1.202  +0.6139  +2.293  +0.3723  +2.221; vanilla - desk's: delta 0.0000, gamma 0.001 (8 s)
+     sticky_moneyness default  1 row  (+0.81 / -0.78 %): no-touch delta +1.5574 gamma  -13.005; knock-outs +0.8389  +1.202  +0.6139  +2.293  +0.3723  +2.221; vanilla - desk's: delta 0.0000, gamma 0.001 (8 s)
+     sticky_moneyness x2       3 rows (+2.50 / -2.27 %): no-touch delta +1.5627 gamma  -12.878; knock-outs +0.8385  +1.213  +0.6129  +2.283  +0.3726  +2.212; vanilla - desk's: delta 0.0000, gamma 0.000 (8 s)
+     sticky_strike    x0.5     1 row  (+0.81 / -0.78 %): no-touch delta +1.7842 gamma  -10.806; knock-outs +0.8252  +0.922  +0.6025  +1.615  +0.3828  +1.689; vanilla - desk's: delta 0.0009, gamma 0.328 (8 s)
+     sticky_strike    default  3 rows (+2.50 / -2.27 %): no-touch delta +1.7961 gamma  -12.464; knock-outs +0.8243  +1.055  +0.6014  +1.856  +0.3820  +1.946; vanilla - desk's: delta 0.0001, gamma 0.024 (8 s)
+     sticky_strike    x2       5 rows (+4.32 / -3.68 %): no-touch delta +1.8085 gamma  -12.451; knock-outs +0.8236  +1.054  +0.6007  +1.858  +0.3821  +1.954; vanilla - desk's: delta 0.0000, gamma 0.014 (8 s)
+
+3. Vega per expiry, per vol point (each expiry's implied vols up one point, the leverage refitted, the Heston part held), in units of the maturity's forward
+   28 d down-and-out puts, H 0.90 (7 expiries and all at once: 45 marches, 24 s)
+         expiry   no-touch  knock-outs; vanilla (the desk's own)
+         1.04 d  -0.00002  -0.000002 -0.000001 -0.000000;  -0.000000 (+0.000000) -0.000000 (+0.000000) -0.000000 (+0.000000)
+         2.04 d  -0.00004  -0.000004 -0.000002 -0.000000;  +0.000000 (+0.000000) +0.000000 (+0.000000) -0.000000 (+0.000000)
+         3.04 d  -0.00002  -0.000002 -0.000001 -0.000000;  -0.000000 (+0.000000) -0.000000 (+0.000000) -0.000000 (+0.000000)
+         4.04 d  -0.00014  -0.000015 -0.000007 -0.000001;  -0.000000 (+0.000000) -0.000000 (+0.000000) -0.000000 (+0.000000)
+        11.04 d  -0.00054  -0.000053 -0.000024 -0.000005;  +0.000000 (+0.000000) +0.000000 (+0.000000) +0.000000 (+0.000000)
+        18.04 d  -0.00401  -0.000285 -0.000096 -0.000014;  +0.000408 (+0.000408) +0.000443 (+0.000443) +0.000389 (+0.000389)
+        46.04 d  -0.00513  -0.000326 -0.000081 -0.000004;  +0.000618 (+0.000619) +0.000664 (+0.000664) +0.000551 (+0.000551)
+          all    -0.00987  -0.000683 -0.000211 -0.000024;  +0.001021 (+0.001021) +0.001099 (+0.001099) +0.000936 (+0.000936)
+     vanilla against the desk's own: largest difference 0.000000 (0.0 % of the largest vanilla vega); the expiries' sum against all at once: no-touch -0.00990 / -0.00987, knock-outs -0.000687 / -0.000683, -0.000211 / -0.000211, -0.000024 / -0.000024
+   28 d up-and-out calls, H 1.10 (7 expiries and all at once: 45 marches, 24 s)
+         expiry   no-touch  knock-outs; vanilla (the desk's own)
+         1.04 d  -0.00001  -0.000001 -0.000000 -0.000000;  -0.000000 (+0.000000) -0.000000 (+0.000000) -0.000000 (+0.000000)
+         2.04 d  -0.00002  -0.000002 -0.000001 -0.000000;  -0.000000 (+0.000000) +0.000000 (+0.000000) +0.000000 (+0.000000)
+         3.04 d  -0.00002  -0.000003 -0.000001 -0.000000;  -0.000000 (+0.000000) -0.000000 (+0.000000) -0.000000 (+0.000000)
+         4.04 d  -0.00008  -0.000014 -0.000007 -0.000002;  -0.000000 (+0.000000) -0.000000 (+0.000000) -0.000000 (+0.000000)
+        11.04 d  -0.00051  -0.000061 -0.000031 -0.000008;  +0.000000 (+0.000000) +0.000000 (+0.000000) +0.000000 (+0.000000)
+        18.04 d  -0.00415  -0.000342 -0.000129 -0.000022;  +0.000389 (+0.000389) +0.000443 (+0.000443) +0.000408 (+0.000408)
+        46.04 d  -0.00573  -0.000489 -0.000168 -0.000020;  +0.000551 (+0.000551) +0.000664 (+0.000664) +0.000618 (+0.000619)
+          all    -0.01043  -0.000902 -0.000334 -0.000052;  +0.000936 (+0.000936) +0.001099 (+0.001099) +0.001021 (+0.001021)
+     vanilla against the desk's own: largest difference 0.000000 (0.0 % of the largest vanilla vega); the expiries' sum against all at once: no-touch -0.01050 / -0.01043, knock-outs -0.000912 / -0.000902, -0.000338 / -0.000334, -0.000052 / -0.000052
+   28 d double 0.88 / 1.12, call and put at the money (7 expiries and all at once: 81 marches, 45 s)
+         expiry   no-touch  knock-outs; vanilla (the desk's own)
+         1.04 d  -0.00002  -0.000000 -0.000001;  -0.000000 (+0.000000) -0.000000 (+0.000000)
+         2.04 d  -0.00004  -0.000001 -0.000001;  +0.000000 (+0.000000) +0.000000 (+0.000000)
+         3.04 d  -0.00004  -0.000001 -0.000001;  -0.000000 (+0.000000) -0.000000 (+0.000000)
+         4.04 d  -0.00025  -0.000007 -0.000006;  -0.000000 (+0.000000) -0.000000 (+0.000000)
+        11.04 d  -0.00111  -0.000033 -0.000031;  +0.000000 (+0.000000) +0.000000 (+0.000000)
+        18.04 d  -0.00640  -0.000154 -0.000108;  +0.000443 (+0.000443) +0.000443 (+0.000443)
+        46.04 d  -0.00869  -0.000191 -0.000102;  +0.000664 (+0.000664) +0.000664 (+0.000664)
+          all    -0.01643  -0.000385 -0.000251;  +0.001099 (+0.001099) +0.001099 (+0.001099)
+     vanilla against the desk's own: largest difference 0.000000 (0.0 % of the largest vanilla vega); the expiries' sum against all at once: no-touch -0.01655 / -0.01643, knock-outs -0.000387 / -0.000385, -0.000250 / -0.000251
+   7 d double no-touch 0.95 / 1.05, daily (5 expiries and all at once: 63 marches, 33 s)
+         expiry   no-touch  knock-outs; vanilla (the desk's own)
+         1.04 d  -0.00024  -0.000003;  -0.000000 (+0.000000)
+         2.04 d  -0.00041  -0.000005;  -0.000000 (+0.000000)
+         3.04 d  +0.00024  +0.000005;  -0.000000 (+0.000000)
+         4.04 d  -0.00582  -0.000072;  +0.000184 (+0.000184)
+        11.04 d  -0.01042  -0.000088;  +0.000371 (+0.000371)
+          all    -0.01705  -0.000169;  +0.000552 (+0.000552)
+     vanilla against the desk's own: largest difference 0.000000 (0.0 % of the largest vanilla vega); the expiries' sum against all at once: no-touch -0.01666 / -0.01705, knock-outs -0.000163 / -0.000169
+   90 d down-and-out calls, H 0.80 (9 expiries and all at once: 55 marches, 30 s)
+         expiry   no-touch  knock-outs; vanilla (the desk's own)
+         1.04 d  +0.00000  -0.000000 -0.000000 -0.000000;  -0.000000 (+0.000000) -0.000000 (+0.000000) -0.000000 (+0.000000)
+         2.04 d  -0.00000  -0.000000 +0.000000 +0.000000;  -0.000000 (+0.000000) -0.000000 (+0.000000) -0.000000 (+0.000000)
+         3.04 d  -0.00000  +0.000000 +0.000000 +0.000000;  -0.000000 (+0.000000) -0.000000 (+0.000000) -0.000000 (+0.000000)
+         4.04 d  -0.00001  +0.000001 +0.000001 +0.000001;  +0.000000 (+0.000000) -0.000000 (+0.000000) -0.000000 (+0.000000)
+        11.04 d  -0.00009  +0.000002 +0.000004 +0.000004;  +0.000000 (+0.000000) +0.000000 (+0.000000) +0.000000 (+0.000000)
+        18.04 d  -0.00028  +0.000002 +0.000009 +0.000010;  +0.000000 (+0.000000) +0.000000 (+0.000000) +0.000000 (+0.000000)
+        46.04 d  -0.00025  +0.000016 +0.000019 +0.000017;  -0.000000 (+0.000000) -0.000000 (+0.000000) -0.000000 (+0.000000)
+        74.04 d  -0.00638  +0.000620 +0.001015 +0.001044;  +0.001057 (+0.001057) +0.001318 (+0.001318) +0.001257 (+0.001257)
+       165.04 d  -0.00288  +0.000323 +0.000526 +0.000536;  +0.000501 (+0.000501) +0.000646 (+0.000646) +0.000619 (+0.000619)
+          all    -0.00991  +0.000956 +0.001565 +0.001604;  +0.001552 (+0.001553) +0.001953 (+0.001953) +0.001868 (+0.001867)
+     vanilla against the desk's own: largest difference 0.000000 (0.0 % of the largest vanilla vega); the expiries' sum against all at once: no-touch -0.00989 / -0.00991, knock-outs +0.000964 / +0.000956, +0.001575 / +0.001565, +0.001611 / +0.001604
+
+(473 s)

@@ -8,18 +8,25 @@
     python3 -s lsv/host/products_lsv.py --chain host/data/deribit_btc_options_2026-10-11.csv greeks --out g.csv
     python3 -s host/risk.py --book host/data/sample_book.csv --prices g.csv     # the book with LSV deltas
 
-greeks    every quote of the chain: the model's forward delta and gamma (F d2V/dF2), the leverage frozen as a
-          function of the level, next to Black's at the desk's mark (sticky strike).  --out FILE (with --chain or
-          --live): every option of the chain at the surface's expiries in host/price.py's table, the LSV price,
-          vol, delta and gamma in its model columns and the LSV delta as desk_delta_smile, which host/risk.py
-          --prices FILE reads: the book's deltas with the LSV model's dynamics
+greeks    every quote of the chain: forward delta and gamma (F d2V/dF2) under --dynamics (comma separated; default
+          all three): strike (each strike keeps its implied vol; the leverage refitted to the moved surface on the
+          engine), moneyness (the surface the same in ln(K / F)), model (the leverage frozen as a function of the
+          level: the model's own dynamics).  The sticky ones against the desk surface's own greeks by the same
+          bumps (the refitted LSV reprices the surface, so for vanillas they agree but for its repricing error),
+          the model's against Black at the marks.  --out FILE (with --chain or --live): every option of the chain
+          at the surface's expiries in host/price.py's table, the LSV price, vol, delta and gamma (the first
+          dynamics') in its model columns and the LSV delta as desk_delta_smile, which host/risk.py --prices FILE
+          reads: the book's deltas
 barrier   knock-outs, knock-ins and the no-touch / one-touch (paid at maturity) of one maturity (any time up to
           the last expiry: --days); levels and strikes relative to the spot (below 10) or in the underlying's
           units (10 and above); barriers on the spot (default, moving with the carry in the forward's frame) or
           on the expiry's forward; continuous (default), daily (--first-look: hours to the first fixing) or the
-          march's own monitoring; --greeks adds delta and gamma with the smile moving with the spot (sticky
-          moneyness: three pricings); --model-risk the prices with each parameter of the stochastic part moved
-          (xi +-10 %, rho +-0.1, kappa +-25 %; the leverage refitted, so the vanillas stay on the marks)
+          march's own monitoring; --greeks adds delta and gamma, the leverage refitted at the moved spot, under
+          --dynamics moneyness (default), strike or both (three pricings each, two more for the second); --vega
+          the vega of every expiry the option sees (its vols up one point, the leverage refitted) and of all of
+          them at once, the vanilla's next to the desk surface's own; --model-risk the prices with each parameter
+          of the stochastic part moved (xi +-10 %, rho +-0.1, kappa +-25 %; the leverage refitted, so the vanillas
+          stay on the marks)
 
 --surface/--chain/--live/--heston/--heston-state/--port: as lsv/host/price_lsv.py.  Prices are in units of the forward to the
 maturity (undiscounted), and in the underlying's currency (times that forward).
@@ -103,7 +110,7 @@ def write_table(path, surf, gk, keep):
     tmp = path + ".tmp"
     with open(tmp, "w", newline="") as f:
         f.write(f"# lsv/host/products_lsv.py greeks: {surf.source}; model = the LSV engine, desk_delta_smile = its "
-                f"delta (bump {gk.h:g})\n")
+                f"delta ({gk.dynamics[0]}, bump {gk.h:g})\n")
         w = csv.writer(f)
         w.writerow(pricing.FIELDS)
         num = (lambda v, fmt: "" if v is None or not math.isfinite(v) else format(v, fmt))
@@ -134,37 +141,56 @@ def write_table(path, surf, gk, keep):
     os.replace(tmp, path)
 
 
+def dynamics_list(text: str):
+    names = [prd.dynamics_name(d.strip()) for d in text.split(",") if d.strip()]
+    if not names:
+        sys.exit("--dynamics: model, strike, moneyness (comma separated)")
+    return names
+
+
 def do_greeks(a, cl, surf, sv, rows=None):
     t0 = time.time()
     kw = {}
     keep = None
+    dyn = dynamics_list(a.dynamics)
     if a.out:
         if rows is None:
             sys.exit("--out needs the chain's options: --chain or --live")
         ks, cs, keep = chain_strikes(surf, rows)
         kw = dict(ks=ks, cs=cs)
-    gk = prd.greeks(cl, surf, sv, h=a.bump, **kw)
+    gk = prd.greeks(cl, surf, sv, h=a.bump, dynamics=dyn, **kw)
     sec = sum(r.seconds for r in gk.runs)
     cyc = sum(r.cycles for r in gk.runs)
-    print(f"greeks: {len(gk.runs)} marches (each plan's march, and its second density from F (1 +- {a.bump:g})), "
-          f"{cyc} clocks, {sec:.2f} s on the link, {time.time() - t0:.1f} s")
-    print("  expiry      quotes  delta - Black (sticky strike): median  max |.|   gamma / Black's: median  "
-          "(ATM: model delta, Black's; model gamma, Black's)")
+    print(f"greeks ({', '.join(dyn)}; the forward bumped by 1 +- {a.bump:g}): {len(gk.runs)} marches, {cyc} clocks, "
+          f"{sec:.2f} s on the link, {time.time() - t0:.1f} s")
     if keep is not None:
         write_table(a.out, surf, gk, keep)
-        print(f"  {len(keep)} options of the chain at {len(gk.T)} expiries ({sum(map(len, gk.k))} strikes) -> {a.out}")
-    for n in range(len(gk.T)):
-        dd = gk.delta[n] - gk.bs_delta[n]
-        gr = gk.gamma[n] / gk.bs_gamma[n]
-        j = int(np.argmin(np.abs(gk.k[n])))
-        print(f"  {gk.T[n] * 365:8.2f} d  {len(dd):5d}      {np.median(dd):+.4f}    {np.abs(dd).max():.4f}"
-              f"                       {np.median(gr):.3f}      (k {gk.k[n][j]:+.3f} {'C' if gk.call[n][j] else 'P'}:"
-              f" {gk.delta[n][j]:+.4f}, {gk.bs_delta[n][j]:+.4f}; {gk.gamma[n][j]:.3f}, {gk.bs_gamma[n][j]:.3f})")
-        if a.table:
-            for q in range(len(gk.k[n])):
-                print(f"      k {gk.k[n][q]:+.4f} {'C' if gk.call[n][q] else 'P'}  price {gk.price[n][q]:.6f}  "
-                      f"delta {gk.delta[n][q]:+.4f} (Black {gk.bs_delta[n][q]:+.4f})  gamma {gk.gamma[n][q]:.4f} "
-                      f"(Black {gk.bs_gamma[n][q]:.4f})")
+        print(f"  {len(keep)} options of the chain at {len(gk.T)} expiries ({sum(map(len, gk.k))} strikes), "
+              f"{dyn[0]} greeks -> {a.out}")
+    for dy in dyn:
+        dl, gm = gk.by_dynamics[dy]
+        if dy == "model":
+            ref_d, ref_g, what = gk.bs_delta, gk.bs_gamma, "Black at the marks (sticky strike)"
+            print(f"  {dy}: the leverage frozen as a function of the level, against {what}")
+        else:
+            ref_d, ref_g = gk.desk[dy]
+            print(f"  {dy}: the leverage refitted, against the desk surface's own greeks (the same bumps)")
+        print("    expiry      quotes   delta - ref: median  max |.|   gamma - ref: max |.| / ATM gamma   "
+              "ATM: delta (ref), gamma (ref)")
+        for n in range(len(gk.T)):
+            if not np.isfinite(gk.price[n]).any():
+                print(f"    {gk.T[n] * 365:8.2f} d  not priced (lsv_float.unpriced)")
+                continue
+            dd = dl[n] - ref_d[n]
+            j = int(np.argmin(np.abs(gk.k[n])))
+            ge = float(np.abs(gm[n] - ref_g[n]).max() / abs(ref_g[n][j]))     # gammas vanish in the far wings
+            print(f"    {gk.T[n] * 365:8.2f} d  {len(dd):5d}          {np.median(dd):+.4f}  {np.abs(dd).max():.4f}"
+                  f"          {ge * 100:6.2f} %             k {gk.k[n][j]:+.3f} {'C' if gk.call[n][j] else 'P'}: "
+                  f"{dl[n][j]:+.4f} ({ref_d[n][j]:+.4f}), {gm[n][j]:.3f} ({ref_g[n][j]:.3f})")
+            if a.table:
+                for q in range(len(gk.k[n])):
+                    print(f"        k {gk.k[n][q]:+.4f} {'C' if gk.call[n][q] else 'P'}  price {gk.price[n][q]:.6f}  "
+                          f"delta {dl[n][q]:+.4f} ({ref_d[n][q]:+.4f})  gamma {gm[n][q]:.4f} ({ref_g[n][q]:.4f})")
 
 
 def do_barrier(a, cl, surf, sv):
@@ -175,12 +201,15 @@ def do_barrier(a, cl, surf, sv):
                             hi=None if a.hi is None else level(a.hi, S0), strikes=strikes, calls=calls, on=a.on,
                             monitor=a.monitor, first_look=None if a.first_look is None else a.first_look / 24 / 365)
     t0 = time.time()
+    bgs = []
     if a.greeks:
-        bg = prd.barrier_greeks(cl, surf, sv, opt, steps=a.steps, control=not a.no_control)
-        br = bg.base
-        br.runs = br.runs + bg.up.runs + bg.down.runs
+        dyn = ["sticky_moneyness", "sticky_strike"] if a.dynamics == "both" else dynamics_list(a.dynamics)
+        for dy in dyn:
+            bgs.append(prd.barrier_greeks(cl, surf, sv, opt, h=a.bump, steps=a.steps, control=not a.no_control,
+                                          dynamics=dy))
+        br = bgs[0].base
+        br.runs = br.runs + [r for bg in bgs for r in bg.up.runs + bg.down.runs]
     else:
-        bg = None
         br = prd.price_barrier(cl, surf, sv, opt, steps=a.steps, control=not a.no_control)
     sec = sum(r.seconds for r in br.runs)
     cyc = sum(r.cycles for r in br.runs)
@@ -206,9 +235,10 @@ def do_barrier(a, cl, surf, sv):
             print(f"    {lab:14s} no-touch {rd.survival:.4f} / {ru.survival:.4f} ({ru.survival - rd.survival:+.4f})   "
                   "knock-outs " + "  ".join(f"{d:.6f} / {u:.6f}" for d, u in zip(rd.ko, ru.ko))
                   + f"   vanillas moved {max(abs(rd.vanilla - br.vanilla).max(), abs(ru.vanilla - br.vanilla).max()):.1e}")
-    if bg is not None:
-        print(f"  greeks with the smile moving with the spot (sticky moneyness, bump {bg.h:g}): delta dV/dF, gamma "
-              "F d2V/dF2 (per unit of the underlying; the gamma of a 1 % move is gamma / 100)")
+    for bg in bgs:
+        print(f"  greeks, {bg.dynamics} (the leverage refitted at the spot moved +{bg.h_up * 100:.2f} / "
+              f"-{bg.h_down * 100:.2f} %, which moves the barriers by {bg.rows} grid row{'s' if bg.rows > 1 else ''}): "
+              "delta dV/dF, gamma F d2V/dF2 (per unit of the underlying; the gamma of a 1 % move is gamma / 100)")
         print(f"  {'strike':>12s}     vanilla delta gamma     knock-out delta gamma     knock-in delta gamma")
         for j, K in enumerate(strikes):
             print(f"  {K * S0:12,.2f} {'C' if calls[j] else 'P'}   {bg.vanilla_delta[j]:+8.4f} {bg.vanilla_gamma[j]:7.3f}"
@@ -216,6 +246,22 @@ def do_barrier(a, cl, surf, sv):
                   f"{bg.ki_gamma[j]:7.3f}")
         print(f"  no-touch: {bg.nt_delta:+.4f} per unit relative move of the spot ({bg.nt_delta / 100:+.5f} for 1 %), "
               f"second derivative {bg.nt_gamma:+.3f}")
+    if a.vega:
+        t1 = time.time()
+        vg = prd.barrier_vega(cl, surf, sv, opt, steps=a.steps, control=not a.no_control)
+        nm = sum(len(r.runs) for r in [vg.base] + vg.bumped + [vg.parallel])
+        print(f"  vega per vol point (each expiry's implied vols up {vg.eps * 100:g} point, the leverage refitted, the "
+              f"Heston part held): {nm} marches, {time.time() - t1:.1f} s; in units of the forward")
+        print(f"  {'expiry':>10s}   no-touch   " + "   ".join(f"{'K ' + format(K * S0, ',.0f'):>11s} vanilla (desk's)  "
+                                                          "knock-out  knock-in" for K in strikes))
+        labels = [f"{t * 365:8.2f} d" for t in vg.T] + ["  all     "]
+        for i, lab in enumerate(labels):
+            print(f"  {lab}  {vg.no_touch[i]:+.5f}   " + "   ".join(
+                f"{vg.vanilla[i][j]:+.6f} ({vg.desk_vanilla[i][j]:+.6f})  {vg.ko[i][j]:+.6f}  {vg.ki[i][j]:+.6f}"
+                for j in range(len(strikes))))
+        tot = vg.no_touch[:-1].sum()
+        print(f"  the expiries' sum against all at once: no-touch {tot:+.5f} / {vg.no_touch[-1]:+.5f}; knock-outs "
+              + ", ".join(f"{vg.ko[:-1, j].sum():+.6f} / {vg.ko[-1, j]:+.6f}" for j in range(len(strikes))))
 
 
 def main():
@@ -229,6 +275,8 @@ def main():
     sub = ap.add_subparsers(dest="what", required=True)
     g = sub.add_parser("greeks", help="the chain's model delta and gamma")
     g.add_argument("--bump", type=float, default=prd.BUMP, help="relative bump of the forward")
+    g.add_argument("--dynamics", default="strike,moneyness,model",
+                   help="comma separated: strike, moneyness, model (the first goes to --out)")
     g.add_argument("--table", action="store_true", help="every quote")
     g.add_argument("--out", default="", help="the chain's options with the LSV greeks, as host/price.py's table "
                                              "(needs --chain or --live)")
@@ -241,7 +289,11 @@ def main():
     b.add_argument("--on", default="spot", choices=["spot", "forward"])
     b.add_argument("--monitor", default="continuous", choices=["continuous", "daily", "steps"])
     b.add_argument("--first-look", type=float, default=None, help="daily: hours to the first fixing (default 24)")
-    b.add_argument("--greeks", action="store_true", help="delta and gamma, the smile moving with the spot")
+    b.add_argument("--greeks", action="store_true", help="delta and gamma, the leverage refitted at the moved spot")
+    b.add_argument("--dynamics", default="moneyness", help="--greeks: moneyness (default), strike, or both")
+    b.add_argument("--bump", type=float, default=None, help="--greeks: the spot bump to aim at (default: 1 %%, at "
+                   "most a tenth of the way to the nearest barrier; sticky strike on the coarse grid at least 2 %%)")
+    b.add_argument("--vega", action="store_true", help="vega per expiry and parallel, the leverage refitted")
     b.add_argument("--model-risk", action="store_true", help="the prices with the stochastic part's parameters moved")
     b.add_argument("--steps", type=int, default=prd.BARRIER_STEPS)
     b.add_argument("--no-control", action="store_true", help="no control variate (the march's monitoring)")

@@ -4,7 +4,8 @@ of every march of the saved chains, the final marginal and the status flags, bit
 
     python3 -s lsv/host/board_check_lsv.py [--port auto] [--surfaces all] [--lev 1] [--products 1]
 
---products 1 adds the second density's marches as lsvfpga.products makes them: per chain the greeks' bumped
+--products 1 adds the second density's marches as lsvfpga.products makes them, and two marches of the greeks'
+and vega's surfaces (the surface moved 1 % in k; an expiry's vols up a point): per chain the greeks' bumped
 marches (fine from F (1 + h), coarse from F (1 - h)), and for the first chain a 28-day double barrier option's
 (0.90 / 1.10 on the spot, moving rows, 120 steps): its vanilla march, two knock-out corners and a control variate
 corner; and a knock-out corner of a 20-day barrier with daily fixings (only the steps that end on one absorb).  The model's marches take about half a minute each on the host (run in parallel processes: run this under
@@ -14,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import math
 import os
 import sys
 import time
@@ -67,6 +69,13 @@ def marches(names, lev: bool, products: bool):
             kind, wt, prog = progs[1]
             out.append((f"{name} 20 d barrier, daily fixings, {kind} march ({len(prog.segs)} segments, "
                         f"{sum(1 for a in pl['absorb'] if a is not None)} absorbing)", prog))
+            # the greeks' and the vega's surfaces (products.greeks, barrier_greeks, barrier_vega): moved by 1 % in k
+            # (sticky strike), and an expiry's vols up one point (its correction refitted)
+            for label, sf in (("the surface moved by 1 % in k", surf.shifted(math.log1p(0.01))),
+                              (f"expiry {surf.T[3] * 365:.2f} d's vols up {prd.VEGA_BUMP * 100:g} point",
+                               surf.vol_bumped(prd.VEGA_BUMP, [3]))):
+                mr, prog = [mp for mp in programs(sf, sv, lev) if mp[0].name == "fine"][0]
+                out.append((f"{name} fine, {label}", prog))
     return out
 
 

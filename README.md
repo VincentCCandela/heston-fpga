@@ -113,8 +113,10 @@ the market's spread as the marks do, give or take two: 407, 396 and 349 of
 441, 433 and 360. A chain takes 0.7 s. A live chain takes about 8 s: fetched
 from Deribit, its surface fitted on the computer, then its Heston part fitted
 on the engine and the chain priced. The LSV build runs its link at 2 Mbaud;
-the other builds run at 1 Mbaud. A chain's greeks take 1.5 s, a barrier option
-about 3 s; against a Monte Carlo of the same model its knock-outs agree to
+the other builds run at 1 Mbaud. A chain's greeks take 3 s under three smile
+dynamics (sticky strike and sticky moneyness with the leverage refitted on the
+engine, and the model's own); a barrier option takes about 3 s, its greeks
+8-15 s and its vega per expiry 24-44 s; against a Monte Carlo of the same model its knock-outs agree to
 0.0002 of the forward and its no-touch probabilities to 0.001-0.003
 (`lsv/docs/products_validation.txt`). It prices every expiry from 15 minutes
 away, the day's own options included. As a service (`lsv/host/lsv_service.py`)
