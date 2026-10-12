@@ -120,7 +120,8 @@ without the second density ("LSV1").
     tb/      a testbench and runner per unit, run_engine.py (the engine against run_program),
              run_lsv_top.py (serial pins), check_project.py, run_all.py
     host/    lsvfpga/ (program words, simulated device, session, client, chain, Heston fit, products),
-             price_lsv.py, products_lsv.py (greeks, barrier options), lsv_service.py (+ .service: systemd),
+             price_lsv.py, products_lsv.py (greeks, barrier options), lsv_service.py (+ .service: systemd;
+             lsv_mail.py sets up its e-mail),
              board_check_lsv.py, selftest_lsv.py, validate_products.py, validate_greeks.py (on the board:
              docs/greeks_validation.txt), export_surface.py
     data/    the saved desk surfaces (export_surface.py)
@@ -129,7 +130,9 @@ without the second density ("LSV1").
 ## Using it
 
     cd lsv/quartus && quartus_sh --flow compile lsv_c5g                      # the bitstream
-    quartus_pgm -c 1 -m jtag -o "p;output_files/lsv_c5g.sof"                # program the board
+    quartus_pgm -c 1 -m jtag -o "p;output_files/lsv_c5g.sof"                # program the board (until power-off)
+    quartus_cpf -c -d EPCQ256 -s 5CGXFC5C6F27C7 output_files/lsv_c5g.sof output_files/lsv_c5g.jic
+    quartus_pgm -c 1 -m jtag -o "ipv;output_files/lsv_c5g.jic"              # its flash: the build at power-up
     python3 -s lsv/host/board_check_lsv.py --port auto                      # the board against the model
                                                                             # (under tools/spread.py: 16 processes)
     python3 -s lsv/host/price_lsv.py --surface lsv/data/surface_btc_2026-10-11.json --port auto
@@ -138,6 +141,10 @@ without the second density ("LSV1").
     python3 -s lsv/host/price_lsv.py --live ETH --watch 10 --port auto          # again every ten minutes
 
 Without a board, `--port sim` runs the same programs on the bit-accurate simulator (minutes per chain).
+
+The board configures itself from its flash (an EPCQ256) at power-up. Since 12 October 2026 the flash holds the LSV
+build: written with the two commands above (52 s, CRC-verified), so after a power cut the board comes back running
+it. Writing the flash leaves the FPGA running the programmer's loader, so the `.sof` is loaded again afterwards.
 
 ## Products: greeks and barrier options
 
@@ -235,6 +242,20 @@ the service still leaves the board free for a second before the next cycle. A cy
 that keeps the board for long, such as `price_lsv.py --watch` or `validate_greeks.py`, leaves the service on the
 desk's marks meanwhile. The deep check's second process is started afresh rather than forked: a fork would keep
 the port and the lock open and shut every tool out.
+
+**E-mail** (`--mail`). The service mails three things through SMTP, with the settings in
+`~/.config/lsv/mail.env` (owner-only, outside the repository; `lsv/host/lsv_mail.py --init ADDRESS` writes it
+without the password):
+- alerts: at most one message a cycle, for alerts that are new, still on after `--alert-repeat` hours (6), or
+  cleared. Alerts are told apart by their text without the numbers, so a repeating one does not mail every cycle;
+- a notice when the service starts, with how long it was down since its last cycle on record (with no UPS, a
+  power cut shows up here);
+- a summary of the day after `--daily-utc` (08:30): cycles, how many had the engine's numbers, marks against the
+  desk's, refits, products, deep checks, warnings, free disk. If it does not arrive, the computer is down.
+
+Warnings and notes stay in the log and `health.json`. For Gmail the password is an app password (Google account
+> Security > 2-Step Verification > App passwords), put into the file by its owner; `lsv_mail.py --test` sends a
+test message.
 
 **Greeks, logged.** Every `--greeks-every` cycles (12, hourly at the default period) the service also takes the
 reference products' delta and gamma under both sticky dynamics (`products.barrier_greeks`, about 60 s a

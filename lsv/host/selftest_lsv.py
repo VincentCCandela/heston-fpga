@@ -21,6 +21,9 @@
     pinned to its rows moved by whole rows; the uneven differences exact on a parabola
   - taking turns at the board: a program holding the lock (session.connect's) makes another wait, BoardBusy past
     its wait, and lets it in once closed
+  - the service's e-mail (lsv_service.Mailer, messages written to files): a notice at start with the time down,
+    one message for a new alert and none while it stays on, a reminder after --alert-repeat hours, the cleared
+    ones, a daily summary
   - a chain whose mids zig-zag near the money (BTC, 12 Oct 17:17 UTC): with the desk surface's floor on g there
     (surface.G_NEAR) the 28-day barrier option's march (400 fine steps) stays stable in float64; without it, it
     left the leverage's bounds and saturated the datapath on the board
@@ -316,6 +319,57 @@ def lock_checks() -> bool:
     return good
 
 
+def mail_checks() -> bool:
+    """lsv_service.Mailer through a made-up day, its messages written to files (LSV_MAIL_DIR)."""
+    import datetime as dt
+    import email
+    import glob
+    import tempfile
+    from types import SimpleNamespace
+    import lsv_service as svc_mod
+    keep = {k: os.environ.get(k) for k in ("LSV_MAIL_DIR", "LSV_MAIL_TO")}
+    d = tempfile.mkdtemp(prefix="lsv-mail-")
+    os.environ.update(LSV_MAIL_DIR=d, LSV_MAIL_TO="test@example.invalid")
+    real_now = svc_mod.utcnow
+    clock = [dt.datetime(2026, 10, 13, 6, 0, tzinfo=dt.timezone.utc)]
+    svc_mod.utcnow = lambda: clock[0]
+    try:
+        fake = SimpleNamespace(a=SimpleNamespace(alert_repeat=6.0, daily_utc="08:30", every=5.0), dir=d,
+                               curs=["BTC", "ETH"], log=lambda m: None)
+        m = svc_mod.Mailer(fake)
+        m.started("2026-10-13T02:10:00+00:00")
+
+        def cycle(alerts):
+            for cur, msg in alerts:
+                m.alert(cur, msg)
+            for cur in fake.curs:
+                m.note(cur, dict(ok=True, lsv_ok=True, marks=dict(rms=0.02, inside=380, desk_inside=381, quotes=437),
+                                 heston_action="held", products=[1], problems=[]))
+            m.end_cycle()
+            clock[0] += dt.timedelta(minutes=5)
+        cycle([("BTC", "the marks are off: rms 0.214 vol points")])
+        for i in range(5):
+            cycle([("BTC", f"the marks are off: rms 0.{190 + i} vol points")])
+        clock[0] += dt.timedelta(hours=6)
+        cycle([("BTC", "the marks are off: rms 0.205 vol points"), ("ETH", "the board does not answer")])
+        cycle([])
+        subjects = [email.message_from_bytes(open(f, "rb").read())["Subject"]
+                    for f in sorted(glob.glob(os.path.join(d, "*.eml")))]
+    finally:
+        svc_mod.utcnow = real_now
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    want = ["LSV: the service started on", "LSV: 1 new alert (BTC)", "LSV: 1 new alert, 1 still on (BTC, ETH)",
+            "LSV: the day to", "LSV: 2 cleared (BTC, ETH)"]
+    good = len(subjects) == len(want) and all(s_.startswith(w) for s_, w in zip(subjects, want))
+    print(f"[{'ok  ' if good else 'FAIL'}] the service's e-mail through a made-up day: {len(subjects)} messages - "
+          + "; ".join(s_[5:] for s_ in subjects), flush=True)
+    return good
+
+
 def zigzag_checks() -> bool:
     """The march of a 28-day barrier option on a chain whose mids zig-zag near the money, in float64: no negative
     mass and the leverage well inside its bounds (the desk surface keeps g >= surface.G_NEAR near the money)."""
@@ -472,6 +526,7 @@ def main():
                           lf.SURFACES["surface_btc_2026-10-11.json"])
     ok &= short_checks(cl)
     ok &= lock_checks()
+    ok &= mail_checks()
     ok &= zigzag_checks()
     ok &= fixing_and_check_checks()
     ok &= policy_checks(cl)

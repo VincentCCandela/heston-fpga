@@ -56,7 +56,9 @@ import io
 import json
 import math
 import os
+import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -68,7 +70,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from lsvfpga import program as pg, session  # noqa: E402
-from lsvfpga import checks, products as prd  # noqa: E402
+from lsvfpga import checks, mail, products as prd  # noqa: E402
 from lsvfpga.calib import HOLD_THRESHOLD, POLICIES, REFIT_AT, HestonState, update_heston  # noqa: E402
 from lsvfpga.chain import price_surface  # noqa: E402
 from lsvfpga.client import LsvClient  # noqa: E402
@@ -103,6 +105,160 @@ PRODUCTS_HEADER = ("snapshot_utc,product,spot,forward,vanilla,knock_out,knock_in
                    "heston,marches,seconds")
 
 
+class Mailer:
+    """The service's e-mail (--mail; lsvfpga/mail.py has where to): at most one message a cycle, for alerts that
+    are new, still on after --alert-repeat hours, or cleared; a notice when the service starts (and how long it
+    was down: with no UPS a power cut is a gap); a summary of the day after --daily-utc, whose absence is itself
+    the news that the computer is down.  Warnings and notes stay in the log and health.json."""
+
+    def __init__(self, svc):
+        self.svc = svc
+        self.active = {}                  # key -> dict(cur, msg, first, last_sent, cycles)
+        self.cycle_alerts = []            # this cycle's (cur, message)
+        self.records = []                 # (time, cur, summary) of the last day's cycles
+        self.last_daily = None
+
+    @staticmethod
+    def key(cur: str, msg: str) -> str:
+        return cur + ": " + re.sub(r"\d+(\.\d+)?(e[-+]?\d+)?", "#", msg)
+
+    def alert(self, cur: str, msg: str):
+        self.cycle_alerts.append((cur, msg))
+
+    def note(self, cur: str, rec: dict):
+        m = rec.get("marks") or {}
+        dc = rec.get("deep_check")
+        self.records.append((utcnow(), cur, dict(
+            ok=rec.get("ok"), lsv_ok=bool(rec.get("lsv_ok")), rms=m.get("rms"), inside=m.get("inside"),
+            desk_inside=m.get("desk_inside"), quotes=m.get("quotes"), refit=rec.get("heston_action") == "refit",
+            products=len(rec.get("products", [])), greeks=len(rec.get("greeks", [])),
+            deep=None if dc is None else not checks.deep_check(dc),
+            warns=sum(1 for p in rec.get("problems", []) if p["level"] == "warn"),
+            alerts=sum(1 for p in rec.get("problems", []) if p["level"] == "alert"),
+            source=rec.get("marks_source", ""))))
+        cut = utcnow() - dt.timedelta(days=1, hours=1)
+        self.records = [r for r in self.records if r[0] >= cut]
+
+    def send(self, subject: str, body: str) -> bool:
+        try:
+            where = mail.send(subject, body)
+            self.svc.log(f"mailed {where}: {subject}")
+            return True
+        except mail.MailError as e:
+            self.svc.log(f"could not mail ({subject}): {e}")
+            return False
+
+    def started(self, last: str):
+        gap = ""
+        if last:
+            try:
+                down = utcnow() - dt.datetime.fromisoformat(last)
+                gap = f" Its last cycle on record was at {last[:16].replace('T', ' ')} UTC, {fmt_span(down)} ago."
+            except ValueError:
+                pass
+        self.send(f"LSV: the service started on {socket.gethostname()}",
+                  f"The LSV service started at {utcnow():%Y-%m-%d %H:%M} UTC on {socket.gethostname()} (PID "
+                  f"{os.getpid()}), {', '.join(self.svc.curs)} every {self.svc.a.every:g} minutes into "
+                  f"{self.svc.dir}.{gap}\n")
+
+    def end_cycle(self):
+        """The cycle's alerts against the ones already on: new, reminders due, cleared; one message for them."""
+        now = utcnow()
+        seen = {}
+        for cur, msg in self.cycle_alerts:
+            seen.setdefault(self.key(cur, msg), (cur, msg))
+        self.cycle_alerts = []
+        new, again, cleared = [], [], []
+        for k, (cur, msg) in seen.items():
+            a = self.active.get(k)
+            if a is None:
+                self.active[k] = dict(cur=cur, msg=msg, first=now, last_sent=None, cycles=1)
+                new.append(k)
+            else:
+                a.update(msg=msg, cycles=a["cycles"] + 1)
+                if a["last_sent"] is None or now - a["last_sent"] >= dt.timedelta(hours=self.svc.a.alert_repeat):
+                    again.append(k)
+        for k in [k for k in self.active if k not in seen]:
+            cleared.append((k, self.active.pop(k)))
+        cleared = [(k, a) for k, a in cleared if a["last_sent"] is not None]      # only what was mailed
+        if new or again or cleared:
+            lines = [f"LSV service on {socket.gethostname()}, {now:%Y-%m-%d %H:%M} UTC", ""]
+            for title, ks in (("New alerts", new), ("Still on", again)):
+                if ks:
+                    lines.append(f"{title}:")
+                    for k in ks:
+                        a = self.active[k]
+                        lines.append(f"  {a['cur']}  {a['msg']}  (since {a['first']:%m-%d %H:%M}, {a['cycles']} "
+                                     f"cycle{'s' if a['cycles'] > 1 else ''})")
+                    lines.append("")
+            if cleared:
+                lines.append("Cleared:")
+                for k, a in cleared:
+                    lines.append(f"  {a['cur']}  {a['msg']}  ({a['first']:%m-%d %H:%M} to {now:%H:%M})")
+                lines.append("")
+            lines.append(f"Logs: {os.path.join(self.svc.dir, 'service.log')}, health.json, <CUR>_cycles.csv")
+            parts = []
+            if new:
+                parts.append(f"{len(new)} new alert{'s' if len(new) != 1 else ''}")
+            if again:
+                parts.append(f"{len(again)} still on")
+            if cleared:
+                parts.append(f"{len(cleared)} cleared")
+            what = ", ".join(parts)
+            curs = sorted({self.active[k]["cur"] for k in new + again} | {a["cur"] for _, a in cleared})
+            if self.send(f"LSV: {what} ({', '.join(curs)})", "\n".join(lines) + "\n"):
+                for k in new + again:
+                    self.active[k]["last_sent"] = now
+        self.daily(now)
+
+    def daily(self, now: dt.datetime):
+        hh, mm = (int(v) for v in self.svc.a.daily_utc.split(":"))
+        mark = now.replace(hour=hh, minute=mm, second=0, microsecond=0)
+        if mark > now:
+            mark -= dt.timedelta(days=1)
+        if self.last_daily is None:               # not the first cycle's business: from the next mark on
+            self.last_daily = mark
+            return
+        if self.last_daily >= mark:
+            return
+        self.last_daily = mark
+        since = now - dt.timedelta(days=1)
+        lines = [f"LSV service on {socket.gethostname()}: the day to {now:%Y-%m-%d %H:%M} UTC", ""]
+        for cur in self.svc.curs:
+            rr = [r for t, c, r in self.records if c == cur and t >= since]
+            if not rr:
+                lines.append(f"{cur}: no cycle")
+                continue
+            ok = [r for r in rr if r["lsv_ok"]]
+            rms = sorted(r["rms"] for r in ok if r["rms"] is not None)
+            deep = [r["deep"] for r in rr if r["deep"] is not None]
+            lines.append(f"{cur}: {len(rr)} cycles, {len(ok)} with the engine's numbers, {len(rr) - len(ok)} with the "
+                         "desk surface's marks alone")
+            if rms:
+                ins = sorted(r["inside"] for r in ok if r["inside"] is not None)
+                lines.append(f"     marks against the desk's: rms median {rms[len(rms) // 2]:.3f}, worst {rms[-1]:.3f} "
+                             f"vol pts; inside the spreads median {ins[len(ins) // 2]} of {ok[-1]['quotes']}")
+            lines.append(f"     stochastic part refitted {sum(r['refit'] for r in rr)} times; reference products "
+                         f"priced {sum(1 for r in rr if r['products'])} times, greeks {sum(1 for r in rr if r['greeks'])}"
+                         f" times; deep checks {len(deep)}, {sum(deep)} ok")
+            lines.append(f"     alerts in {sum(1 for r in rr if r['alerts'])} cycles, warnings in "
+                         f"{sum(1 for r in rr if r['warns'])}")
+        try:
+            st = os.statvfs(self.svc.dir)
+            lines.append("")
+            lines.append(f"Disk: {st.f_bavail * st.f_frsize / 1e9:.0f} GB free where {self.svc.dir} is.")
+        except OSError:
+            pass
+        lines.append(f"Alerts on now: {len(self.active)}.")
+        self.send(f"LSV: the day to {now:%m-%d %H:%M} UTC", "\n".join(lines) + "\n")
+
+
+def fmt_span(d: dt.timedelta) -> str:
+    s = int(d.total_seconds())
+    return f"{s // 86400} d {s % 86400 // 3600} h" if s >= 86400 else f"{s // 3600} h {s % 3600 // 60} min" \
+        if s >= 3600 else f"{s // 60} min"
+
+
 def _deep(surf, sv, opt, steps, s):
     """In the deep check's process."""
     return checks.deep_check_job(surf, sv, opt, steps, s)
@@ -133,6 +289,7 @@ class Service:
         self.deep = {c: None for c in self.curs}        # a running deep check (a future)
         self.pool = None
         self.fails = {c: 0 for c in self.curs}          # fetches failed in a row
+        self.mailer = Mailer(self) if a.mail else None
         self.board_note = ""                            # why the board is not ours this cycle
         self.board_busy = False                         # ... because a tool holds it
         self.last_port = None
@@ -152,6 +309,8 @@ class Service:
     def raise_(self, level: str, cur: str, msg: str, problems: list):
         problems.append(dict(level=level, message=msg))
         self.log(f"{level.upper()} {cur}: {msg}")
+        if level == "alert" and self.mailer is not None:
+            self.mailer.alert(cur, msg)
         if level == "alert" and self.a.alert_cmd:
             try:
                 subprocess.run(self.a.alert_cmd.replace("{msg}", f"LSV {cur}: {msg}"), shell=True, timeout=30)
@@ -460,6 +619,8 @@ class Service:
             rec["cycle_s"] = round(time.time() - t0, 2)
         if "marks" in rec:
             write_atomic(os.path.join(self.dir, f"latest_{cur}.json"), json.dumps(rec, indent=1))
+        if self.mailer is not None:
+            self.mailer.note(cur, rec)
         summary = {k: v for k, v in rec.items() if k != "quotes_table"}
         self.health["currencies"][cur] = summary
         self.health["updated"] = utcnow().isoformat(timespec="seconds")
@@ -513,6 +674,17 @@ class Service:
         if a.http:
             self.serve(a.http)
         self.log(f"LSV service: {', '.join(self.curs)} every {a.every:g} min into {self.dir}")
+        if self.mailer is not None:
+            why = mail.ready()
+            if why:
+                self.log(f"--mail: {why}; alerts go to the log until it is set")
+            last = ""
+            try:
+                with open(os.path.join(self.dir, "health.json")) as f:
+                    last = json.load(f).get("updated") or ""
+            except (OSError, ValueError):
+                pass
+            self.mailer.started(last)
         while True:
             t0 = time.time()
             self.connect()                        # the board for this cycle (a tool may hold it: then the desk's
@@ -524,6 +696,8 @@ class Service:
                         self.log(f"{cur}: unexpected error\n{traceback.format_exc()}")
             finally:
                 self.release()
+            if self.mailer is not None:
+                self.mailer.end_cycle()
             self.cycle += 1
             took = time.time() - t0
             if took > a.every * 60.0:
@@ -590,6 +764,10 @@ def main():
     ap.add_argument("--max-gap", type=int, default=10, help="alert when this many more quotes are outside than desk")
     ap.add_argument("--stale", type=float, default=10.0, help="warn when the chain is older (minutes)")
     ap.add_argument("--alert-cmd", default="", help="shell command for alerts; {msg} is replaced by the message")
+    ap.add_argument("--mail", action="store_true",
+                    help="e-mail alerts, a notice at start and a daily summary (lsvfpga/mail.py: ~/.config/lsv/mail.env)")
+    ap.add_argument("--alert-repeat", type=float, default=6.0, help="--mail: hours between reminders of an alert")
+    ap.add_argument("--daily-utc", default="08:30", help="--mail: the daily summary after this UTC time")
     ap.add_argument("--cycles", type=int, default=0, help="stop after this many cycles (0: never)")
     a = ap.parse_args()
     try:
