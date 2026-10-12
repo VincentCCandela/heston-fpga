@@ -217,8 +217,29 @@ currency:
 1. Fetch the chain from Deribit and fit the desk surface (on the computer).
 2. Look at the Heston part on the engine: it is **held** while it fits (below).
 3. Price every quote with the LSV marches.
-4. Price the reference barrier options and check them (below).
+4. Price the reference barrier options and check them (below); every `--greeks-every` cycles also their greeks.
 5. Keep and publish everything (below), and check it against the alert rules.
+
+**Fresh marks every cycle, the board or not.** The desk surface is fitted on the computer, so a cycle with a chain
+always publishes its marks (`desk_iv` per quote). The LSV engine's numbers (`lsv_iv`, `lsv_price_fwd`, the
+products) come with them only when the engine priced the chain within the rules: no saturation flag, and the marks
+within `--max-rms`. Otherwise those fields are left empty and an alert says why. `latest_<CUR>.json` says which
+with `lsv_ok` and `marks_source`. Tested on the board with the board held by another program (a warning, the desk's
+marks, the engine again the next cycle) and with no board at all (an alert, the desk's marks).
+
+**The board is shared.** Every program that uses the board holds a lock on its port while it does
+(`lsvfpga/session.py`; another program waits for it, up to 5 minutes by default). The service holds it for a cycle
+only, so `products_lsv.py`, `price_lsv.py` or a check started meanwhile runs between two cycles. After an overrun
+the service still leaves the board free for a second before the next cycle. A cycle waits `--board-wait` seconds
+(60) for a program that has the board, and otherwise publishes the desk's marks alone with a warning. A program
+that keeps the board for long, such as `price_lsv.py --watch` or `validate_greeks.py`, leaves the service on the
+desk's marks meanwhile. The deep check's second process is started afresh rather than forked: a fork would keep
+the port and the lock open and shut every tool out.
+
+**Greeks, logged.** Every `--greeks-every` cycles (12, hourly at the default period) the service also takes the
+reference products' delta and gamma under both sticky dynamics (`products.barrier_greeks`, about 60 s a
+currency) and appends them to `<dir>/<CUR>_greeks.csv`. Together with the snapshots, this is the data for choosing
+the hedging dynamics.
 
 **The stochastic part is held** (`--heston-policy hold`, the default). Refitting it at every snapshot moves the
 exotics with every move of the optimum, while the vanillas stay on the marks either way (the leverage takes up
@@ -255,7 +276,8 @@ What it keeps and publishes:
 - `<dir>/<CUR>_cycles.csv`: one line a cycle (timings, Heston parameters and what was done with them, marks
   statistics, engine status, problems).
 - `<dir>/<CUR>_products.csv`: one line per reference product per check (spot, forward, vanilla, knock-out,
-  knock-in, no-touch); `<dir>/<CUR>_heston.json`: the held stochastic part.
+  knock-in, no-touch); `<dir>/<CUR>_greeks.csv`: their greeks under both dynamics, each `--greeks-every` cycles;
+  `<dir>/<CUR>_heston.json`: the held stochastic part.
 - `<dir>/latest_<CUR>.json` and `<dir>/health.json`, replaced in one step each cycle. With `--http PORT` they
   are also served at `http://127.0.0.1:PORT/latest/<CUR>` and `/health`.
 
@@ -266,9 +288,9 @@ Alerts (log, `health.json`, and `--alert-cmd`):
 - marks off by more than `--max-rms` (0.1 vol points rms over the two-sided quotes);
 - a reference product outside its static bounds, the engine's marches not float64's, a Monte Carlo far off;
 - more than `--max-gap` quotes (10) outside their spread beyond those the desk surface leaves;
-- a board that does not answer.
+- a board that does not answer (the desk's marks published alone).
 
-Warnings: the leverage at its bounds, a chain older than `--stale` minutes, a cycle longer than its period, a
+Warnings: the board held by another program past `--board-wait` (the desk's marks alone), the leverage at its bounds, a chain older than `--stale` minutes, a cycle longer than its period, a
 product check's warning (an oversized control variate, an unexplained move, a Monte Carlo somewhat off). Notes:
 the stochastic part refitted.
 

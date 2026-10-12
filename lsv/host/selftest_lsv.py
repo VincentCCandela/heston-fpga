@@ -19,6 +19,8 @@
     sticky-strike and sticky-moneyness greeks through the client = float64's marches of the same plan, and = the
     desk surface's own greeks by the same bumps but for the LSV's repricing error; a barrier's bumped pricings
     pinned to its rows moved by whole rows; the uneven differences exact on a parabola
+  - taking turns at the board: a program holding the lock (session.connect's) makes another wait, BoardBusy past
+    its wait, and lets it in once closed
   - a chain whose mids zig-zag near the money (BTC, 12 Oct 17:17 UTC): with the desk surface's floor on g there
     (surface.G_NEAR) the 28-day barrier option's march (400 fine steps) stays stable in float64; without it, it
     left the leverage's bounds and saturated the datapath on the board
@@ -283,6 +285,37 @@ def dynamics_checks(cl, surf, sv) -> bool:
     return ok
 
 
+def lock_checks() -> bool:
+    """session's board lock between two processes, on a made-up port name (no board needed)."""
+    import subprocess
+    t0 = time.time()
+    port = f"/dev/lsv-selftest-{os.getpid()}"
+    child = subprocess.Popen([sys.executable, "-s", "-c", (
+        "import os, sys, time; sys.path.insert(0, %r); from lsvfpga import session; "
+        "fd = session._lock(%r, 5.0); print('held', flush=True); time.sleep(3.0); os.close(fd); print('free', flush=True)")
+        % (HERE, port)], stdout=subprocess.PIPE, text=True)
+    good = child.stdout.readline().strip() == "held"
+    try:
+        session._lock(port, 0.5)
+        good = False                                  # the child holds it: this must not get it
+    except session.BoardBusy as e:
+        good &= f"PID {child.pid}" in str(e)
+    t1 = time.time()
+    fd = session._lock(port, 10.0)                    # waits for the child to let go
+    waited = time.time() - t1
+    os.close(fd)
+    child.wait(timeout=10)
+    good &= 1.0 < waited < 5.0
+    try:
+        os.unlink(os.path.join(session.LOCK_DIR, f"lsv-{os.path.basename(port)}.lock"))
+    except OSError:
+        pass
+    print(f"[{'ok  ' if good else 'FAIL'}] taking turns at the board: a second program is refused past its wait "
+          f"(naming the holder), and let in {waited:.1f} s later when the first lets go ({time.time() - t0:.0f} s)",
+          flush=True)
+    return good
+
+
 def zigzag_checks() -> bool:
     """The march of a 28-day barrier option on a chain whose mids zig-zag near the money, in float64: no negative
     mass and the leverage well inside its bounds (the desk surface keeps g >= surface.G_NEAR near the money)."""
@@ -438,6 +471,7 @@ def main():
     ok &= dynamics_checks(cl, smiles.load(os.path.join(DATA, "surface_btc_2026-10-11.json")),
                           lf.SURFACES["surface_btc_2026-10-11.json"])
     ok &= short_checks(cl)
+    ok &= lock_checks()
     ok &= zigzag_checks()
     ok &= fixing_and_check_checks()
     ok &= policy_checks(cl)

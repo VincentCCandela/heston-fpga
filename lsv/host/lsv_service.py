@@ -14,23 +14,31 @@ Each cycle, for each currency:
                or at the first cycle after --heston-refit-at UTC), or refitted every cycle (refit); kept in
                <dir>/<CUR>_heston.json across restarts
     price      the LSV marches on the engine (the expiries under half a day on one of their own): every quote's
-               model vol, the engine's status flags
+               model vol, the engine's status flags.  The board is the service's for a cycle only (the lock of
+               lsvfpga/session.py), so a tool started meanwhile runs between two cycles; a cycle waits --board-wait
+               seconds for one that holds it, and without the board publishes the desk surface's marks alone
     products   (--products-every N cycles) the reference barrier options (REFERENCE) priced on the engine and
                checked (lsvfpga/checks.py sanity: static bounds, the control variate's size, unexplained moves);
                every --deep-every cycles, in another process, the first of them recomputed with float64's marches
                (the engine to 2e-5) and with a Monte Carlo of the model (lsvfpga/checks.py deep_check)
+    greeks     (--greeks-every N cycles) the reference products' delta and gamma under both sticky dynamics
+               (products.barrier_greeks), kept in <dir>/<CUR>_greeks.csv
     keep       <dir>/<date>/<CUR>/<HHMM>_chain.csv, _surface.json and _quotes.csv;
                <dir>/<CUR>_cycles.csv: one line a cycle
     publish    <dir>/latest_<CUR>.json, replaced in one step (never half-written); <dir>/health.json;
-               with --http PORT the same at http://127.0.0.1:PORT/latest/<CUR> and /health
+               with --http PORT the same at http://127.0.0.1:PORT/latest/<CUR> and /health.  Every cycle with a
+               chain publishes fresh marks: the desk surface's always, the LSV engine's numbers only when it
+               priced the chain within the rules (lsv_ok; marks_source says which)
     check      the rules below; a problem goes to the log, health.json and, with --alert-cmd, to a command
 
 Rules (level: alert or warn):
     alert  the chain could not be fetched twice in a row; the surface or a fit failed; the engine reported a
-           saturated datum or product, a clamped table word or a saturated price; the marks are off
-           (rms above --max-rms vol points over the two-sided quotes, or --max-gap more quotes outside their
-           spread than the desk surface leaves); the board does not answer, or runs another bitstream (--program loads ours)
-    warn   the leverage reached its bounds in a row with mass; the chain is older than --stale minutes; a cycle
+           saturated datum or product, a clamped table word or a saturated price, or its marks are off (rms above
+           --max-rms vol points over the two-sided quotes, or --max-gap more quotes outside their spread than the
+           desk surface leaves): the LSV's numbers left out, the desk's marks published; the board does not
+           answer, or runs another bitstream (--program loads ours; the desk's marks alone meanwhile)
+    warn   the board is busy (a tool holds it past --board-wait: the desk's marks alone this cycle); the leverage
+           reached its bounds in a row with mass; the chain is older than --stale minutes; a cycle
            took longer than its period; a product check's warning; an expiry within hours left unpriced (its march
            would need steps shorter than the engine's: the desk surface's marks only)
     alert  (products) a price outside its static bounds; the engine's marches not float64's; a Monte Carlo far off
@@ -84,7 +92,13 @@ REFERENCE = [
 
 CYCLES_HEADER = ("started_utc,snapshot_utc,quotes,expiries,fetch_s,surface_s,heston_s,price_s,products_s,cycle_s,"
                  "kappa,theta,xi,rho,v0,heston_action,heston_held_rms,heston_refit_rms,median,rms,max,inside,"
-                 "desk_inside,status,problems")
+                 "desk_inside,status,lsv_ok,problems")
+QUOTE_FIELDS = ["instrument", "expiry_utc", "T_years", "k", "type", "bid_iv", "ask_iv", "desk_iv", "lsv_iv",
+                "lsv_price_fwd", "two_sided"]
+QUOTE_KEYS = ["instrument", "expiry_utc", "T", "k", "type", "bid_iv", "ask_iv", "desk_iv", "lsv_iv", "lsv_price_fwd",
+              "two_sided"]
+GREEKS_HEADER = ("snapshot_utc,product,dynamics,spot,forward,h_up,h_down,rows,no_touch,no_touch_delta,no_touch_gamma,"
+                 "ko,ko_delta,ko_gamma,vanilla,vanilla_delta,vanilla_gamma,seconds")
 PRODUCTS_HEADER = ("snapshot_utc,product,spot,forward,vanilla,knock_out,knock_in,no_touch,no_touch_at_steps,"
                    "heston,marches,seconds")
 
@@ -119,6 +133,9 @@ class Service:
         self.deep = {c: None for c in self.curs}        # a running deep check (a future)
         self.pool = None
         self.fails = {c: 0 for c in self.curs}          # fetches failed in a row
+        self.board_note = ""                            # why the board is not ours this cycle
+        self.board_busy = False                         # ... because a tool holds it
+        self.last_port = None
         self.cycle = 0
         self.health = dict(updated=None, currencies={}, board={})
 
@@ -143,33 +160,55 @@ class Service:
 
     # ---- the board -----------------------------------------------------------------------------------------
     def connect(self) -> bool:
+        """Take the board for a cycle (session.connect's lock, waiting up to --board-wait for a tool that has it);
+        with --program, load the LSV bitstream if the board answers as another build or not at all."""
+        self.board_note = ""
+        self.board_busy = False
         try:
-            self.L, self.info = session.connect(self.a.port)
+            self.L, self.info = session.connect(self.a.port, wait=self.a.board_wait)
+        except session.BoardBusy as e:              # a tool is using it: the desk surface's marks this cycle
+            self.board_note = str(e)
+            self.board_busy = True
+            self.L = None
+            self.health["board"] = dict(ok=False, port=self.a.port, busy=str(e))
+            return False
         except IOError as e:
             if self.a.program and ("another bitstream" in str(e) or "no answer" in str(e)):
                 self.log(f"the board: {e}; loading {os.path.relpath(SOF)}")
                 if self.program_board():
                     try:
-                        self.L, self.info = session.connect(self.a.port)
+                        self.L, self.info = session.connect(self.a.port, wait=self.a.board_wait)
                     except IOError as e2:
                         self.log(f"the board does not answer after programming: {e2}")
                         self.L = None
             else:
                 self.log(f"the board: {e}")
                 self.L = None
+            if self.L is None:
+                self.board_note = f"the board does not answer: {e}"
         if self.L is None:
-            self.health["board"] = dict(ok=False, port=self.a.port)
+            self.health["board"] = dict(ok=False, port=self.a.port, note=self.board_note)
             return False
         if self.info.get("simulated") and self.a.port != "sim":
             self.log(f"no board ({self.info['note']}): the simulator would take minutes a chain; retrying later")
-            self.L = None
+            self.board_note = f"no board ({self.info['note']})"
+            self.release()
             self.health["board"] = dict(ok=False, port=self.a.port, note=self.info["note"])
             return False
         self.cl = LsvClient(self.L, self.info)
         self.health["board"] = dict(ok=True, port=self.info.get("port"), id=hex(self.info["id"]),
                                     clk_hz=self.info["clk_hz"], simulated=bool(self.info.get("simulated")))
-        self.log(f"the board: {self.info.get('port') or 'simulator'}, ID {self.info['id']:#010x}")
+        if self.info.get("port") != self.last_port:
+            self.log(f"the board: {self.info.get('port') or 'simulator'}, ID {self.info['id']:#010x}")
+            self.last_port = self.info.get("port")
         return True
+
+    def release(self):
+        """Let go of the board (and its lock) between cycles, so that tools can use it meanwhile."""
+        if self.L is not None:
+            session.close(self.L)
+        self.L = None
+        self.cl = None
 
     def program_board(self) -> bool:
         pgm = shutil.which("quartus_pgm") or os.path.expanduser("~/intelFPGA_lite/24.1std/quartus/bin/quartus_pgm")
@@ -212,9 +251,11 @@ class Service:
         smiles.dump(surf, stem + "_surface.json")
         t2 = time.time()
         rec.update(expiries=len(surf.T), quotes=len(surf.quotes), fetch_s=round(t1 - t0, 2), surface_s=round(t2 - t1, 2))
-        if self.cl is None and not self.connect():
-            self.raise_("alert", cur, "the board does not answer", problems)
-            return self.finish(cur, rec, problems)
+        if self.cl is None:
+            busy = self.board_busy
+            self.raise_("warn" if busy else "alert", cur, f"{self.board_note or 'the board does not answer'}; the desk "
+                        "surface's marks only", problems)
+            return self.desk_only(cur, rec, surf, stem, problems, t0, self.board_note or "no board")
         st = self.hstate[cur]
         action = "held"
         try:
@@ -237,12 +278,14 @@ class Service:
             res = price_surface(self.cl, surf, sv)
             rec["price_s"] = round(time.time() - t3, 2)
         except (IOError, OSError, TimeoutError) as e:
-            self.raise_("alert", cur, f"the board: {e}; reconnecting", problems)
-            self.cl = None
-            return self.finish(cur, rec, problems)
+            self.raise_("alert", cur, f"the board: {e}; reconnecting next cycle; the desk surface's marks only", problems)
+            self.release()
+            self.board_note = f"the board failed: {e}"
+            return self.desk_only(cur, rec, surf, stem, problems, t0, f"the board failed: {e}")
         except Exception as e:
-            self.raise_("alert", cur, f"the Heston fit or the pricing failed: {e!r}", problems)
-            return self.finish(cur, rec, problems)
+            self.raise_("alert", cur, f"the Heston fit or the pricing failed: {e!r}; the desk surface's marks only",
+                        problems)
+            return self.desk_only(cur, rec, surf, stem, problems, t0, f"the engine's pricing failed: {e!r}")
         med, rms_all, mx_all, ins, dins, n = res.stats()
         _, rms, mx, _, _, n2 = res.stats(two_sided=True)       # the alert: where there is a market
         status = 0
@@ -253,8 +296,10 @@ class Service:
                               max_all=round(mx_all, 3)),
                    engine=dict(status=status, flags=[r.flags for r in res.runs], clocks=sum(r.cycles for r in res.runs),
                                link_s=round(sum(r.seconds for r in res.runs), 3), resent=self.cl.resent))
+        lsv_ok = True
         if status & (pg.ST_SAT | pg.ST_PSAT | pg.ST_BERR):
             self.raise_("alert", cur, f"the engine reported {', '.join(r.flags for r in res.runs)}", problems)
+            lsv_ok = False
         if status & pg.ST_LEV:
             self.raise_("warn", cur, "the leverage reached its bounds in a row with mass", problems)
         if res.unpriced:
@@ -265,28 +310,53 @@ class Service:
         if not math.isfinite(rms) or rms > a.max_rms:
             self.raise_("alert", cur, f"the marks are off: rms {rms:.3f} vol points over the {n2} two-sided quotes",
                         problems)
+            lsv_ok = False
         if dins - ins > a.max_gap:
             self.raise_("alert", cur, f"{dins - ins} more quotes outside their spread than the desk surface", problems)
-        # per quote: the desk's systems read these
+        rec["lsv_ok"] = lsv_ok
+        rec["marks_source"] = "the desk surface; the LSV engine" if lsv_ok else \
+            "the desk surface; the LSV engine's numbers left out (see problems)"
+        self.write_quotes(stem, surf, res if lsv_ok else None, rec)
+        if lsv_ok:                      # products and greeks from an engine whose chain is off would be no better
+            self.products(cur, surf, sv, action, rec, problems)
+        return self.finish(cur, rec, problems, t0)
+
+    def write_quotes(self, stem: str, surf, res, rec: dict):
+        """Per quote, what the desk's systems read: the desk surface's mark always, the LSV engine's vol and price
+        when res (else left empty)."""
         out = io.StringIO()
         w = csv.writer(out)
-        w.writerow(["instrument", "expiry_utc", "T_years", "k", "type", "bid_iv", "ask_iv", "desk_iv", "lsv_iv",
-                    "lsv_price_fwd", "two_sided"])
+        w.writerow(QUOTE_FIELDS)
         quotes = []
-        for e in range(len(res.T)):
+        for e in range(len(surf.T)):
             qs = [q for q in surf.quotes if q.n == e]
+            desk = surf.iv(e, np.array([q.k for q in qs])) if qs else []
             for j, q in enumerate(qs):
-                row = [q.name, surf.smiles[e].expiry, f"{res.T[e]:.8f}", f"{q.k:.6f}", "call" if q.call else "put",
-                       f"{q.bid_iv:.6f}" if math.isfinite(q.bid_iv) else "", f"{q.ask_iv:.6f}",
-                       f"{res.desk[e][j]:.6f}", f"{res.iv[e][j]:.6f}" if math.isfinite(res.iv[e][j]) else "",
-                       f"{res.price[e][j]:.10g}", int(math.isfinite(q.bid_iv))]
+                lsv_iv = "" if res is None or not math.isfinite(res.iv[e][j]) else f"{res.iv[e][j]:.6f}"
+                lsv_p = "" if res is None or not math.isfinite(res.price[e][j]) else f"{res.price[e][j]:.10g}"
+                row = [q.name, surf.smiles[e].expiry, f"{surf.T[e]:.8f}", f"{q.k:.6f}", "call" if q.call else "put",
+                       f"{q.bid_iv:.6f}" if math.isfinite(q.bid_iv) else "", f"{q.ask_iv:.6f}", f"{desk[j]:.6f}",
+                       lsv_iv, lsv_p, int(math.isfinite(q.bid_iv))]
                 w.writerow(row)
-                quotes.append(dict(zip(["instrument", "expiry_utc", "T", "k", "type", "bid_iv", "ask_iv", "desk_iv",
-                                        "lsv_iv", "lsv_price_fwd", "two_sided"], row)))
+                quotes.append(dict(zip(QUOTE_KEYS, row)))
         with open(stem + "_quotes.csv", "w") as f:
             f.write(out.getvalue())
         rec["quotes_table"] = quotes
-        self.products(cur, surf, sv, action, rec, problems)
+
+    def desk_only(self, cur: str, rec: dict, surf, stem: str, problems: list, t0: float, why: str):
+        """The cycle without the engine: the desk surface's marks, published and flagged as such."""
+        two, dins = 0, 0
+        for q in surf.quotes:
+            if math.isfinite(q.bid_iv):
+                two += 1
+                v = float(surf.iv(q.n, np.array([q.k]))[0])
+                dins += int(q.bid_iv - 1e-12 <= v <= q.ask_iv + 1e-12)
+        self.collect_deep(cur, rec, problems)      # (a finished deep check needs no board)
+        rec["lsv_ok"] = False
+        rec["marks_source"] = f"the desk surface only: {why}"
+        rec["marks"] = dict(median=None, rms=None, max=None, inside=None, desk_inside=dins, quotes=len(surf.quotes),
+                            two_sided=two, rms_all=None, max_all=None)
+        self.write_quotes(stem, surf, None, rec)
         return self.finish(cur, rec, problems, t0)
 
     # ---- the reference products and their checks -----------------------------------------------------------
@@ -301,8 +371,9 @@ class Service:
             try:
                 res = prd.price_barrier(self.cl, surf, sv, opt)
             except (IOError, OSError, TimeoutError) as e:
-                self.raise_("alert", cur, f"{name}: the board: {e}; reconnecting", problems)
-                self.cl = None
+                self.raise_("alert", cur, f"{name}: the board: {e}; reconnecting next cycle", problems)
+                self.release()
+                self.board_note = f"the board failed: {e}"
                 break
             except Exception as e:                    # one product's failure leaves the cycle's record whole
                 self.raise_("alert", cur, f"{name}: {e!r}", problems)
@@ -313,13 +384,54 @@ class Service:
             self.prod_prev[cur][name] = s
             out.append(s)
             if name == REFERENCE[0][0] and a.deep_every and self.cycle % a.deep_every == 0 and self.deep[cur] is None:
-                from concurrent.futures import ProcessPoolExecutor
                 if self.pool is None:
-                    self.pool = ProcessPoolExecutor(max_workers=1)
+                    import multiprocessing
+                    from concurrent.futures import ProcessPoolExecutor
+                    # a fresh interpreter, not a fork: a forked worker would keep the board's port and lock open
+                    # (they are this process's while a cycle runs) and shut every tool out until it ends
+                    self.pool = ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn"))
                 self.deep[cur] = (self.pool.submit(_deep, surf, sv, opt, prd.BARRIER_STEPS, s), time.time())
                 self.log(f"{cur}: the deep check of {name} started (float64's marches and a Monte Carlo)")
         rec["products"] = out
         rec["products_s"] = round(time.time() - t0, 2)
+        if self.cl is not None and a.greeks_every and self.cycle % a.greeks_every == 0:
+            self.greeks(cur, surf, sv, rec, problems)
+
+    def greeks(self, cur: str, surf, sv, rec: dict, problems: list):
+        """The reference products' delta and gamma under both sticky dynamics (lsvfpga/products.py barrier_greeks:
+        the leverage refitted, the spot moved by whole grid rows), kept in <dir>/<CUR>_greeks.csv: with the
+        snapshots, what tells which dynamics the market follows."""
+        out = []
+        for name, opt in REFERENCE:
+            for dy in ("sticky_moneyness", "sticky_strike"):
+                t0 = time.time()
+                try:
+                    bg = prd.barrier_greeks(self.cl, surf, sv, opt, dynamics=dy)
+                except (IOError, OSError, TimeoutError) as e:
+                    self.raise_("alert", cur, f"greeks of {name}: the board: {e}; reconnecting next cycle", problems)
+                    self.release()
+                    self.board_note = f"the board failed: {e}"
+                    rec["greeks"] = out
+                    return
+                except Exception as e:
+                    self.raise_("warn", cur, f"greeks of {name}, {dy}: {e!r}", problems)
+                    continue
+                b = bg.base
+                g = dict(product=name, dynamics=dy, spot=b.S0, forward=b.F, h_up=bg.h_up, h_down=bg.h_down,
+                         rows=bg.rows, no_touch=b.survival, no_touch_delta=bg.nt_delta, no_touch_gamma=bg.nt_gamma,
+                         ko=float(b.ko[0]), ko_delta=float(bg.ko_delta[0]), ko_gamma=float(bg.ko_gamma[0]),
+                         vanilla=float(b.vanilla[0]), vanilla_delta=float(bg.vanilla_delta[0]),
+                         vanilla_gamma=float(bg.vanilla_gamma[0]), seconds=round(time.time() - t0, 2))
+                out.append(g)
+                self.append_csv(f"{cur}_greeks.csv", GREEKS_HEADER, (
+                    rec.get("snapshot_utc", ""), f'"{name}"', dy, f"{g['spot']:.2f}", f"{g['forward']:.2f}",
+                    f"{g['h_up']:.6f}", f"{g['h_down']:.6f}", g["rows"],
+                    *(f"{g[k]:.6g}" for k in ("no_touch", "no_touch_delta", "no_touch_gamma", "ko", "ko_delta",
+                                              "ko_gamma", "vanilla", "vanilla_delta", "vanilla_gamma")),
+                    g["seconds"]))
+        rec["greeks"] = out
+        self.log(f"{cur}: greeks of {len(REFERENCE)} reference products under both dynamics ({len(out)} sets, "
+                 f"{sum(g['seconds'] for g in out):.0f} s)")
 
     def collect_deep(self, cur: str, rec: dict, problems: list):
         """A finished deep check: its result into this cycle's record and problems."""
@@ -360,8 +472,8 @@ class Service:
             rec.get("products_s", ""), rec.get("cycle_s", ""),
             *(f"{h[k]:.6g}" if k in h else "" for k in ("kappa", "theta", "xi", "rho", "v0")),
             rec.get("heston_action", ""), rec.get("heston_held_rms", ""), rec.get("heston_refit_rms", ""),
-            m.get("median", ""), m.get("rms", ""), m.get("max", ""), m.get("inside", ""), m.get("desk_inside", ""),
-            rec.get("engine", {}).get("status", ""),
+            *("" if m.get(k) is None else m.get(k) for k in ("median", "rms", "max", "inside", "desk_inside")),
+            rec.get("engine", {}).get("status", ""), int(bool(rec.get("lsv_ok"))),
             '"' + "; ".join(f"{p['level']}: {p['message']}" for p in problems).replace('"', "'") + '"'))
         for pr_ in rec.get("products", []):
             self.append_csv(f"{cur}_products.csv", PRODUCTS_HEADER, (
@@ -370,8 +482,14 @@ class Service:
                 f"{pr_['raw_no_touch']:.6f}", rec.get("heston_action", "") or "held", pr_["marches"], pr_["seconds"]))
         if "marks" in rec:
             m = rec["marks"]
-            self.log(f"{cur} {rec.get('snapshot_utc', '')[11:16]} UTC: {m['quotes']} quotes, rms {m['rms']:.3f} max "
-                     f"{m['max']:.2f} vol pts, inside {m['inside']}/{m['quotes']} (desk {m['desk_inside']}); "
+            if rec.get("lsv_ok"):
+                what = (f"rms {m['rms']:.3f} max {m['max']:.2f} vol pts, inside {m['inside']}/{m['quotes']} (desk "
+                        f"{m['desk_inside']})")
+            elif m["rms"] is not None:
+                what = f"the LSV's numbers left out (rms {m['rms']:.3f}); the desk's marks, {m['desk_inside']} inside"
+            else:
+                what = f"the desk surface's marks only ({m['desk_inside']}/{m['two_sided']} two-sided inside)"
+            self.log(f"{cur} {rec.get('snapshot_utc', '')[11:16]} UTC: {m['quotes']} quotes, {what}; "
                      f"{rec.get('cycle_s', 0):.1f} s{'' if rec['ok'] else '  (problems)'}")
         return rec
 
@@ -395,21 +513,26 @@ class Service:
         if a.http:
             self.serve(a.http)
         self.log(f"LSV service: {', '.join(self.curs)} every {a.every:g} min into {self.dir}")
-        self.connect()
         while True:
             t0 = time.time()
-            for cur in self.curs:
-                try:
-                    self.one(cur)
-                except Exception:                 # whatever happens to one currency, the next one runs
-                    self.log(f"{cur}: unexpected error\n{traceback.format_exc()}")
+            self.connect()                        # the board for this cycle (a tool may hold it: then the desk's
+            try:                                  # marks alone, and the board again next cycle)
+                for cur in self.curs:
+                    try:
+                        self.one(cur)
+                    except Exception:             # whatever happens to one currency, the next one runs
+                        self.log(f"{cur}: unexpected error\n{traceback.format_exc()}")
+            finally:
+                self.release()
             self.cycle += 1
             took = time.time() - t0
             if took > a.every * 60.0:
                 self.log(f"WARN the cycle took {took:.0f} s, longer than its period")
             if a.cycles and self.cycle >= a.cycles:
                 return
-            time.sleep(max(0.0, a.every * 60.0 - took))
+            # at least a second without the board, even after an overrun: a tool waiting for it (session.connect
+            # polls its lock five times a second) gets it before the next cycle takes it again
+            time.sleep(max(1.0, a.every * 60.0 - took))
 
     def serve(self, port: int):
         root = self.dir
@@ -459,6 +582,10 @@ def main():
     ap.add_argument("--heston-refit-at", default=REFIT_AT, help="hold: and once a day after this UTC time ('' never)")
     ap.add_argument("--products-every", type=int, default=1, help="cycles between the reference products (0: never)")
     ap.add_argument("--deep-every", type=int, default=12, help="cycles between deep checks (0: never)")
+    ap.add_argument("--greeks-every", type=int, default=12,
+                    help="cycles between the reference products' greeks, both dynamics (0: never)")
+    ap.add_argument("--board-wait", type=float, default=60.0,
+                    help="seconds a cycle waits for a tool to let go of the board (then the desk's marks alone)")
     ap.add_argument("--max-rms", type=float, default=0.10, help="alert above this rms against the marks (vol pts)")
     ap.add_argument("--max-gap", type=int, default=10, help="alert when this many more quotes are outside than desk")
     ap.add_argument("--stale", type=float, default=10.0, help="warn when the chain is older (minutes)")
