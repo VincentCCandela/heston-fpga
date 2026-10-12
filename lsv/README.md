@@ -1,0 +1,251 @@
+# LSV on the Cyclone V GX: the desk surface's marks with dynamics
+
+A fourth engine for the Terasic C5G board, next to the Heston/Bates PDE engine, the particle filter and the
+rough Bergomi engine, and separate from them. It has its own model, RTL, tests, host software and Quartus
+project, all under `lsv/`.
+
+It reproduces the desk surface (`host/hestonfpga/surface.py`, the arbitrage-free marks the host fits to a
+chain) with a local-stochastic-volatility model: Heston's stochastic variance times a leverage function that
+makes the model reprice the surface.
+
+    dx = -L^2 v/2 dt + L sqrt(v) dW1,   dv = kappa (theta - v) dt + xi sqrt(v) dW2,   L^2 = sigma_Dupire^2 / E[v|x]
+
+- **A forward march of the joint density** on a 256 x 32 grid. It fits the leverage at every step from the
+  density's conditional mean of v, and prices every strike of every expiry from one march.
+- **Exact mass conservation**: every operator, explicit and implicit, is written in flux form.
+- **On the FPGA**: the march, the leverage, the local variance (Dupire) from the surface's slices, the
+  v-direction tables, the prices.
+- **On the computer**: the surface fit, the program words (schedule, slices, quote weights) and the implied vols
+  of the prices that come back. A new chain's Heston part is fitted with the engine as the pricer.
+
+`docs/design.md` explains the choices, the alternatives, the numbers and the verification.
+
+It uses, unchanged, the generic blocks `rtl/common/{mul_pipe,delay_line,ram_sdp,uart}.v`, the command interpreter
+`rtl/top/bus_bridge.v` and the host's link layer `host/hestonfpga/link.py`. The board speaks the same serial
+protocol and identifies itself as "LSV2" at 0xC000 (the build before the second density was "LSV1"; the
+host refuses it).
+
+## Status
+
+**Verified on the board** (2026-10-11/12, build "LSV2"). `host/board_check_lsv.py` runs 17 marches on the board
+and on the bit-accurate model: the six marches of the three saved chains (fine and coarse, 120 to 200 steps
+each), the greeks' marches with the second density (from the forward times 1.01 and 0.99), and the marches of a
+28-day double barrier option and of a 20-day barrier with daily fixings. Every price, every row of each final
+marginal and the flags are identical.
+
+**Pricing a chain on the board** takes 0.7 s: 0.37 s on the serial link, of which 0.25 s is engine time. The
+two marches take 94 and 157 ms at 50 MHz (an expiry within hours adds a short march of 10-50 ms). Against the
+desk marks, in vol points:
+
+| chain | median | rms | max | inside bid..ask | the desk's own marks inside |
+|---|---|---|---|---|---|
+| BTC 9 Oct | 0.007 | 0.021 | 0.14 | 407/441 | 408 |
+| BTC 11 Oct | 0.011 | 0.027 | 0.17 | 396/433 | 398 |
+| ETH 11 Oct | 0.010 | 0.025 | 0.12 | 349/360 | 349 |
+
+**Live** (`price_lsv.py --live BTC|ETH`). The computer fetches the chain from Deribit (0.5 s) and fits the desk
+surface (1 s). The board fits the Heston part (48 marches, 4-6 s) and prices the chain. On 12 Oct, 00:32 UTC:
+
+| chain | time | median | rms | max | inside bid..ask | desk |
+|---|---|---|---|---|---|---|
+| BTC | 8.2 s | 0.010 | 0.025 | 0.18 | 398/433 | 399 |
+| ETH | 7.8 s | 0.009 | 0.016 | 0.08 | 349/357 | 349 |
+
+**Watching** (`price_lsv.py --live BTC --watch 10`): the same every ten minutes, one line each. From the
+second cycle on, the Heston fit starts from the last one and needs about 12 marches (1 s), so a cycle takes about
+4 s. Half of that is the computer's own surface fit. On BTC at 00:36 UTC: rms 0.025 vol points, 401-402 of 433
+quotes inside bid..ask (the desk's marks: 402-403).
+
+**Products** (`host/products_lsv.py`, `docs/design.md` section 9): a second density on the chip, marched with
+the leverage fitted to the first, gives the model's spot greeks and barrier options (knock-outs, knock-ins,
+one-touch and no-touch; continuous or daily fixings; spot or forward barriers; any maturity up to the last
+expiry). Verified on the board bit for bit (`board_check_lsv.py`), and against a Monte Carlo of the same model
+(`docs/products_validation.txt`). Below, "Products".
+
+**Expiries within hours** (`docs/design.md` section 10). The day's own options are priced from 15 minutes
+before their 08:00 UTC settlement. An expiry under half a day gets a fine-grid march of its own (10-50 ms),
+and the other marches leave its smile out, so their prices do not change. On the snapshots of 11 and 12
+October, 1 to 8 hours before expiry, its two-sided quotes are reproduced to 0.08-0.22 vol points rms, all inside
+their spreads. The wings, which have only asks there, differ by up to 17 vol points, but at prices of 1e-12 to
+1e-4 of the forward: every quote of the 1-hour BTC expiry is within 0.1 of Deribit's smallest tick (0.0001 BTC)
+of the desk's price, and a few calls 25-30 standard deviations out come back a hair below zero (-3e-12, no
+implied vol). The engine's shortest step is 2 minutes, which sets the 15-minute floor. Should a short expiry's
+march ever need shorter steps (a local vol at the money several times today's), that expiry is left to the desk
+surface's marks with a warning, and the rest of the chain is priced as usual.
+
+**What the computer sends.** It sends each expiry's smile as numbers: SVI and the spline correction as cubic
+pieces, about 200 words. The FPGA evaluates w, w', w'' at its rows itself (`docs/design.md`, 4). That cut a
+march's upload from 5 600-9 800 words to 2 300-3 700. The link runs at 2 Mbaud, where the other builds run at
+1 Mbaud.
+
+**Verified in simulation, bit for bit.** The RTL reproduces the integer Python model (`model/lsv_fixed.py`):
+- every unit on random and real data;
+- the whole engine on the six full marches and on short marches of every kind: every price, the final marginal,
+  the flags, the clock count;
+- the build at the serial pins, for a recorded host session with a reset while busy.
+
+The integer model equals the float64 design (`model/lsv_float.py`) to 2e-7 in price.
+
+`python3 -s lsv/tb/run_all.py` reruns all of it without a board (32 steps, about 35 minutes; `--quick` about 3;
+`docs/test_report.txt` is its last output). It needs numpy, Icarus Verilog and Verilator; scipy only for the
+Heston fit. Run it under `tools/spread.py`.
+
+**Compiled.** `quartus/lsv_c5g` compiles with Quartus Prime Lite 24.1 in about 20 minutes. It fits the
+5CGXFC5C6F27C7 with:
+- 24,332 of 29,080 ALMs (84 %);
+- 440 of 446 M10K blocks (99 %; the second density's mass array took 44);
+- 92 of 150 DSP blocks (61 %).
+
+There are no critical warnings. It meets timing at 50 MHz in every corner: Fmax 55.0 MHz at the slow 85 C corner
+(56 MHz before the second density). The first compile needed 197 % of the logic; `docs/design.md` (section 4)
+describes what changed. `quartus/output_files/lsv_c5g_vanilla_2026-10-11.sof` keeps the board-verified build
+without the second density ("LSV1").
+
+## Layout
+
+    model/   lsv_float.py   float64 design: grids, scheme, leverage, two marches, the marks check
+             lfloat.py      the LF floating point, exact integer operations
+             lsv_fixed.py   the bit-accurate integer model of the engine (run_program)
+             lsv_builder.py the on-chip table builder, bit-accurate
+             lfp.py         the LF processor's programs (Dupire, combiner) and their interpreter
+             smiles.py      the desk surface's smiles with numpy alone
+             products.py    the second density in float64; Black-Scholes barrier prices (closed forms, the
+                            killed density with a carry)
+             mc_lsv.py      a Monte Carlo of the model with a march's leverage (the products' check)
+             gen_rtl.py     writes rtl/gen/: formats, constants, ROMs
+    rtl/     lsv_engine.v (arrays, passes, sequencer, bus), lsv_stencil.v, lsv_xsolve.v, lsv_vsolve.v,
+             lsv_builder.v, lsv_lfp.v (the LF processor), lsv_gather.v (the smiles' pieces of the rows),
+             lsv_rowsum.v, lsv_pricer.v, lf_units.v, lsv_roms.v, lsv_top.v, lsv_c5g_top.v;
+             alt/ the pipelined Dupire unit and combiner (not in the build)
+    tb/      a testbench and runner per unit, run_engine.py (the engine against run_program),
+             run_lsv_top.py (serial pins), check_project.py, run_all.py
+    host/    lsvfpga/ (program words, simulated device, session, client, chain, Heston fit, products),
+             price_lsv.py, products_lsv.py (greeks, barrier options), lsv_service.py (+ .service: systemd),
+             board_check_lsv.py, selftest_lsv.py, validate_products.py, export_surface.py
+    data/    the saved desk surfaces (export_surface.py)
+    quartus/ lsv_c5g.qpf/.qsf/.sdc
+
+## Using it
+
+    cd lsv/quartus && quartus_sh --flow compile lsv_c5g                      # the bitstream
+    quartus_pgm -c 1 -m jtag -o "p;output_files/lsv_c5g.sof"                # program the board
+    python3 -s lsv/host/board_check_lsv.py --port auto                      # the board against the model
+                                                                            # (under tools/spread.py: 16 processes)
+    python3 -s lsv/host/price_lsv.py --surface lsv/data/surface_btc_2026-10-11.json --port auto
+    python3 -s lsv/host/price_lsv.py --chain host/data/deribit_eth_options_2026-10-11.csv --fit --port auto
+    python3 -s lsv/host/price_lsv.py --live BTC --port auto --save btc_now.csv   # the chain on Deribit now
+    python3 -s lsv/host/price_lsv.py --live ETH --watch 10 --port auto          # again every ten minutes
+
+Without a board, `--port sim` runs the same programs on the bit-accurate simulator (minutes per chain).
+
+## Products: greeks and barrier options
+
+    python3 -s lsv/host/products_lsv.py --surface lsv/data/surface_btc_2026-10-11.json --port auto greeks
+    python3 -s lsv/host/products_lsv.py --surface lsv/data/surface_btc_2026-10-11.json --port auto \
+        barrier --days 28 --lo 0.90 --strikes 1.05,1.0,0.95 --put --greeks
+    python3 -s lsv/host/products_lsv.py --live BTC --port auto barrier --days 30 --hi 95000 --strikes 85000 \
+        --monitor daily
+    python3 -s lsv/host/products_lsv.py --chain host/data/deribit_btc_options_2026-10-11.csv --port auto \
+        greeks --out lsv_greeks.csv
+    python3 -s host/risk.py --book host/data/sample_book.csv --prices lsv_greeks.csv    # the book, LSV deltas
+
+**Barrier options.** Levels and strikes are relative to the spot below 10, else in USD. The barriers are on the
+spot (moving with the carry in the march's forward frame) or on the expiry's forward (`--on forward`), monitored
+continuously or at daily fixings (08:00 UTC, Deribit's settlement, or `--first-look` hours). Prices come in units
+of the maturity's forward and in USD, undiscounted like the chain's. A barrier option takes 5 marches (9 with two
+barriers), about 2.7 s on the board at 400 steps; `--greeks` adds delta and gamma with the smile moving with the
+spot (three pricings, 8 s). Against a 600 000-path Monte Carlo with the same leverage (BTC 11 Oct, 28 and 90
+days), the knock-outs agree to 0.0002 in units of the forward (they are worth 0.001-0.14), and the no-touch to
+0.001 for one barrier, 0.003 for two and 0.0024 with daily fixings (`docs/products_validation.txt`). Without the
+control variate (the absorbing march alone) the no-touch is 0.5-1.4 % off.
+
+**Greeks.** `greeks` gives every quote's model delta dV/dF and gamma F d2V/dF2 with the leverage held: three
+marches per march of the chain, 1.5 s on the board. They are the frozen model's own: a Monte Carlo of it agrees
+(19-day ATM delta 0.529 against 0.528). The deltas are within 0.01-0.06 of Black's at the marks. The gammas are 2-3
+times Black's, because the 1.3-day smile's local vol has a valley at today's spot that the frozen leverage keeps
+there (`docs/design.md`, 9): use the deltas, not these gammas, for hedging. An expiry within hours is bumped by
+half its standard deviation (at least three grid cells: 0.27 % for the 1-hour BTC expiry of 12 October) instead
+of 1 %, which would be several of its standard deviations. `--out` writes the chain's options with these numbers
+in `host/price.py`'s table, which `host/risk.py --prices` reads: the book's deltas with the LSV model's dynamics.
+
+**Model risk** (`barrier ... --model-risk`). The vanillas fix the leverage, not the stochastic part: change
+kappa, xi or rho and the leverage takes up the difference, so the vanillas stay on the marks (they moved by under
+1e-7 here) while the exotics move. `--model-risk` reprices the option with xi +-10 %, rho +-0.1 and kappa +-25 %
+(six more pricings, 18 s). For the 28-day down-and-out put at 0.90 on 12 October (06:57 UTC, BTC), the no-touch of
+0.7368 moved by 0.009 for xi, 0.008 for rho and 0.008 for kappa, between down and up. The fit cannot pin these
+down either: on 11 October, kappa 6.0 / xi 2.76 and kappa 8.1 / xi 3.5 fit the long expiries within 0.1 vol
+points of each other (1.52 and 1.42 rms), and a 28-day double no-touch at 0.90 / 1.10 is 0.508 under one and
+0.527 under the other (`docs/design.md`, 11).
+
+**Limits.** No rebates, no payment at the hit, no windows, no American exercise. The barrier must lie two grid
+rows or more from the spot. Maturities go to the surface's last expiry. One product per march.
+
+## Running it as a service
+
+`host/lsv_service.py` runs the chains of BTC and ETH every few minutes (`--every`, default 5). Each cycle, per
+currency:
+1. Fetch the chain from Deribit and fit the desk surface (on the computer).
+2. Look at the Heston part on the engine: it is **held** while it fits (below).
+3. Price every quote with the LSV marches.
+4. Price the reference barrier options and check them (below).
+5. Keep and publish everything (below), and check it against the alert rules.
+
+**The stochastic part is held** (`--heston-policy hold`, the default). Refitting it at every snapshot moves the
+exotics with every move of the optimum, while the vanillas stay on the marks either way (the leverage takes up
+the difference). So the service keeps its parameters and replaces them only when a refit fits the marks better
+by more than `--heston-threshold` vol points (0.25 rms over the fit's quotes), and at the first cycle after
+`--heston-refit-at` UTC (08:00, after Deribit's settlement; `''` never). Every replacement is logged as a note,
+with the reason. The parameters, their fit and the reason are kept in `<dir>/<CUR>_heston.json` across restarts;
+`price_lsv.py` and `products_lsv.py` read them with `--heston-state`. `--heston-policy refit` refits every cycle.
+Replayed on the board over 22 snapshots per currency (`docs/design.md`, 11), a refit within the afternoon never fit
+more than 0.05 vol points better than the held parameters. Refitting every three minutes moved the reference
+no-touches by 0.0001-0.0002 rms against held parameters, a tenth of their 3-minute moves with the market. The day's
+refit moved them by 0.0003 (BTC) and 0.0035 (ETH). The vanilla marks are the same under every policy.
+
+**Reference products, checked.** Every `--products-every` cycles (1), the service prices three barrier options
+on the engine: a 28-day down-and-out put at 0.90 and up-and-out call at 1.10 of the spot, and a 7-day double
+no-touch 0.95/1.05 with daily fixings (`REFERENCE` in the script, about 10 s a currency). It checks each one
+(`lsvfpga/checks.py`):
+- the prices sit within their static bounds before anything clips them;
+- the control variate's correction is no larger than the march's monitoring error can be;
+- a move since the last check has a cause: the spot moved, or the stochastic part was refitted.
+
+Every `--deep-every` cycles (12, hourly at the default period), a second process recomputes the first option
+with float64's marches and a Monte Carlo of the model, in about 90 s. The engine must match float64 to 2e-5,
+which catches a fault of the device or the link. The Monte Carlo must agree within three times the validated
+errors. In a 5-cycle test on 12 October, every check passed: the engine matched float64 to 1.6e-7 (BTC) and
+5e-8 (ETH), and the no-touch matched the Monte Carlo within 0.0005 (its standard error 0.0009).
+
+    python3 tools/spread.py -- python3 -s lsv/host/lsv_service.py --cur BTC,ETH --every 5 --dir ~/lsv_runs \
+        --http 8765 --program --alert-cmd 'notify-send LSV "{msg}"'
+
+What it keeps and publishes:
+- `<dir>/<date>/<CUR>/<HHMM>_chain.csv`, `_surface.json`, `_quotes.csv`: every snapshot, its surface, and every
+  quote's bid, ask, desk and LSV vol.
+- `<dir>/<CUR>_cycles.csv`: one line a cycle (timings, Heston parameters and what was done with them, marks
+  statistics, engine status, problems).
+- `<dir>/<CUR>_products.csv`: one line per reference product per check (spot, forward, vanilla, knock-out,
+  knock-in, no-touch); `<dir>/<CUR>_heston.json`: the held stochastic part.
+- `<dir>/latest_<CUR>.json` and `<dir>/health.json`, replaced in one step each cycle. With `--http PORT` they
+  are also served at `http://127.0.0.1:PORT/latest/<CUR>` and `/health`.
+
+Alerts (log, `health.json`, and `--alert-cmd`):
+- a chain that cannot be fetched twice in a row;
+- a failed surface or Heston fit;
+- an engine saturation flag;
+- marks off by more than `--max-rms` (0.1 vol points rms over the two-sided quotes);
+- a reference product outside its static bounds, the engine's marches not float64's, a Monte Carlo far off;
+- more than `--max-gap` quotes (10) outside their spread beyond those the desk surface leaves;
+- a board that does not answer.
+
+Warnings: the leverage at its bounds, a chain older than `--stale` minutes, a cycle longer than its period, a
+product check's warning (an oversized control variate, an unexplained move, a Monte Carlo somewhat off). Notes:
+the stochastic part refitted.
+
+With `--program` the service loads `quartus/output_files/lsv_c5g.sof` whenever the board answers as another
+build or not at all, e.g. after a power cycle. Tested: with the Bates build loaded, it reprogrammed the board,
+reconnected and priced within 20 s. After every march the client also reads back the registers it wrote. A
+board reprogrammed under it, which comes up with zeros, is caught there, and the march runs again with every
+word.
+
+`host/lsv_service.service` is a systemd user unit for it; its header has the install commands.

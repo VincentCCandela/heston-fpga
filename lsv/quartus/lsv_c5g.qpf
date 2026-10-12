@@ -1,0 +1,3 @@
+# Quartus project of the LSV build (one revision).
+QUARTUS_VERSION = "24.1"
+PROJECT_REVISION = "lsv_c5g"

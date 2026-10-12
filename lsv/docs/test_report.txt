@@ -1,0 +1,498 @@
+lsv/tb/run_all.py
+2026-10-12 19:01 UTC, Python 3.12.3, numpy 1.26.4, Icarus Verilog version 12.0 (stable) (), Verilator 5.020 2024-01-01 rev (Debian 5.020-1)
+
+[ok  ] gen                regenerate the RTL include files and ROMs from the models  (0s)
+[ok  ] project            Quartus project, sources, includes and pins agree with the simulators' builds  (0s)
+[ok  ] model-float        float64 design: operators against dense matrices, Heston against its closed form, the marks of the saved chains (one with an expiry 1 hour away: its own march)  (12s)
+[ok  ] model-fixed        the integer model against float64 on the saved chains (prices and implied vols); the second density (bumped start, moving barriers, a maturity between expiries) against float64  (396s)
+[ok  ] model-products     float64 second density: started at 0 it is the first; Black-Scholes knock-outs and touches against the closed forms  (4s)
+[ok  ] model-lfp          the LF processor's programs = lsv_fixed.dupire, Leverage.combine and unit; the smiles it evaluates = the float64 surface to 2e-7  (0s)
+[ok  ] rtl-lf             LF units = lfloat (mul, add, div, sqrt, norm, to_fix, prod with 47-bit data, lt)  (1s)
+[ok  ] rtl-lf-42          LF units, prod with 42-bit data  (1s)
+[ok  ] rtl-lf-56          LF units, prod with 56-bit data (the pricer's)  (1s)
+[ok  ] rtl-stencil        the explicit operator = Datapath.explicit_T  (2s)
+[ok  ] rtl-xsolve         the x solve (elimination and substitution) = Datapath.factors, xsolve_T  (5s)
+[ok  ] rtl-vsolve         the v solve = Datapath.vsolve_T  (2s)
+[ok  ] rtl-builder        the table builder = lsv_builder.Builder: every table word of every segment of the saved chains, stiff parameters, a clamping case (the err flag)  (11s)
+[ok  ] rtl-rowprice       row sums and pricer = Datapath.row_sums, node_prices, quote_price (fine grid)  (0s)
+[ok  ] rtl-rowprice-c     row sums and pricer, coarse grid  (0s)
+[ok  ] rtl-lfp            the LF processor = the model: the Dupire, combiner (with and without the trend, clamped), smile and unit programs on both grids, clock counts  (16s)
+[ok  ] rtl-gather         the smile pieces of the rows = lfp.gather: every expiry kind of the saved surfaces, both grids, clock counts  (1s)
+[ok  ] rtl-alt            the pipelined Dupire unit and combiner (lsv/rtl/alt, not in the build) = the model  (3s)
+[ok  ] rtl-engine-hv      engine = run_program: fine grid, leverage, 3 expiries  (25s)
+[ok  ] rtl-engine-heston  engine = run_program: coarse grid, leverage off (Heston)  (3s)
+[ok  ] rtl-engine-douglas engine = run_program: Douglas steps only  (3s)
+[ok  ] rtl-engine-eth     engine = run_program: ETH, coarse grid, 4 expiries  (5s)
+[ok  ] rtl-engine-second  engine = run_program: the second density from F x 1.01, barrier rows moving per segment  (13s)
+[ok  ] rtl-engine-second-c engine = run_program: the second density, ETH, coarse grid, moving barriers  (9s)
+[ok  ] rtl-engine-second-d engine = run_program: the second density, Douglas steps, a lower barrier only  (16s)
+[ok  ] rtl-engine-second-f engine = run_program: the second density absorbed only at every third step from the second (fixings: segment word 12)  (16s)
+[ok  ] rtl-engine-full    engine = run_program: the whole fine march of BTC 11 Oct (120 steps)  (45s)
+[ok  ] rtl-engine-full-c  engine = run_program: the whole coarse march of BTC 9 Oct (200 steps)  (81s)
+[ok  ] rtl-engine-full-2  engine = run_program: the whole fine march of BTC 11 Oct with the second density from F x 1.01 (124 steps)  (78s)
+[ok  ] top                the build at the serial pins: a recorded host session, three marches, a reset while busy  (36s)
+[ok  ] host               host software on the simulated device: program words (the second density's too), decoding, a chain, the engine-priced Heston fit, greeks and a barrier option against float64  (913s)
+[ok  ] board-script       the board check's session on the simulator against itself, products included (the board itself: python3 -s lsv/host/board_check_lsv.py)  (466s)
+
+32 of 32 steps passed
+
+====================================================================================================
+gen: $ python3 -s lsv/model/gen_rtl.py
+----------------------------------------------------------------------------------------------------
+wrote lsv/rtl/gen/lsv_defs.vh and the grid ROMs (coarse, fine)
+
+====================================================================================================
+project: $ python3 -s lsv/tb/check_project.py
+----------------------------------------------------------------------------------------------------
+13 Verilog files under lsv/rtl/ and 5 shared ones in the project; the serial-pin testbench compiles all of them but the board wrapper, the engine testbench a subset; 10 includes, all generated; pins as the other builds
+PASS
+
+====================================================================================================
+model-float: $ python3 -s lsv/model/lsv_float.py
+----------------------------------------------------------------------------------------------------
+dense checks (A^T, Z^T, W^T, column sums of A^T and of the step): worst 4.5e-15
+Heston on the coarse grid, L = 1, against the closed form, worst iv error (vol points):
+      1d 0.42     2d 0.28     7d 0.19    14d 0.16    30d 0.14    60d 0.11    91d 0.09   182d 0.06   365d 0.04
+   mass - 1 = 0.0e+00, E[X] - 1 = 3.4e-06
+Heston on the fine grid, L = 1, against the closed form, worst iv error (vol points):
+      1d 0.17     2d 0.15     7d 0.15    14d 0.15    30d 0.13    60d 0.11    91d 0.09   182d 0.06   365d 0.05
+   mass - 1 = 2.2e-16, E[X] - 1 = 7.7e-06
+surface_btc_2026-10-09.json: LSV against the desk marks, vol points: median 0.007 rms 0.021 max 0.14 (the 408 two-sided quotes: rms 0.014 max 0.08); inside bid..ask 407/441 (the desk surface: 408)
+surface_btc_2026-10-11.json: LSV against the desk marks, vol points: median 0.011 rms 0.027 max 0.17 (the 400 two-sided quotes: rms 0.019 max 0.10); inside bid..ask 396/433 (the desk surface: 398)
+surface_eth_2026-10-11.json: LSV against the desk marks, vol points: median 0.009 rms 0.025 max 0.12 (the 349 two-sided quotes: rms 0.023 max 0.12); inside bid..ask 349/360 (the desk surface: 349)
+surface_btc_2026-10-12.json: LSV against the desk marks, vol points: median 0.011 rms 1.392 max 16.50 (the 401 two-sided quotes: rms 0.023 max 0.30); inside bid..ask 401/462 (the desk surface: 401)
+(12.2 s)
+
+====================================================================================================
+model-fixed: $ python3 -s lsv/model/lsv_fixed.py
+----------------------------------------------------------------------------------------------------
+surface_btc_2026-10-09.json: integer model against float64: worst price 1.75e-07, worst iv 0.0019 vol points; saturations 0, leverage at its bounds in rows with mass 0  (72 s)
+surface_btc_2026-10-11.json: integer model against float64: worst price 2.23e-07, worst iv 0.0024 vol points; saturations 0, leverage at its bounds in rows with mass 0  (75 s)
+surface_eth_2026-10-11.json: integer model against float64: worst price 1.71e-07, worst iv 0.0014 vol points; saturations 0, leverage at its bounds in rows with mass 0  (77 s)
+surface_btc_2026-10-12.json: integer model against float64: worst price 2.11e-07, worst iv 3.2628 vol points; saturations 0, leverage at its bounds in rows with mass 0  (75 s)
+  second density no barrier from 0: the first's, bit for bit: True
+  second density, bumped start: integer - float64 worst price 2.5e-09, mass 2.3e-10; survivors 1.0000 1.0000 1.0000; saturations 0  ok
+  second density, moving barriers, a maturity between expiries: integer - float64 worst price 2.0e-07, mass 1.0e-06; survivors 0.9521 0.9176 0.9026 0.8838; saturations 0  ok
+second density (97 s): PASS
+
+====================================================================================================
+model-products: $ python3 -s lsv/model/products.py
+----------------------------------------------------------------------------------------------------
+  the second density started at 0 with no barrier equals the first: True
+  BS sigma 0.6 30d coarse: barrier 1.15 -> node 1.1551 (BGK 1.1658, step 0.25 d); up-out puts march/at node/BGK 0.01444/0.01441/0.01448 0.04345/0.04325/0.04363 0.06567/0.06522/0.06599 0.09236/0.09150/0.09290; touch 0.3551/0.3733/0.3444  ok
+  BS sigma 0.6 30d coarse: barrier 0.85 -> node 0.8498 (BGK 0.8420, step 0.25 d); down-out calls march/at node/BGK 0.09136/0.09083/0.09172 0.06686/0.06661/0.06708 0.04724/0.04713/0.04738 0.02147/0.02145/0.02151; touch 0.3556/0.3724/0.3451  ok
+  BS sigma 0.6 7d fine: barrier 1.08 -> node 1.0820 (BGK 1.0868, step 0.06 d); up-out puts march/at node/BGK 0.01313/0.01312/0.01316 0.03232/0.03221/0.03244 0.04877/0.04849/0.04900; touch 0.3142/0.3295/0.3032  ok
+  BS sigma 0.5 180d coarse: barrier 0.7 -> node 0.6986 (BGK 0.6885, step 0.91 d); down-out calls march/at node/BGK 0.23948/0.23835/0.24025 0.13702/0.13674/0.13727 0.07267/0.07261/0.07276; touch 0.3525/0.3643/0.3440  ok
+PASS
+
+====================================================================================================
+model-lfp: $ python3 -s lsv/model/lfp.py
+----------------------------------------------------------------------------------------------------
+  DUPIRE fine k=0 n=0: = lsv_fixed.dupire
+  DUPIRE fine k=0 n=7: = lsv_fixed.dupire
+  DUPIRE fine k=2 n=3: = lsv_fixed.dupire
+  DUPIRE fine k=10 n=40: = lsv_fixed.dupire
+  CMB fine f=0.0: = Leverage.combine (flag 0, model 0)
+  CMB_F fine f=0.25: = Leverage.combine (flag 0, model 0)
+  CMB_F fine f=0.5: = Leverage.combine (flag 0, model 0)
+  SMILE fine: w, w', w'' of 11 expiries within 1.6e-07 of the float64 surface (relative to each slice's largest value)
+  UNIT fine: = Leverage.unit
+  DUPIRE coarse k=0 n=0: = lsv_fixed.dupire
+  DUPIRE coarse k=0 n=7: = lsv_fixed.dupire
+  DUPIRE coarse k=2 n=3: = lsv_fixed.dupire
+  DUPIRE coarse k=10 n=40: = lsv_fixed.dupire
+  CMB coarse f=0.0: = Leverage.combine (flag 0, model 0)
+  CMB_F coarse f=0.25: = Leverage.combine (flag 0, model 0)
+  CMB_F coarse f=0.5: = Leverage.combine (flag 0, model 0)
+  SMILE coarse: w, w', w'' of 11 expiries within 1.5e-07 of the float64 surface (relative to each slice's largest value)
+  UNIT coarse: = Leverage.unit
+ROM 128 words, entries {'DUPIRE': 0, 'CMB': 34, 'CMB_F': 53, 'UNIT': 79, 'SMILE': 86}; clocks: DUPIRE 7547, CMB 3483, CMB_F 5275, UNIT 1307, SMILE 8699
+PASS
+
+====================================================================================================
+rtl-lf: $ python3 -s lsv/tb/run_lf.py
+----------------------------------------------------------------------------------------------------
+LF units, 4096 random operations each: mul ok  add ok  div ok  sqrt ok  norm ok  tofix ok  prod ok  lt ok
+PASS
+
+====================================================================================================
+rtl-lf-42: $ python3 -s lsv/tb/run_lf.py --pdw 42 --seed 2
+----------------------------------------------------------------------------------------------------
+LF units, 4096 random operations each: mul ok  add ok  div ok  sqrt ok  norm ok  tofix ok  prod ok  lt ok
+PASS
+
+====================================================================================================
+rtl-lf-56: $ python3 -s lsv/tb/run_lf.py --pdw 56 --seed 3
+----------------------------------------------------------------------------------------------------
+LF units, 4096 random operations each: mul ok  add ok  div ok  sqrt ok  norm ok  tofix ok  prod ok  lt ok
+PASS
+
+====================================================================================================
+rtl-stencil: $ python3 -s lsv/tb/run_stencil.py
+----------------------------------------------------------------------------------------------------
+stencil, fine grid, dt = 0.001, block exponent 9: 8192 of 8192 nodes equal the model's; saturations 33 (model 33)
+PASS
+
+====================================================================================================
+rtl-xsolve: $ python3 -s lsv/tb/run_xsolve.py
+----------------------------------------------------------------------------------------------------
+x solve, fine grid, dt = 0.001: f' 8192/8192, cq 8192/8192, z 8192/8192 equal the model's; flags raised 26 (model: piv 0, data 26, prod 0)
+PASS
+
+====================================================================================================
+rtl-vsolve: $ python3 -s lsv/tb/run_vsolve.py
+----------------------------------------------------------------------------------------------------
+v solve, dt = 0.001: 8192/8192 nodes equal the model's (model saturations 0)
+PASS
+
+====================================================================================================
+rtl-builder: $ python3 -s lsv/tb/run_builder.py
+----------------------------------------------------------------------------------------------------
+btc_2026-10-09 eta 1: 19 segments, 5472/5472 table words equal the model's; err flags equal (model 0 after V, 0 at the end); clocks: V 482, a segment 9667..9667
+btc_2026-10-09 eta 0.5: 8 segments, 2304/2304 table words equal the model's; err flags equal (model 0 after V, 0 at the end); clocks: V 482, a segment 9667..9667
+btc_2026-10-11 eta 1: 19 segments, 5472/5472 table words equal the model's; err flags equal (model 0 after V, 0 at the end); clocks: V 482, a segment 9667..9667
+btc_2026-10-11 eta 0.5: 8 segments, 2304/2304 table words equal the model's; err flags equal (model 0 after V, 0 at the end); clocks: V 482, a segment 9667..9667
+eth_2026-10-11 eta 1: 19 segments, 5472/5472 table words equal the model's; err flags equal (model 0 after V, 0 at the end); clocks: V 482, a segment 9667..9667
+eth_2026-10-11 eta 0.5: 8 segments, 2304/2304 table words equal the model's; err flags equal (model 0 after V, 0 at the end); clocks: V 482, a segment 9667..9667
+btc_2026-10-12 eta 1: 21 segments, 6048/6048 table words equal the model's; err flags equal (model 0 after V, 0 at the end); clocks: V 482, a segment 9667..9667
+btc_2026-10-12 eta 0.5: 8 segments, 2304/2304 table words equal the model's; err flags equal (model 0 after V, 0 at the end); clocks: V 482, a segment 9667..9667
+stiff: 6 segments, 1728/1728 table words equal the model's; err flags equal (model 0 after V, 0 at the end); clocks: V 482, a segment 9667..9667
+clamped: 3 segments, 864/864 table words equal the model's; err flags equal (model 0 after V, 1 at the end); clocks: V 482, a segment 9667..9667
+calm, rho > 0: 3 segments, 864/864 table words equal the model's; err flags equal (model 0 after V, 0 at the end); clocks: V 482, a segment 9667..9667
+PASS
+
+====================================================================================================
+rtl-rowprice: $ python3 -s lsv/tb/run_rowprice.py
+----------------------------------------------------------------------------------------------------
+row sums (fine): 256/256 rows and the totals equal; prices: 124/124 quotes equal the model's (sat 0, model 0); pricer clocks 1509
+PASS
+
+====================================================================================================
+rtl-rowprice-c: $ python3 -s lsv/tb/run_rowprice.py --profile coarse --seed 2
+----------------------------------------------------------------------------------------------------
+row sums (coarse): 256/256 rows and the totals equal; prices: 124/124 quotes equal the model's (sat 0, model 0); pricer clocks 1509
+PASS
+
+====================================================================================================
+rtl-lfp: $ python3 -s lsv/tb/run_lfp.py
+----------------------------------------------------------------------------------------------------
+DUPIRE fine k=0 n=0          256/256 stores equal the model's, flag 0 (model 0), 7547 clocks (lfp.clocks 7547)  ok
+DUPIRE fine k=0 n=7          256/256 stores equal the model's, flag 0 (model 0), 7547 clocks (lfp.clocks 7547)  ok
+DUPIRE fine k=3 n=2          256/256 stores equal the model's, flag 0 (model 0), 7547 clocks (lfp.clocks 7547)  ok
+DUPIRE fine k=10 n=150       256/256 stores equal the model's, flag 0 (model 0), 7547 clocks (lfp.clocks 7547)  ok
+CMB fine f=0.0               1280/1280 stores equal the model's, flag 0 (model 0), 3483 clocks (lfp.clocks 3483)  ok
+CMB_F fine f=0.25            1280/1280 stores equal the model's, flag 0 (model 0), 5275 clocks (lfp.clocks 5275)  ok
+CMB_F fine f=0.5             1280/1280 stores equal the model's, flag 0 (model 0), 5275 clocks (lfp.clocks 5275)  ok
+CMB_F fine f=0.3 clamped     1280/1280 stores equal the model's, flag 1 (model 1), 5275 clocks (lfp.clocks 5275)  ok
+SMILE fine expiry 0          768/768 stores equal the model's, flag 0 (model 0), 8699 clocks (lfp.clocks 8699)  ok
+SMILE fine expiry 10         768/768 stores equal the model's, flag 0 (model 0), 8699 clocks (lfp.clocks 8699)  ok
+UNIT fine                    1024/1024 stores equal the model's, flag 0 (model 0), 1307 clocks (lfp.clocks 1307)  ok
+DUPIRE coarse k=0 n=0        256/256 stores equal the model's, flag 0 (model 0), 7547 clocks (lfp.clocks 7547)  ok
+DUPIRE coarse k=0 n=7        256/256 stores equal the model's, flag 0 (model 0), 7547 clocks (lfp.clocks 7547)  ok
+DUPIRE coarse k=3 n=2        256/256 stores equal the model's, flag 0 (model 0), 7547 clocks (lfp.clocks 7547)  ok
+DUPIRE coarse k=10 n=150     256/256 stores equal the model's, flag 0 (model 0), 7547 clocks (lfp.clocks 7547)  ok
+CMB coarse f=0.0             1280/1280 stores equal the model's, flag 0 (model 0), 3483 clocks (lfp.clocks 3483)  ok
+CMB_F coarse f=0.25          1280/1280 stores equal the model's, flag 0 (model 0), 5275 clocks (lfp.clocks 5275)  ok
+CMB_F coarse f=0.5           1280/1280 stores equal the model's, flag 0 (model 0), 5275 clocks (lfp.clocks 5275)  ok
+CMB_F coarse f=0.3 clamped   1280/1280 stores equal the model's, flag 1 (model 1), 5275 clocks (lfp.clocks 5275)  ok
+SMILE coarse expiry 0        768/768 stores equal the model's, flag 0 (model 0), 8699 clocks (lfp.clocks 8699)  ok
+SMILE coarse expiry 10       768/768 stores equal the model's, flag 0 (model 0), 8699 clocks (lfp.clocks 8699)  ok
+UNIT coarse                  1024/1024 stores equal the model's, flag 0 (model 0), 1307 clocks (lfp.clocks 1307)  ok
+PASS
+
+====================================================================================================
+rtl-gather: $ python3 -s lsv/tb/run_gather.py
+----------------------------------------------------------------------------------------------------
+pieces of the rows: 24/24 expiries (3 surfaces, both grids, 3 expiries each) equal the model's, rows and clock counts
+PASS
+
+====================================================================================================
+rtl-alt: $ sh -c python3 -s lsv/tb/alt/run_dupire.py && python3 -s lsv/tb/alt/run_combiner.py
+----------------------------------------------------------------------------------------------------
+Dupire unit, fine grid, 6 runs: 1536/1536 rows equal the model's
+PASS
+combiner (leverage on, f = 0.25): E 256/256, coefficients 256/256 rows equal the model's; leverage flag 0 (model 0)
+PASS
+
+====================================================================================================
+rtl-engine-hv: $ python3 -s lsv/tb/run_engine.py --sim verilator --expiries 3 --steps 12 --damping 2
+----------------------------------------------------------------------------------------------------
+tb_engine: step 1 at clock 69052
+tb_engine: step 2 at clock 89105
+tb_engine: step 3 at clock 110950
+tb_engine: step 4 at clock 132795
+tb_engine: step 5 at clock 154640
+tb_engine: step 6 at clock 176485
+tb_engine: step 7 at clock 198330
+tb_engine: step 8 at clock 246423
+tb_engine: step 9 at clock 284834
+tb_engine: step 10 at clock 323245
+tb_engine: step 11 at clock 361656
+tb_engine: step 12 at clock 400067
+tb_engine: step 13 at clock 438478
+tb_engine: step 14 at clock 487127
+tb_engine: step 15 at clock 525538
+tb_engine: step 16 at clock 574177
+tb_engine: step 17 at clock 612588
+engine (btc_2026-10-11, fine, leverage on, 4 segments, 17 steps): 84/84 prices and 256/256 rows of the final marginal equal the model's; status 0x12 (model: sat 0, lev 1, builder err 0) ok; id 4c535632
+  610820 clocks (35931 a step, 12.2 ms at 50 MHz; the simulated device's count agrees); simulated in 2 s, model 3 s
+PASS
+
+====================================================================================================
+rtl-engine-heston: $ python3 -s lsv/tb/run_engine.py --sim verilator --expiries 3 --steps 10 --damping 2 --lev 0 --profile coarse
+----------------------------------------------------------------------------------------------------
+tb_engine: step 1 at clock 36744
+tb_engine: step 2 at clock 53312
+tb_engine: step 3 at clock 96128
+tb_engine: step 4 at clock 129262
+tb_engine: step 5 at clock 162396
+tb_engine: step 6 at clock 195530
+tb_engine: step 7 at clock 228664
+tb_engine: step 8 at clock 272036
+tb_engine: step 9 at clock 305170
+tb_engine: step 10 at clock 348532
+engine (btc_2026-10-11, coarse, leverage off, 4 segments, 10 steps): 84/84 prices and 256/256 rows of the final marginal equal the model's; status 0x02 (model: sat 0, lev 0, builder err 0) ok; id 4c535632
+  348090 clocks (34809 a step, 7.0 ms at 50 MHz; the simulated device's count agrees); simulated in 1 s, model 1 s
+PASS
+
+====================================================================================================
+rtl-engine-douglas: $ python3 -s lsv/tb/run_engine.py --sim verilator --expiries 2 --steps 8 --damping 2 --mode douglas
+----------------------------------------------------------------------------------------------------
+tb_engine: step 1 at clock 58712
+tb_engine: step 2 at clock 78765
+tb_engine: step 3 at clock 100610
+tb_engine: step 4 at clock 122455
+tb_engine: step 5 at clock 144300
+tb_engine: step 6 at clock 166145
+tb_engine: step 7 at clock 187990
+tb_engine: step 8 at clock 209835
+tb_engine: step 9 at clock 231680
+tb_engine: step 10 at clock 263207
+tb_engine: step 11 at clock 285052
+tb_engine: step 12 at clock 306897
+tb_engine: step 13 at clock 328742
+tb_engine: step 14 at clock 350587
+tb_engine: step 15 at clock 382670
+engine (btc_2026-10-11, fine, leverage on, 3 segments, 15 steps): 57/57 prices and 256/256 rows of the final marginal equal the model's; status 0x02 (model: sat 0, lev 0, builder err 0) ok; id 4c535632
+  381650 clocks (25443 a step, 7.6 ms at 50 MHz; the simulated device's count agrees); simulated in 1 s, model 2 s
+PASS
+
+====================================================================================================
+rtl-engine-eth: $ python3 -s lsv/tb/run_engine.py --sim verilator --chain eth_2026-10-11 --profile coarse --expiries 4 --steps 14 --damping 2
+----------------------------------------------------------------------------------------------------
+tb_engine: step 1 at clock 79352
+tb_engine: step 2 at clock 99405
+tb_engine: step 3 at clock 147498
+tb_engine: step 4 at clock 185909
+tb_engine: step 5 at clock 224320
+tb_engine: step 6 at clock 262731
+tb_engine: step 7 at clock 301142
+tb_engine: step 8 at clock 339553
+tb_engine: step 9 at clock 388252
+tb_engine: step 10 at clock 426663
+tb_engine: step 11 at clock 475302
+tb_engine: step 12 at clock 513713
+tb_engine: step 13 at clock 562342
+tb_engine: step 14 at clock 600753
+engine (eth_2026-10-11, coarse, leverage on, 5 segments, 14 steps): 107/107 prices and 256/256 rows of the final marginal equal the model's; status 0x02 (model: sat 0, lev 0, builder err 0) ok; id 4c535632
+  598197 clocks (42728 a step, 12.0 ms at 50 MHz; the simulated device's count agrees); simulated in 2 s, model 2 s
+PASS
+
+====================================================================================================
+rtl-engine-second: $ python3 -s lsv/tb/run_engine.py --sim verilator --expiries 3 --steps 12 --second 0.00995 --down -0.06 --up 0.08 --moving
+----------------------------------------------------------------------------------------------------
+... (5 earlier lines in lsv/build/logs/rtl-engine-second.log)
+tb_engine: step 6 at clock 275929
+tb_engine: step 7 at clock 314340
+tb_engine: step 8 at clock 352751
+tb_engine: step 9 at clock 391162
+tb_engine: step 10 at clock 429573
+tb_engine: step 11 at clock 467984
+tb_engine: step 12 at clock 506395
+tb_engine: step 13 at clock 544806
+tb_engine: step 14 at clock 583217
+tb_engine: step 15 at clock 621628
+tb_engine: step 16 at clock 660039
+tb_engine: step 17 at clock 698450
+tb_engine: step 18 at clock 736861
+tb_engine: step 19 at clock 775272
+tb_engine: step 20 at clock 813683
+tb_engine: step 21 at clock 852094
+tb_engine: step 22 at clock 890505
+tb_engine: step 23 at clock 971730
+tb_engine: step 24 at clock 1043273
+tb_engine: step 25 at clock 1114816
+tb_engine: step 26 at clock 1186359
+tb_engine: step 27 at clock 1257902
+tb_engine: step 28 at clock 1329445
+tb_engine: step 29 at clock 1411236
+tb_engine: step 30 at clock 1482779
+tb_engine: step 31 at clock 1564560
+tb_engine: step 32 at clock 1636103
+engine (btc_2026-10-11, fine, leverage on, second density from row 138 (barrier rows 86, 175 .. (89, 172)), 4 segments, 32 steps): 87/87 prices and 256/256 rows of the final marginal equal the model's; status 0x02 (model: sat 0, lev 0, builder err 0) ok; id 4c535632
+  1634297 clocks (51072 a step, 32.7 ms at 50 MHz; the simulated device's count agrees); simulated in 6 s, model 7 s
+PASS
+
+====================================================================================================
+rtl-engine-second-c: $ python3 -s lsv/tb/run_engine.py --sim verilator --chain eth_2026-10-11 --profile coarse --expiries 4 --steps 14 --damping 2 --second 0.0198 --down -0.3 --up 0.25 --moving
+----------------------------------------------------------------------------------------------------
+tb_engine: step 1 at clock 95976
+tb_engine: step 2 at clock 132595
+tb_engine: step 3 at clock 171006
+tb_engine: step 4 at clock 209417
+tb_engine: step 5 at clock 247828
+tb_engine: step 6 at clock 286239
+tb_engine: step 7 at clock 367464
+tb_engine: step 8 at clock 439007
+tb_engine: step 9 at clock 510550
+tb_engine: step 10 at clock 582093
+tb_engine: step 11 at clock 653636
+tb_engine: step 12 at clock 725179
+tb_engine: step 13 at clock 807020
+tb_engine: step 14 at clock 878563
+tb_engine: step 15 at clock 960344
+tb_engine: step 16 at clock 1031887
+tb_engine: step 17 at clock 1113658
+tb_engine: step 18 at clock 1185201
+engine (eth_2026-10-11, coarse, leverage on, second density from row 132 (barrier rows 77, 172 .. (81, 168)), 5 segments, 18 steps): 111/111 prices and 256/256 rows of the final marginal equal the model's; status 0x02 (model: sat 0, lev 0, builder err 0) ok; id 4c535632
+  1182597 clocks (65700 a step, 23.7 ms at 50 MHz; the simulated device's count agrees); simulated in 4 s, model 5 s
+PASS
+
+====================================================================================================
+rtl-engine-second-d: $ python3 -s lsv/tb/run_engine.py --sim verilator --expiries 2 --steps 8 --mode douglas --second 0.0198 --down -0.05
+----------------------------------------------------------------------------------------------------
+... (20 earlier lines in lsv/build/logs/rtl-engine-second-d.log)
+tb_engine: step 21 at clock 841744
+tb_engine: step 22 at clock 880155
+tb_engine: step 23 at clock 918566
+tb_engine: step 24 at clock 956977
+tb_engine: step 25 at clock 995388
+tb_engine: step 26 at clock 1033799
+tb_engine: step 27 at clock 1072210
+tb_engine: step 28 at clock 1110621
+tb_engine: step 29 at clock 1149032
+tb_engine: step 30 at clock 1187443
+tb_engine: step 31 at clock 1225854
+tb_engine: step 32 at clock 1264265
+tb_engine: step 33 at clock 1302676
+tb_engine: step 34 at clock 1341087
+tb_engine: step 35 at clock 1379498
+tb_engine: step 36 at clock 1417909
+tb_engine: step 37 at clock 1456320
+tb_engine: step 38 at clock 1494731
+tb_engine: step 39 at clock 1533142
+tb_engine: step 40 at clock 1571553
+tb_engine: step 41 at clock 1609964
+tb_engine: step 42 at clock 1658057
+tb_engine: step 43 at clock 1696468
+tb_engine: step 44 at clock 1734879
+tb_engine: step 45 at clock 1773290
+tb_engine: step 46 at clock 1811701
+tb_engine: step 47 at clock 1860360
+engine (btc_2026-10-11, fine, leverage on, second density from row 147 (barrier rows 90, None), 3 segments, 47 steps): 59/59 prices and 256/256 rows of the final marginal equal the model's; status 0x02 (model: sat 0, lev 0, builder err 0) ok; id 4c535632
+  1859312 clocks (39560 a step, 37.2 ms at 50 MHz; the simulated device's count agrees); simulated in 7 s, model 8 s
+PASS
+
+====================================================================================================
+rtl-engine-second-f: $ python3 -s lsv/tb/run_engine.py --sim verilator --expiries 3 --steps 24 --second 0.00995 --down -0.06 --up 0.08 --moving --absorb 2,3
+----------------------------------------------------------------------------------------------------
+... (5 earlier lines in lsv/build/logs/rtl-engine-second-f.log)
+tb_engine: step 6 at clock 275929
+tb_engine: step 7 at clock 314340
+tb_engine: step 8 at clock 352751
+tb_engine: step 9 at clock 391162
+tb_engine: step 10 at clock 429573
+tb_engine: step 11 at clock 510798
+tb_engine: step 12 at clock 582341
+tb_engine: step 13 at clock 653884
+tb_engine: step 14 at clock 725427
+tb_engine: step 15 at clock 796970
+tb_engine: step 16 at clock 868513
+tb_engine: step 17 at clock 940056
+tb_engine: step 18 at clock 1011599
+tb_engine: step 19 at clock 1083142
+tb_engine: step 20 at clock 1154685
+tb_engine: step 21 at clock 1226228
+tb_engine: step 22 at clock 1297771
+tb_engine: step 23 at clock 1369314
+tb_engine: step 24 at clock 1440857
+tb_engine: step 25 at clock 1522648
+tb_engine: step 26 at clock 1594191
+tb_engine: step 27 at clock 1665734
+tb_engine: step 28 at clock 1737277
+tb_engine: step 29 at clock 1819058
+tb_engine: step 30 at clock 1890601
+tb_engine: step 31 at clock 1962144
+tb_engine: step 32 at clock 2033687
+engine (btc_2026-10-11, fine, leverage on, second density from row 138 (barrier rows 86, 175 .. (89, 172)), 4 segments, 32 steps): 87/87 prices and 256/256 rows of the final marginal equal the model's; status 0x12 (model: sat 0, lev 1, builder err 0) ok; id 4c535632
+  2031881 clocks (63496 a step, 40.6 ms at 50 MHz; the simulated device's count agrees); simulated in 7 s, model 9 s
+PASS
+
+====================================================================================================
+rtl-engine-full: $ python3 -s lsv/tb/run_engine.py --sim verilator --full --profile fine
+----------------------------------------------------------------------------------------------------
+engine (btc_2026-10-11, fine, leverage on, 7 segments, 120 steps): 184/184 prices and 256/256 rows of the final marginal equal the model's; status 0x02 (model: sat 0, lev 0, builder err 0) ok; id 4c535632
+  4676483 clocks (38971 a step, 93.5 ms at 50 MHz; the simulated device's count agrees); simulated in 20 s, model 25 s
+PASS
+
+====================================================================================================
+rtl-engine-full-c: $ python3 -s lsv/tb/run_engine.py --sim verilator --full --profile coarse --chain btc_2026-10-09
+----------------------------------------------------------------------------------------------------
+engine (btc_2026-10-09, coarse, leverage on, 12 segments, 200 steps): 249/249 prices and 256/256 rows of the final marginal equal the model's; status 0x02 (model: sat 0, lev 0, builder err 0) ok; id 4c535632
+  7845969 clocks (39230 a step, 156.9 ms at 50 MHz; the simulated device's count agrees); simulated in 35 s, model 46 s
+PASS
+
+====================================================================================================
+rtl-engine-full-2: $ python3 -s lsv/tb/run_engine.py --sim verilator --full --profile fine --second 0.00995
+----------------------------------------------------------------------------------------------------
+engine (btc_2026-10-11, fine, leverage on, second density from row 138 (barrier rows None, None), 7 segments, 124 steps): 190/190 prices and 256/256 rows of the final marginal equal the model's; status 0x02 (model: sat 0, lev 0, builder err 0) ok; id 4c535632
+  8739763 clocks (70482 a step, 174.8 ms at 50 MHz; the simulated device's count agrees); simulated in 39 s, model 38 s
+PASS
+
+====================================================================================================
+top: $ python3 -s lsv/tb/run_lsv_top.py
+----------------------------------------------------------------------------------------------------
+session: 6462 bytes to the device, 6783 back; 3 marches (443921, 145408, 443921 clocks; 18, 5, 18 steps; 408, 187 words), a reset while busy
+  reply bytes     : identical (6783 received, 6783 expected)
+  busy now: 1 after 4554 reply bytes / reset asserted while busy=1
+  TB_DONE
+  simulator 8.1s (verilator)
+PASS
+
+====================================================================================================
+host: $ python3 -s lsv/host/selftest_lsv.py
+----------------------------------------------------------------------------------------------------
+[ok  ] program words, fine, leverage, HV: 57 prices and the marginal as the model's, 514178 clocks, 782 words in 66 writes; flags: leverage at its bounds
+[ok  ] program words, coarse, no leverage: 84 prices and the marginal as the model's, 314956 clocks, 488 words in 90 writes; flags: none
+[ok  ] program words, fine, leverage, Douglas: 57 prices and the marginal as the model's, 381650 clocks, 782 words in 66 writes; flags: none
+[ok  ] program words, second density, moving barriers: 87 prices and the marginal as the model's, 1634297 clocks, 1175 words in 100 writes; flags: none
+[ok  ] the simulated device decodes the words of the last march as written
+[ok  ] ETH 11 Oct through the client = the model's chain: 360 quotes, 11 expiries: model - desk median 0.010, rms 0.025, max 0.12 vol pts (the 349 two-sided: rms 0.023, max 0.12); inside bid..ask 349/360 (desk 349); 2 marches, 322 steps, 12565295 clocks, 75.16 s on the link
+[ok  ] Heston fit on the engine runs: 31 marches of 30 steps, rms 0.85 vol pts over 192 quotes (251 s on the simulated link)
+[ok  ] greeks (3 expiries, 60 steps, 3 marches) = float64's: delta to 6.7e-08, gamma to 0.00 % (55 s)
+[ok  ] barrier option, 3 d double barrier 0.96 / 1.05, continuous (4 segments, 49 steps, 9 marches): the engine's corners = float64's to 3.3e-08 (control variate 1.8e-07); no-touch 0.8364 (at the absorbing steps 0.8811) (129 s)
+[ok  ] barrier option, 3 d down-and-out 0.96, daily fixings (5 segments, 60 steps, 5 marches): the engine's corners = float64's to 1.0e-08 (control variate 1.4e-07); no-touch 0.9476 (at the absorbing steps 0.9388) (89 s)
+[ok  ] an expiry 1.04 h away: marches ['short', 'fine', 'coarse']; the others' programs = those without it: True; the short march (17 steps, the shortest 2.08 min) through the client = the model (10 s)
+[ok  ] greeks with an expiry within hours: its starts bumped by 0.268 % (not 1 %), the short march's second density through the client = the model: True; a short march that cannot be built left out, its expiry nan and outside the statistics, the next one priced as ever: True (11 s)
+[ok  ] a chain whose mids zig-zag near the money (BTC 12 Oct 17:17): the 28-day barrier's march (400 steps) stable in float64: smallest mass -2.0e-13, leverage^2 0.31..352 (without the surface's floor on g: -8.9e-04, 0.001..2780) (3 s)
+[ok  ] fixing schedules: 54/54 awkward cases with every step >= 2.01 min and every fixing on a step end
+[ok  ] product checks: a clean result passes; a knock-out above its vanilla is an alert; an oversized control variate a warning; a jump with the stochastic part held a warning, with it refitted none
+[ok  ] the stochastic part's policy: held while a refit is not enough better (held 0.85, refit 0.85 vol pts), refitted past the threshold, every time with 'refit', and at the day's refit time (184 s)
+(913 s)
+PASS
+
+====================================================================================================
+board-script: $ python3 -s lsv/host/board_check_lsv.py --port sim --allow-sim --surfaces surface_eth_2026-10-11.json
+----------------------------------------------------------------------------------------------------
+LSV engine on the simulator: ID 0x4c535632, 50 MHz
+the model's 9 marches: 77 s in parallel
+surface_eth_2026-10-11.json fine: 168/168 prices, 256/256 rows equal the model's; flags none (as the model); 122 steps, 4719986 clocks = 94 ms; link 24.18 s (2248 words), model 27 s  PASS
+surface_eth_2026-10-11.json coarse: 192/192 prices, 256/256 rows equal the model's; flags none (as the model); 200 steps, 7845309 clocks = 157 ms; link 47.94 s (3393 words), model 48 s  PASS
+surface_eth_2026-10-11.json fine, second density from F (1 + 0.01): 168/168 prices, 256/256 rows equal the model's; flags none (as the model); 129 steps, 8931571 clocks = 179 ms; link 42.04 s (2257 words), model 42 s  PASS
+surface_eth_2026-10-11.json coarse, second density from F (1 - 0.01): 192/192 prices, 256/256 rows equal the model's; flags none (as the model); 200 steps, 14405445 clocks = 288 ms; link 75.81 s (3402 words), model 77 s  PASS
+surface_eth_2026-10-11.json 28 d barrier option, vanilla march: 3/3 prices, 256/256 rows equal the model's; flags none (as the model); 130 steps, 4911023 clocks = 98 ms; link 28.31 s (1642 words), model 29 s  PASS
+surface_eth_2026-10-11.json 28 d barrier option, ko march rows 74..74, 178..177: 4/4 prices, 256/256 rows equal the model's; flags none (as the model); 130 steps, 8986269 clocks = 180 ms; link 43.34 s (1656 words), model 44 s  PASS
+surface_eth_2026-10-11.json 28 d barrier option, ko march rows 74..74, 179..178: 4/4 prices, 256/256 rows equal the model's; flags none (as the model); 130 steps, 8986269 clocks = 180 ms; link 43.30 s (1656 words), model 43 s  PASS
+surface_eth_2026-10-11.json 28 d barrier option, cv march rows 74..74, 178..177: 4/4 prices, 256/256 rows equal the model's; flags none (as the model); 130 steps, 8238010 clocks = 165 ms; link 40.14 s (149 words), model 42 s  PASS
+surface_eth_2026-10-11.json 20 d barrier, daily fixings, ko march (12 segments, 11 absorbing): 3/3 prices, 256/256 rows equal the model's; flags none (as the model); 134 steps, 9476819 clocks = 190 ms; link 43.57 s (1703 words), model 45 s  PASS
+PASS

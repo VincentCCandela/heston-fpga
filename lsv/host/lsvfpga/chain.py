@@ -1,0 +1,108 @@
+"""A chain priced by the LSV engine: its marches (lsv_float.plan) on a device, the implied vol of every quote,
+and the comparison with the desk surface's marks and the quotes' bid and ask.
+
+    res = price_surface(client, surf, sv)          # surf: smiles.Surface, sv: lsv_float.SvParams
+    res.iv[n], res.desk[n]                          # per expiry n, per quote: the model's and the desk's vol
+    res.summary()
+
+The host's part is the words of each march (lsv_fixed.make_program: the schedule, the slices of the desk
+surface at the grid's nodes, the quotes' interpolation weights) and the implied vols of the prices that come
+back; the engine does the march, the leverage and the prices.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import List, Optional
+
+import numpy as np
+
+from . import _MODEL  # noqa: F401  (model path)
+from .client import LsvClient, MarchResult
+
+import lsv_fixed as fx
+import lsv_float as lf
+import smiles
+
+
+@dataclass
+class ChainResult:
+    T: np.ndarray
+    k: List[np.ndarray]                  # per expiry: the quotes' log-moneyness
+    call: List[np.ndarray]
+    price: List[np.ndarray]              # normalised by the forward
+    iv: List[np.ndarray]                 # the model's implied vols
+    desk: List[np.ndarray]               # the desk surface's marks
+    bid: List[np.ndarray]
+    ask: List[np.ndarray]
+    runs: List[MarchResult] = field(default_factory=list)
+    unpriced: List[int] = field(default_factory=list)    # expiries no march priced (lsv_float.unpriced): nan
+
+    def stats(self, two_sided: bool = False):
+        """|model - desk| in vol points (median, rms, max), and the quotes inside bid..ask: the model's, the
+        desk's, all; over the priced expiries.  two_sided: only the quotes with a bid as well as an ask (an expiry
+        within hours has mostly asks alone, far out in the wings: tiny prices where the grid's resolution, not the
+        model, shows)."""
+        sel = [(np.isfinite(b) if two_sided else np.ones(len(b), dtype=bool)) & (n not in self.unpriced)
+               for n, b in enumerate(self.bid)]
+        e = np.concatenate([((a - b) * 100)[m] for a, b, m in zip(self.iv, self.desk, sel)])
+        ins = sum(int(((v >= b - 1e-12) & (v <= a + 1e-12))[m].sum()) for v, b, a, m in zip(self.iv, self.bid, self.ask, sel))
+        dins = sum(int(((v >= b - 1e-12) & (v <= a + 1e-12))[m].sum()) for v, b, a, m in zip(self.desk, self.bid, self.ask, sel))
+        return (float(np.nanmedian(np.abs(e))), float(np.sqrt(np.nanmean(e * e))), float(np.nanmax(np.abs(e))),
+                ins, dins, len(e))
+
+    def summary(self) -> str:
+        med, rms, mx, ins, dins, n = self.stats()
+        m2, r2, x2, i2, d2, n2 = self.stats(two_sided=True)
+        cyc = sum(r.cycles for r in self.runs)
+        sec = sum(r.seconds for r in self.runs)
+        return (f"{n} quotes, {len(self.T)} expiries: model - desk median {med:.3f}, rms {rms:.3f}, max {mx:.2f} "
+                f"vol pts (the {n2} two-sided: rms {r2:.3f}, max {x2:.2f}); inside bid..ask {ins}/{n} (desk {dins}); "
+                f"{len(self.runs)} marches, {sum(r.steps for r in self.runs)} steps, {cyc} clocks, {sec:.2f} s on the "
+                "link")
+
+
+def quotes_of(surf):
+    ks, cs, bid, ask = [], [], [], []
+    for n in range(len(surf.T)):
+        qs = [q for q in surf.quotes if q.n == n]
+        ks.append(np.array([q.k for q in qs]))
+        cs.append(np.array([q.call for q in qs]))
+        bid.append(np.array([q.bid_iv for q in qs]))
+        ask.append(np.array([q.ask_iv for q in qs]))
+    return ks, cs, bid, ask
+
+
+def programs(surf, sv: lf.SvParams, leverage: bool = True, fine_steps: Optional[int] = None,
+             coarse_steps: Optional[int] = None):
+    """[(march, program)]: the chain's marches (lsv_float.plan) as the engine runs them (none for an expiry
+    the plan leaves unpriced)."""
+    ks, cs, _, _ = quotes_of(surf)
+    out = []
+    kw = {}
+    if fine_steps:
+        kw["fine_steps"] = fine_steps
+    if coarse_steps:
+        kw["coarse_steps"] = coarse_steps
+    for mr in lf.plan(surf.T, p=sv, surf=surf if leverage else None, **kw):
+        g = lf.make_grid(mr.profile)
+        quotes = [[fx.make_quote(g, k, c) for k, c in zip(ks[n], cs[n])] for n in mr.expiries]
+        out.append((mr, fx.march_program(mr, sv, surf, quotes, leverage=leverage)))
+    return out
+
+
+def price_surface(cl: LsvClient, surf, sv: lf.SvParams, leverage: bool = True, fine_steps: Optional[int] = None,
+                  coarse_steps: Optional[int] = None) -> ChainResult:
+    T = surf.T
+    ks, cs, bid, ask = quotes_of(surf)
+    prices: List[np.ndarray] = [np.full(len(k), np.nan) for k in ks]
+    runs = []
+    progs = programs(surf, sv, leverage, fine_steps, coarse_steps)
+    for q, (mr, prog) in enumerate(progs):
+        res = cl.run(prog, rows=False, reuse=q > 0)
+        runs.append(res)
+        for r, n in enumerate(mr.expiries):
+            prices[n] = np.array(res.prices[r], dtype=np.float64) / 2.0 ** fx.RESF
+    iv = [smiles.implied_vol(prices[n], ks[n], T[n], cs[n]) for n in range(len(T))]
+    desk = [surf.iv(n, ks[n]) for n in range(len(T))]
+    return ChainResult(T=np.asarray(T), k=ks, call=cs, price=prices, iv=iv, desk=desk, bid=bid, ask=ask, runs=runs,
+                       unpriced=lf.unpriced([mr for mr, _ in progs], len(T)))
