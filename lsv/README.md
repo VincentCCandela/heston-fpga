@@ -125,12 +125,14 @@ without the second density ("LSV1").
     tb/      a testbench and runner per unit, run_engine.py (the engine against run_program),
              run_lsv_top.py (serial pins), check_project.py, run_all.py
     host/    lsvfpga/ (program words, simulated device, session, client, chain, Heston fit, products, the
-             products' checks, mail), price_lsv.py, products_lsv.py (greeks, barrier options),
-             lsv_service.py (the desk service; lsvctl.sh starts, stops, installs and summarizes it;
-             run_summary.py, the run so far; lsv_mail.py, its e-mail; lsv_service.service, its systemd unit),
-             board_check_lsv.py, selftest_lsv.py, validate_products.py, validate_greeks.py, export_surface.py
-    docs/    design.md; service.md (running the service, viewing its results); products_validation.txt and
-             greeks_validation.txt (on the board); test_report.txt (run_all.py's last output)
+             products' checks, mail, paper trading on Deribit and Alpaca), price_lsv.py, products_lsv.py
+             (greeks, barrier options), lsv_service.py (the desk service; lsvctl.sh starts, stops, installs and
+             summarizes it; run_summary.py, the run so far; lsv_mail.py, its e-mail; lsv_service.service, its
+             systemd unit), paper.py (paper trading), board_check_lsv.py, selftest_lsv.py,
+             validate_products.py, validate_greeks.py, export_surface.py
+    docs/    design.md; service.md (running the service, viewing its results); paper.md (paper trading);
+             products_validation.txt and greeks_validation.txt (on the board); test_report.txt (run_all.py's
+             last output)
     data/    the saved desk surfaces (export_surface.py)
     quartus/ lsv_c5g.qpf/.qsf/.sdc
 
@@ -354,3 +356,20 @@ board reprogrammed under it, which comes up with zeros, is caught there, and the
 word.
 
 `host/lsv_service.service` is a systemd user unit for it; `lsvctl.sh install` installs it (`docs/service.md`).
+
+## Paper trading
+
+`host/paper.py` trades on paper, explained in [`docs/paper.md`](docs/paper.md):
+- **Crypto options on Deribit**, simulated here on Deribit's live market, with no account: its USDC-settled
+  options (0.01 BTC the minimum), its order book, fees, ticks and delivery prices, and an estimate of its margin.
+  Each position shows Deribit's marks next to the service's own.
+- **US stock options on Alpaca**, in Alpaca's own paper account, once its keys are in
+  `~/.config/lsv/alpaca.env` (`paper.py alpaca init` writes the file without them).
+
+The service looks at both accounts every cycle: it records them in `<dir>/paper/`, notifies fills and
+settlements, and raises an alert when the Deribit account falls below its maintenance margin.
+
+    python3 -s lsv/host/paper.py deribit init --cash 1000
+    python3 -s lsv/host/paper.py deribit chain BTC 23OCT26
+    python3 -s lsv/host/paper.py deribit spread BTC_USDC-23OCT26-86000-C BTC_USDC-23OCT26-87000-C 0.01
+    python3 -s lsv/host/paper.py deribit status

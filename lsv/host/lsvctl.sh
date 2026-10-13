@@ -65,6 +65,9 @@ EOF
     [ -f "$DIR/notifications.txt" ] && echo "notifications: $(grep -c '^==== ' "$DIR/notifications.txt") in" \
         "$DIR/notifications.txt (the last: $(grep '^==== ' "$DIR/notifications.txt" | tail -1 | cut -c6-))"
     [ -f "$DIR/summary.txt" ] && echo "the run so far: $DIR/summary.txt"
+    [ -f "$DIR/paper/equity.csv" ] && tail -1 "$DIR/paper/equity.csv" | awk -F, '{printf "paper (Deribit): equity %.2f USDC, P&L %+.2f, %d position(s), %d open order(s) (%s UTC)\n", $4, $5, $10, $11, substr($1, 12, 5)}'
+    [ -f "$DIR/paper/alpaca_equity.csv" ] && tail -1 "$DIR/paper/alpaca_equity.csv" | awk -F, '{printf "paper (Alpaca): equity %.2f USD, %d position(s), %d open order(s) (%s UTC)\n", $2, $7, $8, substr($1, 12, 5)}'
+    return 0
 }
 
 start() {

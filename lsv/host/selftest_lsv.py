@@ -33,6 +33,7 @@
 """
 from __future__ import annotations
 
+import math
 import os
 import sys
 import time
@@ -472,6 +473,251 @@ def policy_checks(cl) -> bool:
     return good
 
 
+class FakeDeribit:
+    """Deribit's public API, made up: three BTC_USDC calls, their books and tickers, delivery prices."""
+
+    def __init__(self):
+        import datetime as dt
+        self.dt = dt
+        exp = lambda d: int(dt.datetime(2026, 10, d, 8, tzinfo=dt.timezone.utc).timestamp() * 1000)   # noqa: E731
+        base = dict(kind="option", settlement_currency="USDC", option_type="call", price_index="btc_usdc",
+                    min_trade_amount=0.01, tick_size=5.0, tick_size_steps=[dict(above_price=1000.0, tick_size=20.0)],
+                    taker_commission=0.0003, maker_commission=0.0003)
+        self.inst = {"BTC_USDC-23OCT26-86000-C": dict(base, strike=86000.0, expiration_timestamp=exp(23),
+                                                      settlement_period="week"),
+                     "BTC_USDC-23OCT26-87000-C": dict(base, strike=87000.0, expiration_timestamp=exp(23),
+                                                      settlement_period="week"),
+                     "BTC_USDC-14OCT26-84000-C": dict(base, strike=84000.0, expiration_timestamp=exp(14),
+                                                      settlement_period="day")}
+        self.books = {"BTC_USDC-23OCT26-86000-C": dict(bids=[[815.0, 0.005], [810.0, 1.0]], asks=[[845.0, 1.0]]),
+                      "BTC_USDC-23OCT26-87000-C": dict(bids=[[630.0, 1.0]], asks=[[640.0, 1.0]]),
+                      "BTC_USDC-14OCT26-84000-C": dict(bids=[[300.0, 1.0]], asks=[[320.0, 1.0]])}
+        self.marks = {"BTC_USDC-23OCT26-86000-C": 825.0, "BTC_USDC-23OCT26-87000-C": 635.0,
+                      "BTC_USDC-14OCT26-84000-C": 310.0}
+        self.S, self.index, self.delivery = 83396.65, 83000.0, {}
+
+    def instrument(self, name):
+        from lsvfpga import paper as pp
+        if name not in self.inst:
+            raise pp.PaperError(f"no {name}")
+        return self.inst[name]
+
+    def book(self, name, depth=20):
+        return self.books[name]
+
+    def ticker(self, name):
+        b = self.books[name]
+        return dict(best_bid_price=b["bids"][0][0] if b["bids"] else 0, best_bid_amount=b["bids"][0][1] if b["bids"] else 0,
+                    best_ask_price=b["asks"][0][0] if b["asks"] else 0, best_ask_amount=b["asks"][0][1] if b["asks"] else 0,
+                    mark_price=self.marks[name], index_price=self.index, underlying_price=self.S, greeks={})
+
+    def delivery_price(self, index, day, now=None):
+        return self.delivery.get(day.isoformat())
+
+
+def paper_checks() -> bool:
+    """Paper trading on Deribit (lsvfpga/paper.py) against a made-up market: the book walked, Deribit's fees and
+    minimums, the margin estimate and a refusal, an order of two legs done whole or not at all, limit orders
+    (waiting, filled once the bid reaches them, marketable at once), settlement at the delivery price (a weekly
+    option's delivery fee, a daily one's none), the accounting identity, a look's records and margin alert, and the
+    service's own marks from latest_<CUR>.json."""
+    import datetime as dt
+    import json
+    import tempfile
+    from lsvfpga import paper as pp
+    d = tempfile.mkdtemp(prefix="lsv-paper-")
+    m = FakeDeribit()
+    now = dt.datetime(2026, 10, 13, 6, 0, tzinfo=dt.timezone.utc)
+    A, B, C = "BTC_USDC-23OCT26-86000-C", "BTC_USDC-23OCT26-87000-C", "BTC_USDC-14OCT26-84000-C"
+    fails = []
+
+    def check(cond, what):
+        if not cond:
+            fails.append(what)
+    acct = pp.Account.create(d, 1000.0, now)
+    # amounts: whole multiples of 0.01 BTC
+    for bad in (0.005, 0.015):
+        try:
+            acct.trade(m, [("sell", A, bad)], now)
+            fails.append(f"{bad} BTC accepted")
+        except pp.PaperError:
+            pass
+    # a sale walks the bids: 0.005 at 815 and 0.005 at 810; Deribit's fee 0.03 % of the index, at most 12.5 %
+    acct.trade(m, [("sell", A, 0.01)], now)
+    p = acct.positions[A]
+    fee1 = min(0.0003 * 83000 * 0.01, 0.125 * 812.5 * 0.01)
+    check(abs(p["avg_price"] - 812.5) < 1e-9 and abs(p["amount"] + 0.01) < 1e-12, "the walk of the bids")
+    check(abs(acct.s["cash"] - (1000 + 8.125 - fee1)) < 1e-9 and abs(fee1 - 0.249) < 1e-9, "cash and fee of a sale")
+    # the margin estimate: max(0.15 S - OTM, 0.10 S) + mark, maintenance 0.075 S + mark
+    im, mm = pp.margin(-0.01, 86000, True, m.S, 825.0)
+    check(abs(im - 0.01 * (0.15 * m.S - (86000 - m.S) + 825)) < 1e-9 and abs(mm - 0.01 * (0.075 * m.S + 825)) < 1e-9,
+          "the margin estimate")
+    # two legs, whole or not at all: with no asks for the second, nothing is booked
+    m.books[B]["asks"], keep_cash = [], acct.s["cash"]
+    try:
+        acct.trade(m, [("sell", A, 0.01), ("buy", B, 0.01)], now)
+        fails.append("a leg without a book accepted")
+    except pp.PaperError:
+        pass
+    check(acct.s["cash"] == keep_cash and abs(acct.positions[A]["amount"] + 0.01) < 1e-12, "the legs not both done")
+    m.books[B]["asks"] = [[640.0, 1.0]]
+    acct.trade(m, [("buy", B, 0.01)], now)
+    # a limit order waits below the market, fills at its price once the bid reaches it; a marketable one at once
+    out = acct.place(m, "sell", B, 0.01, 700.0, now=now)
+    check(len(acct.orders) == 1 and "waiting" in out[0], "a limit order waits")
+    try:
+        acct.place(m, "sell", B, 0.01, 702.5, now=now)
+        fails.append("a price off the tick accepted")
+    except pp.PaperError:
+        pass
+    m.books[B]["bids"] = [[705.0, 1.0]]
+    ev, _ = acct.catch_up(m, now + dt.timedelta(minutes=5))
+    last = list(csv_rows(os.path.join(d, "paper", "trades.csv")))[-1]
+    check(len(acct.orders) == 0 and len(ev) == 1 and "filled" in ev[0] and B not in acct.positions
+          and last["kind"] == "limit" and float(last["price"]) == 700.0, "a limit order filled at its price")
+    out = acct.place(m, "buy", B, 0.01, 800.0, now=now)          # the ask (640) is below: it trades now, at 640
+    check(abs(acct.positions[B]["amount"] - 0.01) < 1e-12 and abs(acct.positions[B]["avg_price"] - 640) < 1e-9,
+          "a marketable limit order trades at the market's price")
+    # the identity: equity - start = realized + unrealized - fees
+    v = acct.value(m, now, with_ours=False)
+    unreal = sum(r["pnl_mark"] for r in v["rows"])
+    check(abs(v["equity"] - 1000 - (acct.s["realized"] + unreal - acct.s["fees"])) < 1e-9, "the accounting identity")
+    # a margin refusal: 50 USDC cannot carry a short 0.01 BTC call
+    d2 = tempfile.mkdtemp(prefix="lsv-paper-")
+    a2 = pp.Account.create(d2, 50.0, now)
+    try:
+        a2.trade(m, [("sell", A, 0.01)], now)
+        fails.append("a sale without the margin accepted")
+    except pp.PaperError as e:
+        check("not enough margin" in str(e), "the margin refusal's words")
+    # a daily option, then settlement at the delivery price
+    acct.trade(m, [("sell", C, 0.01)], now)
+    m.delivery = {"2026-10-14": 84500.0}
+    fees_before, cash_before = acct.s["fees"], acct.s["cash"]
+    ev, waiting = acct.catch_up(m, dt.datetime(2026, 10, 14, 9, 0, tzinfo=dt.timezone.utc))
+    check(C not in acct.positions and abs(acct.s["cash"] - (cash_before - 0.01 * 500)) < 1e-9
+          and acct.s["fees"] == fees_before, "a daily option settled without a delivery fee")
+    later = dt.datetime(2026, 10, 23, 8, 10, tzinfo=dt.timezone.utc)
+    ev, waiting = acct.catch_up(m, later)
+    check(set(waiting) == {A, B} and A in acct.positions, "an expiry waits for its delivery price")
+    m.delivery["2026-10-23"] = 86500.0
+    fees_before, cash_before = acct.s["fees"], acct.s["cash"]
+    ev, waiting = acct.catch_up(m, later)
+    dfee = min(0.00015 * 86500 * 0.01, 0.125 * 500 * 0.01)
+    check(not acct.positions and abs(acct.s["cash"] - (cash_before - 0.01 * 500 - dfee)) < 1e-9
+          and abs(acct.s["fees"] - fees_before - dfee) < 1e-12 and len(ev) == 2, "a weekly option's settlement")
+    check(abs(acct.s["cash"] - 1000 - (acct.s["realized"] - acct.s["fees"])) < 1e-9, "the identity after expiry")
+    # a look: its records, and the alert below the maintenance margin
+    d3 = tempfile.mkdtemp(prefix="lsv-paper-")
+    a3 = pp.Account.create(d3, 120.0, now)
+    a3.trade(m, [("sell", A, 0.01)], now)
+    lk = pp.look(d3, m, now)
+    check(lk.alert is None and os.path.exists(os.path.join(d3, "paper", "equity.csv")), "a look's records")
+    m.marks[A] = 6000.0
+    lk = pp.look(d3, m, now)
+    check(lk.alert is not None and "maintenance" in lk.alert, "the alert below the maintenance margin")
+    rows = list(csv_rows(os.path.join(d3, "paper", "marks.csv")))
+    check(len(rows) == 2 and rows[-1]["instrument"] == A, "marks.csv")
+    # the service's marks: exact at a listed strike (the LSV's price), between two by the vols
+    q = lambda K, k, iv, lp: dict(instrument=f"BTC-23OCT26-{K}-C", expiry_utc="2026-10-23T08:00:00Z",   # noqa: E731
+                                  T=10.0 / 365, k=k, type="call", desk_iv=iv, lsv_iv=iv + 0.001, lsv_price_fwd=lp)
+    F = 83400.0
+    tab = [q(K, math.log(K / F), iv, 0.01) for K, iv in ((86000, 0.33), (88000, 0.34))]
+    with open(os.path.join(d3, "latest_BTC.json"), "w") as f:
+        json.dump(dict(snapshot_utc="2026-10-13T06:00:00+00:00", lsv_ok=True, quotes_table=tab), f)
+    o = pp.our_marks(d3, A, now)
+    check(o is not None and abs(o["lsv"] - 0.01 * F) < 1e-6 and abs(o["F"] - F) < 1e-6
+          and abs(o["desk"] - pp.black(F, 86000, 10 / 365, 0.33, True)) < 1e-9, "the service's marks, exact")
+    o = pp.our_marks(d3, B, now)
+    check(o is not None and o["desk"] is not None and pp.black(F, 87000, 10 / 365, 0.33, True) < o["desk"] <
+          pp.black(F, 87000, 10 / 365, 0.34, True), "the service's marks, between strikes")
+    check(pp.our_marks(d3, "BTC_USDC-23OCT26-90000-C", now)["desk"] is None, "no marks beyond the quotes")
+    good = not fails
+    print(f"[{'ok  ' if good else 'FAIL'}] paper trading on Deribit, made-up market: fills, fees, minimums, margin, "
+          f"limit orders, two legs whole, settlement, records, the service's marks" +
+          (f"; failed: {', '.join(fails)}" if fails else ""), flush=True)
+    return good
+
+
+def csv_rows(path):
+    import csv
+    with open(path, newline="") as f:
+        yield from csv.DictReader(f)
+
+
+def alpaca_checks() -> bool:
+    """The Alpaca paper client (lsvfpga/alpaca.py) against a made-up server: the key file (owner-only, keys left
+    empty), live trading refused, OCC symbols, the orders it sends (one leg; a spread as one "mleg" order), and a
+    look's records and the fills since the last one."""
+    import datetime as dt
+    import tempfile
+    from lsvfpga import alpaca as ap
+    fails = []
+
+    def check(cond, what):
+        if not cond:
+            fails.append(what)
+    d = tempfile.mkdtemp(prefix="lsv-alpaca-")
+    path = os.path.join(d, "alpaca.env")
+    ap.init(path)
+    check(os.stat(path).st_mode & 0o077 == 0, "the key file owner-only")
+    check(ap.ready(ap.load(path)) is not None, "empty keys reported")
+    os.chmod(path, 0o644)
+    try:
+        ap.load(path)
+        fails.append("a key file others can read accepted")
+    except ap.AlpacaError:
+        pass
+    cfg = dict(ALPACA_KEY_ID="k", ALPACA_SECRET_KEY="s")
+    try:
+        ap.Alpaca(cfg, trading="https://api.alpaca.markets")
+        fails.append("the live endpoint accepted")
+    except ap.AlpacaError:
+        pass
+    check(ap.occ("AAPL", dt.date(2026, 10, 23), True, 252.5) == "AAPL261023C00252500" and
+          ap.parse_occ("SPY261023P00600000") == ("SPY", dt.date(2026, 10, 23), False, 600.0), "OCC symbols")
+    sent = []
+    fills = [dict(side="sell", qty="1", symbol="AAPL261023C00260000", price="1.25",
+                  transaction_time="2026-10-13T14:31:00Z")]
+
+    def transport(method, url, body):
+        sent.append((method, url, body))
+        if url.endswith("/v2/account"):
+            return 200, dict(equity="100000", last_equity="99990", cash="100125", long_market_value="0",
+                             short_market_value="-125", options_buying_power="99000")
+        if url.endswith("/v2/positions"):
+            return 200, [dict(symbol="AAPL261023C00260000", qty="-1", avg_entry_price="1.25", current_price="1.30",
+                              market_value="-130", unrealized_pl="-5")]
+        if "/v2/orders" in url and method == "GET":
+            return 200, []
+        if "/v2/account/activities/FILL" in url:
+            return 200, fills
+        if url.endswith("/v2/orders") and method == "POST":
+            return 200, dict(id="abc", status="accepted", **{k: v for k, v in body.items() if k != "legs"})
+        return 404, dict(message="not found")
+    api = ap.Alpaca(cfg, transport=transport)
+    api.submit(ap.single("AAPL261023C00260000", "sell", 1, 1.25))
+    o = sent[-1][2]
+    check(o == dict(symbol="AAPL261023C00260000", qty="1", side="sell", type="limit", time_in_force="day",
+                    limit_price="1.25"), "a one-leg order's fields")
+    api.submit(ap.spread("AAPL261023C00260000", "AAPL261023C00265000", 2, -0.80))
+    o = sent[-1][2]
+    check(o["order_class"] == "mleg" and o["qty"] == "2" and o["limit_price"] == "-0.80" and
+          [(l_["side"], l_["position_intent"]) for l_ in o["legs"]] == [("sell", "sell_to_open"), ("buy", "buy_to_open")],
+          "a spread as one mleg order")
+    line, ev = ap.look(d, api, dt.datetime(2026, 10, 13, 14, 0, tzinfo=dt.timezone.utc))
+    check(not ev and "equity 100,000.00" in line, "the first look")
+    line, ev = ap.look(d, api, dt.datetime(2026, 10, 13, 14, 35, tzinfo=dt.timezone.utc))
+    check(len(ev) == 1 and "AAPL261023C00260000" in ev[0], "the fills since the last look")
+    check(len(list(csv_rows(os.path.join(d, "paper", "alpaca_equity.csv")))) == 2 and
+          len(list(csv_rows(os.path.join(d, "paper", "alpaca_positions.csv")))) == 2, "the look's records")
+    good = not fails
+    print(f"[{'ok  ' if good else 'FAIL'}] paper trading on Alpaca, made-up server: the key file, live refused, OCC "
+          f"symbols, the orders sent, a look's records and fills" + (f"; failed: {', '.join(fails)}" if fails else ""),
+          flush=True)
+    return good
+
+
 def main():
     t0 = time.time()
     ok = True
@@ -538,6 +784,8 @@ def main():
     ok &= zigzag_checks()
     ok &= fixing_and_check_checks()
     ok &= policy_checks(cl)
+    ok &= paper_checks()
+    ok &= alpaca_checks()
     print(f"({time.time() - t0:.0f} s)")
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)

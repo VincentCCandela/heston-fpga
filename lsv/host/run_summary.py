@@ -139,6 +139,7 @@ def summarize(d: str, every_min: float = 5.0) -> str:
                     out.append(f"    {r['product']:42s} {r['dynamics']:16s} {_f(r['no_touch_delta']):+8.4f} "
                                f"{_f(r['no_touch_gamma']):+9.3f}")
         out.append("")
+    out += paper_lines(d)
     try:
         used = sum(os.path.getsize(os.path.join(a, f)) for a, _, fs in os.walk(d) for f in fs)
         free = shutil.disk_usage(d).free
@@ -150,6 +151,25 @@ def summarize(d: str, every_min: float = 5.0) -> str:
         n = sum(1 for line in open(note) if line.startswith("==== "))
         out.append(f"Notifications: {n} in {note}.")
     return "\n".join(out) + "\n"
+
+
+def paper_lines(d: str) -> List[str]:
+    """The paper accounts (paper.py): the Deribit one simulated by the service, Alpaca's own."""
+    out = []
+    eq = _rows(os.path.join(d, "paper", "equity.csv"))
+    if eq:
+        last, tr = eq[-1], _rows(os.path.join(d, "paper", "trades.csv"))
+        out.append(f"Paper trading on Deribit (simulated, USDC): equity {float(last['equity']):,.2f}, P&L "
+                   f"{float(last['pnl']):+,.2f} (realized {float(last['realized']):+,.2f}, fees {float(last['fees']):.2f}), "
+                   f"lowest equity {min(float(r['equity']) for r in eq):,.2f}; {last['positions']} positions, "
+                   f"{last['open_orders']} open orders; {len(tr)} fills and settlements since {eq[0]['time_utc'][:10]}")
+    al = _rows(os.path.join(d, "paper", "alpaca_equity.csv"))
+    if al:
+        e0, e1 = float(al[0]["equity"] or 0), float(al[-1]["equity"] or 0)
+        out.append(f"Paper trading on Alpaca (its paper account, USD): equity {e1:,.2f} ({e1 - e0:+,.2f} since "
+                   f"{al[0]['time_utc'][:16].replace('T', ' ')} UTC); {al[-1]['positions']} positions, "
+                   f"{al[-1]['open_orders']} open orders")
+    return out + [""] if out else out
 
 
 def write(d: str, every_min: float = 5.0) -> str:

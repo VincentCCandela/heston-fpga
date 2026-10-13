@@ -44,6 +44,8 @@ Rules (level: alert or warn):
            would need steps shorter than the engine's: the desk surface's marks only)
     alert  (products) a price outside its static bounds; the engine's marches not float64's; a Monte Carlo far off
     note   the stochastic part was refitted (why, and by how much it fits better)
+    alert  (paper) the Deribit paper account below its maintenance margin (paper.py; its fills and settlements
+           are notified, as are the Alpaca paper account's fills)
 
 A failed currency does not stop the others or the next cycle.  The board is reconnected after a link error.
 """
@@ -71,7 +73,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from lsvfpga import program as pg, session  # noqa: E402
-from lsvfpga import checks, mail, products as prd  # noqa: E402
+from lsvfpga import alpaca as alp, checks, mail, paper, products as prd  # noqa: E402
 from lsvfpga.calib import HOLD_THRESHOLD, POLICIES, REFIT_AT, HestonState, update_heston  # noqa: E402
 from lsvfpga.chain import price_surface  # noqa: E402
 from lsvfpga.client import LsvClient  # noqa: E402
@@ -718,6 +720,7 @@ class Service:
                         self.log(f"{cur}: unexpected error\n{traceback.format_exc()}")
             finally:
                 self.release()
+            self.paper_look()
             if self.mailer is not None:
                 self.mailer.end_cycle()
             if a.summary_every and self.cycle % a.summary_every == 0:
@@ -734,6 +737,33 @@ class Service:
             # at least a second without the board, even after an overrun: a tool waiting for it (session.connect
             # polls its lock five times a second) gets it before the next cycle takes it again
             time.sleep(max(1.0, a.every * 60.0 - took))
+
+    def paper_look(self):
+        """The paper accounts (paper.py, lsv/docs/paper.md): the Deribit one, simulated here, settled, filled and
+        valued at the market, its records in <dir>/paper/; Alpaca's own paper account recorded there, when its keys
+        are set.  Fills and settlements are notified; an account below the maintenance margin is an alert."""
+        if paper.exists(self.dir):
+            try:
+                lk = paper.look(self.dir)
+                self.log(lk.line)
+                for e in lk.events:
+                    self.log(f"paper: {e}")
+                if lk.events and self.mailer is not None:
+                    self.mailer.send(f"LSV paper (Deribit): {len(lk.events)} event{'s' if len(lk.events) > 1 else ''}",
+                                     "\n".join(lk.events) + "\n\n" + lk.line + "\n")
+                if lk.alert:
+                    self.raise_("alert", "PAPER", lk.alert, [])
+            except Exception as e:                     # the paper account never stops the service
+                self.log(f"paper (Deribit): {e!r}")
+        if alp.ready() is None:
+            try:
+                line, events = alp.look(self.dir)
+                self.log(line)
+                if events and self.mailer is not None:
+                    self.mailer.send(f"LSV paper (Alpaca): {len(events)} fill{'s' if len(events) > 1 else ''}",
+                                     "\n".join(events) + "\n\n" + line + "\n")
+            except Exception as e:
+                self.log(f"paper (Alpaca): {e!r}")
 
     def serve(self, port: int):
         root = self.dir

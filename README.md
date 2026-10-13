@@ -126,7 +126,9 @@ daily refits, and prices and checks three reference barrier options every
 cycle, with a deep check against float64 and a Monte Carlo every hour.
 `lsv/host/lsvctl.sh` starts it, stops it, reports on it and installs it
 permanently. `lsv/docs/service.md` explains each step, and shows how to view
-the results while it runs and afterwards.
+the results while it runs and afterwards. `lsv/host/paper.py` trades on
+paper: crypto options simulated on Deribit's live market, and US stock options
+in Alpaca's paper account (`lsv/docs/paper.md`).
 
 **The better fits of *Fit quality* (below) were made on the board.** Bates
 with a jump law per interval ran on the rebuilt Bates bitstream; on it, the
@@ -933,5 +935,5 @@ expiry, which the computer fits next to the engines (*Desk-ready marks*).
     rbergomi/   the rough Bergomi Monte Carlo engine, separate from the rest: model/, rtl/, tb/, host/,
                 quartus/, docs/ (design notes, test and board reports), data/; README.md
     lsv/        the LSV engine, separate from the rest: model/, rtl/, tb/, host/ (with the desk service:
-                lsv_service.py, lsvctl.sh), quartus/, docs/ (design.md; service.md: running the service and
-                viewing its results; validations), data/; README.md
+                lsv_service.py, lsvctl.sh; paper.py), quartus/, docs/ (design.md; service.md: running the
+                service and viewing its results; paper.md: paper trading; validations), data/; README.md
