@@ -5,7 +5,7 @@ constant the RTL uses).
     python3 lsv/model/gen_rtl.py          # writes lsv/rtl/gen/lsv_defs.vh and lsv/rtl/gen/*.hex
 
 lsv_defs.vh        formats (lsv_fixed.py) and LF constants (EPS, the clamps, ONE)
-lsv_grid_rom.*     the x-grid ROM (lsv_roms.v): per row {r, l, gp, gm, x/2, de} as LF words (6 x 37 bits),
+lsv_grid_rom.*     the x-grid ROM (lsv_roms.v): per row {e^x, r, l, gp, gm, x/2, de} as LF words (7 x 37 bits),
                    address {profile, row} in the order of lsv_float.PROFILE_NAMES; the start's x node is in
                    lsv_defs.vh
 lsv_grid_*.hex     the same rows of one profile (the unit testbenches)
@@ -109,14 +109,14 @@ def main():
         words = []
         for i in range(rom.g.NX):
             w = 0
-            for c in (rom.r, rom.l, rom.gp, rom.gm, rom.xh, rom.de):
+            for c in (rom.ex, rom.r, rom.l, rom.gp, rom.gm, rom.xh, rom.de):
                 w = (w << 37) | lfword((c[0][i], c[1][i]))
             words.append(w)
         with open(os.path.join(GEN, f"lsv_grid_{prof}.hex"), "w") as f:
             for w in words:
-                f.write(f"{w:056x}\n")
+                f.write(f"{w:065x}\n")
         gwords += words
-    write_rom("lsv_grid_rom", gwords, 6 * 37, "{r, l, gp, gm, x/2, de} per x row, address {profile ("
+    write_rom("lsv_grid_rom", gwords, 7 * 37, "{e^x, r, l, gp, gm, x/2, de} per x row, address {profile ("
               + ", ".join(lf.PROFILE_NAMES) + "), row}")
     import lfp
     lwords, entry = lfp.layout()

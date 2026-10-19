@@ -64,6 +64,7 @@ PRF = 40
 QWF = 25
 RESF = 32
 EXP_MAX = 17
+SNAP_SLOTS = 32          # the forward march's snapshots of E[v|x] for the backward march (the M2 array, 32 x 256)
 
 
 class Sat:
@@ -139,6 +140,7 @@ class Rom:
     v: tuple                 # LF [NV]
     i0: int                  # the start's x nodes i0, i0 + 1
     wx1: float               # weight of node i0 + 1
+    ex: tuple = None         # e^x  [NX] (the exercise value of the backward march)
 
     @staticmethod
     def build(profile: str) -> "Rom":
@@ -148,7 +150,7 @@ class Rom:
         de = np.zeros(g.NX)
         de[:-1] = np.diff(np.exp(g.x))
         return Rom(g=g, l=LF(g.l), r=LF(g.r), gm=LF(g.gm), gp=LF(g.gp), xh=LF(0.5 * g.x), de=LF(de), v=LF(g.v),
-                   i0=i0, wx1=(1.0 - ex0) / (ex1 - ex0))
+                   i0=i0, wx1=(1.0 - ex0) / (ex1 - ex0), ex=LF(np.exp(g.x)))
 
 
 def start_masses(g: Grid, v0: float, x0: float = 0.0):
@@ -381,6 +383,131 @@ class Datapath:
         self.sc.prod += int(s1.sum())
         return S0, t.sum(axis=1)
 
+    # --- the backward march (American exercise): the operators the forward march uses the transposes of -------
+    # The value u (u / 16 of the option's, in units of the maturity's forward: american.SCALE) in difference
+    # form, the PDE engine's: lsv_float.explicit, xsolve, adi_float.solve_v.  The same coefficients and tables;
+    # differences first, then the products, then their sum.
+    def explicit_B(self, u: np.ndarray, co: RowCoef, t: Seg) -> np.ndarray:
+        """Half of dt A u:  x  rnd(Lw (x) (u_(i-1) - u_i) + R (x) (u_(i+1) - u_i), 2)
+                            v  rnd(Ea (u_(j-1) - u_j) + Ec (u_(j+1) - u_j), EF + e + 1)
+                            mixed  H = rnd(-Km (u_(j-1) - u_j) + Kp (u_(j+1) - u_j), ...) (FF bits),
+                                   rnd(gmL (x) (H_(i-1) - H_i) + gpL (x) (H_(i+1) - H_i), 2)
+        (the differences across an edge of the grid are zero; the weights vanish there anyway)."""
+        NX, NV = self.NX, self.NV
+        sc = self.sc
+        oF = DF + GUARD - t.e - 1
+        vdt = lf_cols(t.vdt, NX)
+        R = lfl.mul(lf_rows(co.lr, NV), vdt)
+        Lw = lfl.mul(lf_rows(co.ll, NV), vdt)
+        dxm = np.zeros_like(u)
+        dxp = np.zeros_like(u)
+        dxm[1:] = u[:-1] - u[1:]
+        dxp[:-1] = u[1:] - u[:-1]
+        dxm, dxp = sat_w(dxm, DW, sc), sat_w(dxp, DW, sc)
+        X1, s1 = lfl.prod(Lw, dxm, DF, oF)
+        X2, s2 = lfl.prod(R, dxp, DF, oF)
+        sc.prod += int(s1.sum() + s2.sum())
+        out = rnd(X1 + X2, GUARD)
+        dvm = np.zeros_like(u)
+        dvp = np.zeros_like(u)
+        dvm[:, 1:] = u[:, :-1] - u[:, 1:]
+        dvp[:, :-1] = u[:, 1:] - u[:, :-1]
+        dvm, dvp = sat_w(dvm, DW, sc), sat_w(dvp, DW, sc)
+        V, s5 = lfl.mac([(t.Ea[None, :], dvm), (t.Ec[None, :], dvp)], EF + t.e + 1)
+        H, s6 = lfl.mac([(-t.Km[None, :], dvm), (t.Kp[None, :], dvp)], KPF + t.e + 1 - (FF - DF))
+        sc.prod += int(s5.sum() + s6.sum())
+        H = sat_w(H, FW, sc)
+        dhm = np.zeros_like(H)
+        dhp = np.zeros_like(H)
+        dhm[1:] = H[:-1] - H[1:]
+        dhp[:-1] = H[1:] - H[:-1]
+        dhm, dhp = sat_w(dhm, FW, sc), sat_w(dhp, FW, sc)
+        U1, s3 = lfl.prod_wide(lf_rows(co.gmL, NV), dhm, FF, DF + GUARD, FW)
+        U2, s4 = lfl.prod_wide(lf_rows(co.gpL, NV), dhp, FF, DF + GUARD, FW)
+        sc.prod += int(np.count_nonzero(s3) + np.count_nonzero(s4))
+        out = out + V + rnd(U1 + U2, GUARD)
+        return sat_w(out, DW, sc)
+
+    def factors_B(self, co: RowCoef, t: Seg):
+        """The x solve of the node system (1 + A_i + C_i) y_i - A_i y_(i-1) - C_i y_(i+1) = d_i, A = lam l s,
+        C = lam r s of the row itself: the factors() recurrence from the top row down with a = A, b = C."""
+        NX, NV = self.NX, self.NV
+        s = lf_cols(t.s, NX)
+        a = lfl.mul(lf_rows(co.ll, NV), s)
+        b = lfl.mul(lf_rows(co.lr, NV), s)
+        Pm = np.zeros((NX, NV), dtype=I64)
+        Pe = np.zeros((NX, NV), dtype=I64)
+        Bm = np.zeros((NX, NV), dtype=I64)
+        Be = np.zeros((NX, NV), dtype=I64)
+        CQ = np.zeros((NX, NV), dtype=I64)
+        cq = np.zeros(NV, dtype=I64)
+        for m in range(NX - 1, -1, -1):
+            am, bm = lf_take(a, m), lf_take(b, m)
+            omc = (I64(1) << I64(RF)) - cq
+            Bc, s1 = lfl.prod(bm, omc, RF, PF)
+            Af, s2 = lfl.to_fix(am, PF, PW)
+            den = sat_w((I64(1) << I64(PF)) + Af + Bc, PW, self.sc, "piv")
+            self.sc.piv += int(s1.sum() + s2.sum())
+            P = lfl.div(ONE, lfl.from_fix(den, PF))
+            Pm[m], Pe[m] = P
+            Bm[m], Be[m] = lfl.mul(bm, P)
+            cq, _ = lfl.to_fix(lfl.mul(am, P), RF, RF + 2)
+            CQ[m] = cq
+        return a, b, (Pm, Pe), (Bm, Be), CQ
+
+    def xsolve_B(self, r: np.ndarray, fac) -> np.ndarray:
+        """(I - th dt A1)^-1 r: xsolve_T's elimination and substitution with the datum itself as the right-hand
+        side, and the substitution's result (phi) as the solution."""
+        a, b, P, BP, CQ = fac
+        NX, NV = self.NX, self.NV
+        sc = self.sc
+        rhs = sat_w(r, XW, sc)
+        F = np.zeros_like(r)
+        fi = np.zeros(NV, dtype=I64)
+        for m in range(NX - 1, -1, -1):
+            u1, s1 = lfl.prod(lf_take(P, m), rhs[m], DF, DF + GUARD)
+            u2, s2 = lfl.prod(lf_take(BP, m), fi, DF, DF + GUARD)
+            sc.prod += int(s1.sum() + s2.sum())
+            fi = sat_w(rnd(u1 + u2, GUARD), XW, sc)
+            F[m] = fi
+        y = np.zeros_like(r)
+        prev = np.zeros(NV, dtype=I64)
+        for m in range(NX):
+            cqp, _ = lfl.mac([(CQ[m], prev)], RF)
+            prev = sat_w(F[m] + cqp, XW, sc)
+            y[m] = prev
+        return sat_w(y, DW, sc)
+
+    def vsolve_B(self, r: np.ndarray, t: Seg) -> np.ndarray:
+        """(I - th dt A2)^-1 r: the PCR of the node system (the builder's backward tables), the datum itself the
+        right-hand side, the reduction's result the solution."""
+        sc = self.sc
+        de = sat_w(lfl.mac([(t.N0[None, :], sat_w(r, XW, sc))], NF)[0], XW, sc)
+        for lev in range(t.KC.shape[0]):
+            s = 1 << lev
+            dm = np.zeros_like(de)
+            dp = np.zeros_like(de)
+            dm[:, s:] = de[:, :-s]
+            dp[:, :-s] = de[:, s:]
+            de = sat_w(lfl.mac([(t.KC[lev][None, :], de), (t.K1[lev][None, :], dm), (t.K2[lev][None, :], dp)], KF)[0],
+                       XW, sc)
+        return sat_w(de, DW, sc)
+
+    def step_B(self, u: np.ndarray, co: RowCoef, t: Seg, fac, pay: Optional[np.ndarray] = None) -> np.ndarray:
+        """The backward step (HV or Douglas, the forward step's passes with the backward operators), then the
+        projection on the exercise value pay (per row, DF bits; None: none)."""
+        sc = self.sc
+        D0h = self.explicit_B(u, co, t)
+        D2 = self.vsolve_B(self.xsolve_B(sat_w(2 * D0h, DW, sc), fac), t)
+        Y = sat_w(u + D2, DW, sc)
+        if t.hv:
+            FYh = self.explicit_B(Y, co, t)
+            E0 = sat_w(D0h + FYh - D2, DW, sc)
+            Y = sat_w(Y + self.vsolve_B(self.xsolve_B(E0, fac), t), DW, sc)
+        if pay is not None:
+            Y = np.maximum(Y, pay[:, None])
+        return Y
+
 
 # ----------------------------------------------------------------------------------------------------
 # the leverage: Dupire from the slices, the conditional mean, the combiner
@@ -441,9 +568,10 @@ class Leverage:
         return RowCoef(lr=lfl.mul(lam, rom.r), ll=lfl.mul(lam, rom.l), gpL=lfl.mul(rom.gp, L),
                        gmL=lfl.mul(rom.gm, L), lam=lam)
 
-    def unit(self) -> RowCoef:
+    def unit(self, lam=ONE) -> RowCoef:
+        """The leverage off: lam (1, or 1/c for a variance scaled by c: lsv_float.scaled) in every row."""
         NX = self.rom.g.NX
-        return self.coefficients((np.full(NX, ONE[0], dtype=I64), np.full(NX, ONE[1], dtype=I64)))
+        return self.coefficients((np.full(NX, lam[0], dtype=I64), np.full(NX, lam[1], dtype=I64)))
 
     def combine(self, S0, S1, sig2, hist: list, f, sc: Sat):
         """The combiner as the engine runs it, after the step's last pass: vbar from this step's totals, E from
@@ -465,7 +593,32 @@ class Leverage:
         lo, hi = lfl.lt(lam, LAM_MIN), lfl.lt(LAM_MAX, lam)
         sc.lev += int(np.count_nonzero((lo | hi) & (S0 > (1 << (DF - 30)))))
         lam = lfl.minimum(lfl.maximum(lam, LAM_MIN), LAM_MAX)
-        return self.coefficients(lam), E
+        return self.coefficients(lam), E, Em
+
+    def combine_B(self, Ea, Eb, w, sig2) -> RowCoef:
+        """The backward march's combiner: E between the two snapshots around the step's middle (w: the step's
+        place between them), the leverage clamped (no flag: there is no density to tell rows with mass), the
+        row coefficients."""
+        NX = self.rom.g.NX
+        W = (np.full(NX, w[0], dtype=I64), np.full(NX, w[1], dtype=I64))
+        E = lfl.add(Ea, lfl.mul(W, lfl.sub(Eb, Ea)))
+        lam = lfl.minimum(lfl.maximum(lfl.div(sig2, E), LAM_MIN), LAM_MAX)
+        return self.coefficients(lam)
+
+
+def payoff_row(rom: Rom, A0, dA, B0, dB, n: int, sc: Optional[Sat] = None) -> np.ndarray:
+    """The exercise value at a backward step's end, A_n + B_n e^x per row (A_n = A0 + n dA, B_n = B0 + n dB, LF,
+    the LF processor's PAY program), in the data format (DF fraction bits, saturated to DW)."""
+    NX = rom.g.NX
+    nn = lfl.from_fix(I64(n), 0)
+    A = lfl.add(A0, lfl.mul(nn, dA))
+    B = lfl.add(B0, lfl.mul(nn, dB))
+    g = lfl.add((np.full(NX, A[0], dtype=I64), np.full(NX, A[1], dtype=I64)),
+                lfl.mul((np.full(NX, B[0], dtype=I64), np.full(NX, B[1], dtype=I64)), rom.ex))
+    v, sat = lfl.to_fix(g, DF, DW)
+    if sc is not None:
+        sc.data += int(np.count_nonzero(sat))
+    return v
 
 
 # ----------------------------------------------------------------------------------------------------
@@ -557,6 +710,8 @@ class Program:
     quotes: List[List[QuoteFix]]     # per priced segment
     smiles: Optional[List[List[int]]] = None   # per expiry 0 .. the last one used: its words (lfp.smile_words)
     second: Optional[SecondProg] = None
+    snap: bool = False               # keep Em at each segment's absorbing steps (SegProg.absorbs) for a backward march
+    lam_unit: tuple = ONE            # the leverage off: lam in every row (1/c with the variance scaled by c)
 
 
 def barrier_rows(g: Grid, down: Optional[float], up: Optional[float]):
@@ -573,7 +728,8 @@ def barrier_rows(g: Grid, down: Optional[float], up: Optional[float]):
 def make_program(profile: str, p: lf.SvParams, sched: Sequence[af.Segment], T: Optional[Sequence[float]],
                  surf=None, quotes=None, extrapolate: int = 2, price_at: Optional[Sequence[int]] = None,
                  second_x0: Optional[float] = None, down: Optional[float] = None,
-                 up: Optional[float] = None, ends: Optional[Sequence[float]] = None) -> Program:
+                 up: Optional[float] = None, ends: Optional[Sequence[float]] = None, snap: bool = False,
+                 lam_unit: float = 1.0) -> Program:
     """The host's side: every word of a march from floats.  sched's segments after the damping one end on
     ends[0], ends[1], ... (years; default T[0], T[1], ...: one segment per expiry), each within one interval
     of the surface's expiries T; price_at: the segments' ends (indices into ends) whose quotes are priced
@@ -639,8 +795,16 @@ def make_program(profile: str, p: lf.SvParams, sched: Sequence[af.Segment], T: O
         second = SecondProg(i0=i2, j0=j2, m4=q2)
         for sp in segs:
             sp.down, sp.up = rd, ru
+    if snap:                                     # the snapshots: every K-th step (american.snapshot_plan)
+        if second is not None:
+            raise ValueError("the snapshots take the second density's array: not both")
+        import american
+        plan = american.snapshot_plan(sched)
+        for sp, f in zip(segs, plan.first):
+            sp.absorb_first, sp.absorb_every = f, plan.every
     return Program(profile=profile, leverage=surf is not None, hp=bl.HostParams.from_model(p), j0=j0, m4=m4,
-                   segs=segs, slices=None, quotes=quotes or [], smiles=words, second=second)
+                   segs=segs, slices=None, quotes=quotes or [], smiles=words, second=second, snap=snap,
+                   lam_unit=lfl.from_float_host(lam_unit))
 
 
 @dataclass
@@ -654,6 +818,7 @@ class MarchOut:
     S0_end: Optional[np.ndarray] = None   # the marginal at the end of the march (what the engine leaves)
     price_sat: int = 0                    # products of the pricer that saturated (the engine's status bit 5)
     masses2: Optional[List[np.ndarray]] = None   # (keep) the second density at the priced segments' ends
+    snaps: Optional[List[tuple]] = None   # (Program.snap) Em at the snapshot steps, LF per row: what M2 holds
 
 
 def run_program(prog: Program, keep: bool = False) -> MarchOut:
@@ -672,8 +837,9 @@ def run_program(prog: Program, keep: bool = False) -> MarchOut:
         m2 = np.zeros((g.NX, g.NV), dtype=I64)
         m2[s2.i0, s2.j0], m2[s2.i0, s2.j0 + 1], m2[s2.i0 + 1, s2.j0], m2[s2.i0 + 1, s2.j0 + 1] = s2.m4
     masses2 = []
+    snaps: List[tuple] = []
     lev = Leverage(rom, 0)
-    co = lev.unit()
+    co = lev.unit(prog.lam_unit)
     if prog.leverage and prog.slices is None and prog.smiles:
         import lfp
         prog.slices = lfp.smile_slices(prog.smiles, rom)        # the engine's smile programs
@@ -690,8 +856,10 @@ def run_program(prog: Program, keep: bool = False) -> MarchOut:
                 a = lfl.add(sp.a0, lfl.mul(lfl.from_fix(I64(n), 0), sp.da))
                 sig2 = dupire(rom, prog.slices, sp.k, a, sp.invdT)
                 S0, S1 = dp.row_sums(m)
-                co, E = lev.combine(S0, S1, sig2, hist, sp.f[min(n, 2)], dp.sc)
+                co, E, Em = lev.combine(S0, S1, sig2, hist, sp.f[min(n, 2)], dp.sc)
                 hist = (hist + [E])[-2:]
+                if prog.snap and sp.absorbs(n) and len(snaps) < SNAP_SLOTS:
+                    snaps.append(Em)
             fac = dp.factors(co, tab)
             m = dp.step(m, co, tab, fac)
             if m2 is not None:                   # the same step, then the barriers (at the absorbing steps)
@@ -718,7 +886,7 @@ def run_program(prog: Program, keep: bool = False) -> MarchOut:
     return MarchOut(out_prices, out_S0, dp.sc, b.err, masses if keep else None,
                     dict(div0=lfl.FLAGS.div0, exp=lfl.FLAGS.exp, neg_sqrt=lfl.FLAGS.neg_sqrt),
                     S0_end=(m if m2 is None else m2).sum(axis=1), price_sat=psc.prod,
-                    masses2=masses2 if (keep and m2 is not None) else None)
+                    masses2=masses2 if (keep and m2 is not None) else None, snaps=snaps if prog.snap else None)
 
 
 def march_program(mr: "lf.March", p: lf.SvParams, surf, quotes, leverage: bool = True, **kw) -> Program:
@@ -744,6 +912,126 @@ def price_chain(surf, p: lf.SvParams, k_by_expiry, call_by_expiry, leverage_on: 
         for r, n in enumerate(mr.expiries):
             out[n] = np.array(res.prices[r], dtype=np.float64) / 2.0 ** RESF
     return out, runs
+
+
+# ----------------------------------------------------------------------------------------------------
+# the backward march: American exercise (american.py is its design in float64)
+# ----------------------------------------------------------------------------------------------------
+@dataclass
+class BSegProg:
+    """One segment of a backward march as the host writes it (american.BSeg in the engine's words)."""
+    hs: object                       # lsv_builder.HostSegment: nsteps, hv, e, mdt, thm
+    k: int                           # the surface's interval (Dupire)
+    a0: tuple                        # LF: Dupire's point in it at the first step's middle ...
+    da: tuple                        # ... and its change per step (negative)
+    invdT: tuple
+    w0: tuple                        # LF: the first step's middle between the snapshots sa and sb ...
+    dw: tuple                        # ... and its change per step
+    sa: int
+    sb: int
+    A0: tuple                        # LF: the exercise value A_n + B_n e^x at the n-th step's end
+    dA: tuple
+    B0: tuple
+    dB: tuple
+
+
+@dataclass
+class BackwardProg:
+    profile: str
+    leverage: bool
+    hp: object                       # lsv_builder.HostParams
+    j0: int                          # the start's v nodes: the price weighs u at (i0, j0) .. (i0 + 1, j0 + 1) ...
+    m4: List[int]                    # ... with the start's masses (DF), start_masses()
+    segs: List[BSegProg]
+    term: Tuple[tuple, tuple]        # LF: the payoff at T is max(A + B e^x, 0) (the PAY program at n = 0) ...
+    brow: int                        # ... except at rows brow + 1 and brow + 2 (the blend window's middle) ...
+    h: Tuple[int, int]               # ... which take these (DF bits)
+    exercise: bool = True            # project on the exercise value after every step (False: European)
+    smiles: Optional[List[List[int]]] = None
+    slices: Optional[SlicesLF] = None
+    lam_unit: tuple = ONE
+
+
+@dataclass
+class BackwardOut:
+    u: np.ndarray                    # the value at t = 0 (DF bits): the option's times american.SCALE, units of D(T) F(T)
+    price: int                       # sum of m4 times u at the start nodes (2 DF fraction bits)
+    sat: Sat
+    builder_err: int = 0
+    flags: dict = field(default_factory=dict)
+
+
+def run_backward(prog: BackwardProg, snaps: Sequence[tuple]) -> BackwardOut:
+    """The engine's backward march, bit for bit; snaps: what the forward march left in M2 (MarchOut.snaps)."""
+    import lsv_builder as bl
+    rom = Rom.build(prog.profile)
+    g = rom.g
+    dp = Datapath(rom)
+    b = bl.Builder(g)
+    b.phase_v(prog.hp)
+    lev = Leverage(rom, 0)
+    if prog.leverage and prog.slices is None and prog.smiles:
+        import lfp
+        prog.slices = lfp.smile_slices(prog.smiles, rom)
+    lfl.FLAGS.__init__()
+    row = np.maximum(payoff_row(rom, prog.term[0], LF_ZERO, prog.term[1], LF_ZERO, 0, dp.sc), 0)
+    row[prog.brow + 1], row[prog.brow + 2] = prog.h
+    u = np.repeat(row[:, None], g.NV, axis=1).astype(I64)
+    co = lev.unit(prog.lam_unit)
+    for sp in prog.segs:
+        tab = b.segment(sp.hs, backward=True)
+        for n in range(sp.hs.nsteps):
+            nn = lfl.from_fix(I64(n), 0)
+            if prog.leverage:
+                sig2 = dupire(rom, prog.slices, sp.k, lfl.add(sp.a0, lfl.mul(nn, sp.da)), sp.invdT)
+                co = lev.combine_B(snaps[sp.sa], snaps[sp.sb], lfl.add(sp.w0, lfl.mul(nn, sp.dw)), sig2)
+            pay = payoff_row(rom, sp.A0, sp.dA, sp.B0, sp.dB, n, dp.sc) if prog.exercise else None
+            u = dp.step_B(u, co, tab, dp.factors_B(co, tab), pay)
+    i0, j0 = rom.i0, prog.j0
+    price = sum(int(m) * int(u[i, j]) for m, (i, j) in
+                zip(prog.m4, ((i0, j0), (i0, j0 + 1), (i0 + 1, j0), (i0 + 1, j0 + 1))))
+    return BackwardOut(u, price, dp.sc, b.err, dict(div0=lfl.FLAGS.div0, exp=lfl.FLAGS.exp,
+                                                    neg_sqrt=lfl.FLAGS.neg_sqrt))
+
+
+def terminal_words(g: Grid, k: float, call: bool, scale: float):
+    """The payoff at T as the engine makes it: the forward quote's blend at k (make_quote's weights) is
+    w.K - (sum w) e^x below its window, (sum w) e^x - w.K above it (calls), with its two middle rows exact."""
+    q = make_quote(g, k, call)
+    w = q.w.astype(np.float64) / float(1 << QWF)
+    ex = np.exp(g.x)
+    Ks = ex[q.i0:q.i0 + 4]
+    H = lfl.from_float_host
+    A, B = float(w @ Ks) * scale, float(w.sum()) * scale
+    term = (H(-A), H(B)) if call else (H(A), H(-B))
+    h = []
+    for i in (q.i0 + 1, q.i0 + 2):
+        v = sum(w[t] * (max(ex[i] - Ks[t], 0.0) if call else max(Ks[t] - ex[i], 0.0)) for t in range(4))
+        h.append(int(math.floor(v * scale * (1 << DF) + 0.5)))
+    return term, q.i0, (h[0], h[1])
+
+
+def make_backward_program(profile: str, p: lf.SvParams, bsegs, surf, k: float, call: bool, exercise: bool = True,
+                          scale: float = 1.0 / 16.0, lam_unit: float = 1.0) -> BackwardProg:
+    """The host's side of a backward march: american.BSeg segments (set_exercise done, with the scale) in the
+    engine's words; surf: the march's surface (surf.after(first)) for the leverage, None for none."""
+    import lsv_builder as bl
+    rom = Rom.build(profile)
+    g = rom.g
+    H = lfl.from_float_host
+    segs = [BSegProg(hs=bl.HostSegment.from_float(s.dt, s.theta, s.nsteps, s.mode == "hv"), k=s.k, a0=H(s.a0),
+                     da=H(s.da), invdT=H(s.invdT), w0=H(s.w0), dw=H(s.dw), sa=s.sa, sb=s.sb, A0=H(s.A0), dA=H(s.dA),
+                     B0=H(s.B0), dB=H(s.dB)) for s in bsegs]
+    term, brow, h = terminal_words(g, k, call, scale)
+    words = None
+    if surf is not None:
+        import lfp
+        kmax = max(sp.k for sp in segs)
+        words = [lfp.smile_words(sm, g.x[0], g.x[-1]) for sm in surf.smiles[:kmax + 1]]
+    i0, j0, m4 = start_masses(g, p.v0)
+    return BackwardProg(profile=profile, leverage=surf is not None, hp=bl.HostParams.from_model(p), j0=j0, m4=m4,
+                        segs=segs, term=term, brow=brow, h=h, exercise=exercise, smiles=words,
+                        lam_unit=H(lam_unit))
 
 
 def check_second(surf, sv: lf.SvParams, verbose: bool = True) -> bool:
@@ -796,6 +1084,64 @@ def check_second(surf, sv: lf.SvParams, verbose: bool = True) -> bool:
     return ok
 
 
+def check_backward(surf, sv: lf.SvParams, factors=None, cases=None, verbose: bool = True, steps: int = 120) -> bool:
+    """The backward march, integer against float64 (american.py): the fine march with its snapshots, then
+    American and European puts and calls at several strikes of two expiries (factors(T): a(t), b(t); default
+    flat r 5 %, q 1 %).  Prices agree to a few 1e-7 of the forward, and the snapshots are float64's Em."""
+    import american as am
+    ok = True
+    T = surf.T
+    mr = [m for m in lf.plan(T, p=sv, surf=surf) if m.name == "fine"][0]
+    g = lf.make_grid("fine")
+    sub = surf.after(mr.first)
+    sl = sub.slices(g.x)
+    zs = ((-1.2, False), (0.0, False), (0.8, False), (0.0, True), (-0.9, True))
+    picks = [mr.expiries[1], mr.expiries[-1]] if cases is None else list(cases)
+    sds = {n: math.sqrt(float(surf.w(n, np.array([0.0]))[0])) for n in picks}
+    quotes = [[make_quote(g, z * sds[n], c) for z, c in zs] if n in sds else [make_quote(g, 0.0, False)]
+              for n in mr.expiries]
+    prog = march_program(mr, sv, surf, quotes, snap=True)
+    out = run_program(prog)
+    fw = am.forward(g, sv, mr.sched, sl, mr.extrapolate)
+    Ei = np.array([lfl.to_float(e) for e in out.snaps])
+    # in the rows that hold more than 1e-4 (E's agreement falls with a row's mass: the row sums' fixed point, 6e-4 at
+    # 1e-7), not the two edge rows (their leverage multiplies nothing: they have no x coefficients)
+    held = fw.snaps.S0 > 1e-4
+    held[:, [0, -1]] = False
+    rel = np.abs(Ei - fw.snaps.E) / np.abs(fw.snaps.E)
+    dsn = float(rel[held].max())
+    good = len(out.snaps) == len(fw.snaps.E) and dsn < 2e-5
+    ok &= good
+    if verbose:
+        print(f"  snapshots: {len(out.snaps)} (float64 {len(fw.snaps.E)}), Em integer / float64 - 1 in the rows holding "
+              f"more than 1e-4: {dsn:.1e}  {'ok' if good else 'OFF'}")
+    if factors is None:
+        factors = (lambda Tn: am.flat_factors(0.05, 0.01, Tn))
+    for n in picks:
+        Tn = T[n]
+        sd = sds[n]
+        fq = out.prices[mr.expiries.index(n)]
+        for q, (z, call) in enumerate(zs):
+            k = z * sd
+            bs = am.backward_schedule(Tn, sub.T, fw.snaps.times, (), steps)
+            for ex in (True, False):
+                am.set_exercise(bs, math.exp(k), call, factors(Tn), scale=am.SCALE)
+                bp = make_backward_program("fine", sv, bs, sub, k, call, exercise=ex, scale=am.SCALE)
+                bo = run_backward(bp, out.snaps)
+                got = bo.price / float(1 << (2 * DF)) / am.SCALE
+                am.set_exercise(bs, math.exp(k), call, factors(Tn), scale=1.0)
+                want = am.backward(g, sv, bs, sl, fw.snaps, am.blend_payoff(g, k, call), exercise=ex).price
+                fwd = fq[q] / float(1 << RESF)         # (another time grid: within the steps' error)
+                good = abs(got - want) < 1e-7 and bo.sat.total() == 0 and (ex or abs(got - fwd) < 1.5e-5)
+                ok &= good
+                if verbose:
+                    print(f"  T {Tn * 365:6.2f} d {'call' if call else 'put '} k {k:+.4f} {'American' if ex else 'European'}: "
+                          f"integer {got:.8f} float64 {want:.8f} ({got - want:+.1e})"
+                          + ("" if ex else f"; the integer forward march's quote {fwd:.8f} ({got - fwd:+.1e})")
+                          + f"; saturations {bo.sat.total()}  {'ok' if good else 'OFF'}", flush=True)
+    return ok
+
+
 if __name__ == "__main__":
     import time
     import smiles
@@ -827,4 +1173,10 @@ if __name__ == "__main__":
     good = check_second(smiles.load(os.path.join(data, "surface_btc_2026-10-11.json")),
                         lf.SURFACES["surface_btc_2026-10-11.json"])
     print(f"second density ({time.time() - t0:.0f} s): {'PASS' if good else 'FAIL'}")
+    for name in ("surface_btc_2026-10-11.json", "surface_spy_2026-10-16.json"):
+        t0 = time.time()
+        gb = check_backward(smiles.load(os.path.join(data, name)), lf.SURFACES[name], verbose=False)
+        print(f"{name}: the backward march (American exercise) against float64 ({time.time() - t0:.0f} s): "
+              f"{'PASS' if gb else 'FAIL'}")
+        good &= gb
     sys.exit(0 if good else 1)

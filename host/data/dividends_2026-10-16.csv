@@ -1,0 +1,11 @@
+# cash dividends paid (Alpaca corporate actions, fetched 2026-10-17): symbol, ex-date, USD per share
+symbol,ex_date,amount
+AAPL,2025-11-10,0.26
+AAPL,2026-02-09,0.26
+AAPL,2026-05-11,0.27
+AAPL,2026-08-10,0.27
+SPY,2025-09-19,1.831114
+SPY,2025-12-19,1.993368
+SPY,2026-03-20,1.796999
+SPY,2026-06-18,1.903516
+SPY,2026-09-18,1.888834

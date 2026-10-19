@@ -100,13 +100,45 @@ margin.
 The tool talks only to Alpaca's paper endpoint (`paper-api.alpaca.markets`) and refuses any other, so it cannot
 place a live order.
 
+### Look at the market
+
+    python3 -s lsv/host/paper.py alpaca chain AAPL 2026-10-23                  # calls; --puts; --width 10
+    python3 -s lsv/host/paper.py alpaca chain SPY 2026-11-20 --puts --marks lsv   # and the LSV engine's marks
+
+`chain` lists an expiry's strikes with Alpaca's bid, ask, last trade, implied vol and delta, and next to them our
+own marks (`--marks`, below): `desk` (the default) or `lsv`, which also needs the board.
+
+### The marks of stock options
+
+Stock and ETF options are American: they can be exercised at any time, and their stocks pay dividends. The marks
+come from Cboe's delayed chain of the underlying (free, 15 minutes old during the session;
+`lsv/host/lsvfpga/equity_marks.py`, `lsv/docs/design.md` section 13):
+
+- the carry: the Treasury's curve, the dividends (Alpaca's corporate actions, projected), the forward of each
+  expiry as the options' put-call parity gives it, and the stock's price that the first expiry implies;
+- each quote's European equivalent (its early-exercise premium taken off) and the desk surface fitted to them,
+  on the computer (about 10 s);
+- **desk**: Black-Scholes American at the surface's vol of the option. On 16 October it is inside the market's
+  spread for 693 of SPY's 720 two-sided quotes and 613 of AAPL's 615;
+- **lsv**: the LSV engine's American price on the board. The stochastic part is fitted there, then each option
+  takes two backward marches with and without the exercise, about 0.4 s. A mark that fails the engine's
+  checks (its flags, its bounds, its European against the surface's) is shown with a note instead.
+
+The two differ where the LSV model's early-exercise premium differs from Black-Scholes's: smaller for SPY's puts,
+larger for calls with a dividend before their expiry. The market's prices follow Black-Scholes's premium
+(`design.md` 13), so `desk` is the one to mark to.
+
+On the day an option expires, the LSV engine's grid stops resolving it some hours before the close: its moves
+then span fewer than four of the grid's cells. That is an expiry's last (34 % / its vol)² hours: all of SPY's
+expiry day at its 11 % of 16 October, a stock at 34 % its last hour. Its LSV mark is then shown as "not a mark",
+and the desk's is the one; over those hours the LSV model's dynamics and premium are next to nothing anyway.
+
 ### Trade
 
-    python3 -s lsv/host/paper.py alpaca chain AAPL 2026-10-23              # calls; --puts; --width 10
     python3 -s lsv/host/paper.py alpaca buy  AAPL261023C00250000 1 --limit 3.10
     python3 -s lsv/host/paper.py alpaca spread AAPL261023C00260000 AAPL261023C00265000 1 --net -0.80
     python3 -s lsv/host/paper.py alpaca close AAPL261023C00260000 AAPL261023C00265000   # a spread, one order
-    python3 -s lsv/host/paper.py alpaca status | orders | cancel ID
+    python3 -s lsv/host/paper.py alpaca status [--marks desk|lsv] | orders | cancel ID
 
 Options are named by their OCC symbol: AAPL, 23 Oct 2026, call, strike 260 is `AAPL261023C00260000`. A contract
 is 100 shares and prices are per share. `spread` sells the first and buys the second as one order. `--net` is the
@@ -129,6 +161,7 @@ the bid of the sold leg and the ask of the bought one.
 
 - `alpaca_equity.csv`: the account at every look (equity, cash, long and short value, options buying power).
 - `alpaca_positions.csv`: every position at every look (quantity, entry, price, value, P&L).
-
-The service's own model does not mark stock options yet: they can be exercised early (American), and pay
-dividends, while the LSV model prices European options.
+- `alpaca_marks.csv`: the service's marks of the stock options held, every third cycle (`--equity-marks`,
+  `--equity-every`): Alpaca's price, the desk's mark and vol, the LSV engine's mark, premium, delta and gamma,
+  and why an LSV mark was left out. The latest are in `~/lsv_runs/latest_ALPACA.json` (with `--http`:
+  `/latest/ALPACA`).

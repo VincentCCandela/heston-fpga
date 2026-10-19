@@ -4,6 +4,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 module tb_xsolve;
+    parameter BWD = 0;              // the node system: the engine sends the row's own lam l, lam r as a, b
     reg clk = 1'b0;
     always #5 clk = ~clk;
 
@@ -31,8 +32,9 @@ module tb_xsolve;
     wire ev, es;
     wire signed [45:0] fo;
     wire [27:0] cqo;
-    lsv_xelim u_e (.clk(clk), .in_valid(~phase & running), .in_top(i1 == 8'd255), .r(R[{i1, jk}]),
-                   .lr(rc1[73:37]), .ll_up(rcu[36:0]), .s(COLS[jk]), .out_valid(ev), .fo(fo), .cqo(cqo), .sat(es));
+    lsv_xelim u_e (.clk(clk), .bwd(BWD != 0), .in_valid(~phase & running), .in_top(i1 == 8'd255), .r(R[{i1, jk}]),
+                   .lr(BWD ? rc1[36:0] : rc1[73:37]), .ll_up(BWD ? rc1[73:37] : rcu[36:0]), .s(COLS[jk]),
+                   .out_valid(ev), .fo(fo), .cqo(cqo), .sat(es));
     integer ne = 0;
     always @(posedge clk) if (!phase && ev) begin
         F[{8'd255 - ne[12:5], ne[4:0]}]  <= fo;
@@ -43,7 +45,7 @@ module tb_xsolve;
     wire [7:0] i2 = rk[7:0];
     wire sv, ss;
     wire signed [41:0] z;
-    lsv_xsub u_s (.clk(clk), .in_valid(phase & running), .in_bottom(i2 == 8'd0), .f(F[{i2, jk}]), .cq(CQ[{i2, jk}]),
+    lsv_xsub u_s (.clk(clk), .bwd(BWD != 0), .in_valid(phase & running), .in_bottom(i2 == 8'd0), .f(F[{i2, jk}]), .cq(CQ[{i2, jk}]),
                   .r(R[{i2, jk}]), .out_valid(sv), .z(z), .sat(ss));
     integer f, nz = 0, nsat = 0;
     initial f = $fopen("build/xs_out.txt", "w");

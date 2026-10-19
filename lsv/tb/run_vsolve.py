@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""lsv/rtl/lsv_vsolve.v against the integer model's v solve (Datapath.vsolve_T), bit for bit.
+"""lsv/rtl/lsv_vsolve.v against the integer model's v solve (Datapath.vsolve_T; --bwd: vsolve_B with the builder's
+backward tables), bit for bit.
 
-    python3 lsv/tb/run_vsolve.py [--seed 1] [--dt 0.001]
+    python3 lsv/tb/run_vsolve.py [--seed 1] [--dt 0.001] [--bwd]
 """
 from __future__ import annotations
 
@@ -55,6 +56,7 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--dt", type=float, default=0.001)
     ap.add_argument("--profile", default="fine")
+    ap.add_argument("--bwd", action="store_true")
     a = ap.parse_args()
     rng = np.random.default_rng(a.seed)
     rom = fx.Rom.build(a.profile)
@@ -66,9 +68,9 @@ def main():
     R = np.floor(incr * 2.0 ** fx.DF + 0.5).astype(I64)
     b = bl.Builder(g)
     b.phase_v(bl.HostParams.from_model(p))
-    tab = b.segment(bl.HostSegment.from_float(a.dt, lf.THETA_HV, 1, True))
+    tab = b.segment(bl.HostSegment.from_float(a.dt, lf.THETA_HV, 1, True), backward=a.bwd)
     dp = fx.Datapath(rom)
-    want = dp.vsolve_T(R, tab)
+    want = dp.vsolve_B(R, tab) if a.bwd else dp.vsolve_T(R, tab)
     build = os.path.join(LSV, "build")
     os.makedirs(build, exist_ok=True)
     with open(os.path.join(build, "vs_r.hex"), "w") as f:
@@ -82,7 +84,8 @@ def main():
            os.path.join(LSV, "rtl", "lf_units.v"), os.path.join(LSV, "rtl", "lsv_vsolve.v"),
            os.path.join(HERE, "tb_vsolve.v")]
     simv = os.path.join(build, "tb_vsolve.vvp")
-    subprocess.run(["iverilog", "-g2012", "-o", simv, *src], check=True, cwd=LSV)
+    subprocess.run(["iverilog", "-g2012", "-o", simv, "-P", f"tb_vsolve.BWD={int(a.bwd)}", *src], check=True,
+                   cwd=LSV)
     subprocess.run(["vvp", "-n", simv], check=True, cwd=LSV, stdout=subprocess.DEVNULL)
     got = np.full_like(R, np.iinfo(np.int64).min)
     with open(os.path.join(build, "vs_out.txt")) as f:
@@ -92,7 +95,7 @@ def main():
             if k < 8192:
                 got[k // 32, k % 32] = sx(int(v, 16), 42)
     bad = np.argwhere(got != want)
-    print(f"v solve, dt = {a.dt}: {8192 - len(bad)}/8192 nodes equal the model's (model saturations {dp.sc.data})")
+    print(f"v solve{' (backward)' if a.bwd else ''}, dt = {a.dt}: {8192 - len(bad)}/8192 nodes equal the model's (model saturations {dp.sc.data})")
     for i, j in bad[:5]:
         print(f"  ({i}, {j}): got {got[i, j]} want {want[i, j]}")
     ok = len(bad) == 0

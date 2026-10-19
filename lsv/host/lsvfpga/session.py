@@ -6,8 +6,8 @@
     close(link)                             # let go of the board (the port and the lock)
 
 The serial protocol, the transports and getting back in step are host/hestonfpga/link.py's; the identification
-differs (this build answers 0x4C535632, "LSV2", at 0xC000; the build before the second density answered "LSV1"
-and is refused) and so does the rate: 2 Mbaud, where the other builds
+differs (this build answers 0x4C535633, "LSV3", at 0xC000; the builds before the backward march answered "LSV2"
+and, before the second density, "LSV1", and are refused) and so does the rate: 2 Mbaud, where the other builds
 run at 1 Mbaud.  A board running another build does not answer at 2 Mbaud; connect() then says so after trying
 1 Mbaud.
 

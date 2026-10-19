@@ -36,9 +36,9 @@ C = 16                      # clocks from an instruction's issue to its result's
 OPS = ["END", "LOOP", "ADD", "SUB", "MUL", "DIV", "SQRT", "MAX", "MIN", "MAXF", "MINF", "SC2", "MOV", "NORM", "NORMM"]
 OP = {n: k for k, n in enumerate(OPS)}
 LOADS = ["-", "WLO", "WHI", "W1LO", "W1HI", "W2LO", "W2HI", "XH", "NFIX", "S0", "S1", "TOT0", "TOT1", "EB", "SG",
-         "R", "L", "GP", "GM", "SVA", "SVB", "SVR", "SVM", "SVS", "TJ", "P0", "P1", "P2", "P3"]
+         "R", "L", "GP", "GM", "SVA", "SVB", "SVR", "SVM", "SVS", "TJ", "P0", "P1", "P2", "P3", "EX", "SA", "SB"]
 LD = {n: k for k, n in enumerate(LOADS)}
-STORES = ["-", "SG", "E", "LR", "LL", "GP", "GM", "W", "W1", "W2"]
+STORES = ["-", "SG", "E", "LR", "LL", "GP", "GM", "W", "W1", "W2", "SN", "PAY"]
 ST = {n: k for k, n in enumerate(STORES)}
 CONSTS = ["ONE", "ZERO", "EPS", "G_FLOOR", "LV_CAP", "LAM_MIN", "LAM_MAX", "EX_LO", "EX_HI"]
 CONST_LF = dict(ONE=fx.ONE, ZERO=fx.LF_ZERO, EPS=fx.EPS, G_FLOOR=fx.G_FLOOR, LV_CAP=fx.LV_CAP, LAM_MIN=fx.LAM_MIN,
@@ -142,7 +142,7 @@ _CMB_TREND = [
     I("MUL", "v4", "v2", "EX_LO"),
     I("MAX", "v3", "v3", "v4"),
     I("MUL", "v4", "v2", "EX_HI"),
-    I("MIN", "v3", "v3", "v4"),                         # Em
+    I("MIN", "v3", "v3", "v4", st="SN"),                # Em (a snapshot for a backward march, when the step keeps one)
 ]
 _CMB_TAIL = [
     I("MAXF", "v5", "v5", "LAM_MIN"),                   # the clamps (flags where the row holds mass)
@@ -154,17 +154,44 @@ _CMB_TAIL = [
     I("MUL", "v7", "PORT", "v6", ld="GM", st="GM"),
     I("END"),
 ]
-# lsv_fixed.Leverage.combine: without the trend (f = 0) and with it (in0 = f)
-CMB = _CMB_HEAD + [I("DIV", "v5", "PORT", "v2", ld="SG")] + _CMB_TAIL
+# lsv_fixed.Leverage.combine: without the trend (f = 0) and with it (in0 = f); Em to the snapshot store
+CMB = _CMB_HEAD + [I("MOV", "v3", "v2", st="SN"), I("DIV", "v5", "PORT", "v2", ld="SG")] + _CMB_TAIL
 CMB_F = _CMB_HEAD + _CMB_TREND + [I("DIV", "v5", "PORT", "v3", ld="SG")] + _CMB_TAIL
-# lsv_fixed.Leverage.unit: lam = 1 in every row
+# lsv_fixed.Leverage.unit: lam = in0 in every row (1, or 1/c with the variance scaled by c)
 UNIT = [
     I("LOOP"),
-    I("SQRT", "v0", "ONE"),
-    I("MUL", "v1", "ONE", "PORT", ld="R", st="LR"),
-    I("MUL", "v1", "ONE", "PORT", ld="L", st="LL"),
+    I("SQRT", "v0", "in0"),
+    I("MUL", "v1", "in0", "PORT", ld="R", st="LR"),
+    I("MUL", "v1", "in0", "PORT", ld="L", st="LL"),
     I("MUL", "v1", "PORT", "v0", ld="GP", st="GP"),
     I("MUL", "v1", "PORT", "v0", ld="GM", st="GM"),
+    I("END"),
+]
+# lsv_fixed.Leverage.combine_B, the backward march's: E between the snapshots SA and SB (in0 = w0, in1 = dw: the
+# step's place w = w0 + n dw), the leverage clamped without a flag, the row coefficients
+CMB_B = [
+    I("NORM", "s0", ld="NFIX", imm=0),                  # n
+    I("MUL", "s1", "s0", "in1"),
+    I("ADD", "s2", "in0", "s1"),                        # w
+    I("LOOP"),
+    I("MOV", "v0", "PORT", ld="SA"),
+    I("SUB", "v1", "PORT", "v0", ld="SB"),
+    I("MUL", "v1", "s2", "v1"),
+    I("ADD", "v2", "v0", "v1"),                         # E
+    I("DIV", "v5", "PORT", "v2", ld="SG"),
+    I("MAX", "v5", "v5", "LAM_MIN"),
+    I("MIN", "v5", "v5", "LAM_MAX"),
+] + _CMB_TAIL[2:]
+# lsv_fixed.payoff_row: the exercise value A_n + B_n e^x (in0 = A0, in1 = dA, in2 = B0, in3 = dB)
+PAY = [
+    I("NORM", "s0", ld="NFIX", imm=0),                  # n
+    I("MUL", "s1", "s0", "in1"),
+    I("ADD", "s2", "in0", "s1"),                        # A_n
+    I("MUL", "s3", "s0", "in3"),
+    I("ADD", "s4", "in2", "s3"),                        # B_n
+    I("LOOP"),
+    I("MUL", "v0", "s4", "PORT", ld="EX"),
+    I("ADD", "v1", "s2", "v0", st="PAY"),
     I("END"),
 ]
 # an expiry's smile at the rows: w, w', w'' = raw SVI (the ports SVA .. SVS: a, b, rho, m, sigma) plus the
@@ -213,7 +240,7 @@ SMILE = [
     I("ADD", "v11", "v5", "v11", st="W2"),              # w''
     I("END"),
 ]
-PROGRAMS = dict(DUPIRE=DUPIRE, CMB=CMB, CMB_F=CMB_F, UNIT=UNIT, SMILE=SMILE)
+PROGRAMS = dict(DUPIRE=DUPIRE, CMB=CMB, CMB_F=CMB_F, UNIT=UNIT, SMILE=SMILE, CMB_B=CMB_B, PAY=PAY)
 
 # ---- an expiry's smile as the host sends it: 256 words, address {expiry, w} --------------------------------
 #   w 0..4 raw SVI a, b, rho, m, sigma;  5 the number of pieces n (<= 48);  8 + 5 j + 0..4 piece j: its knot t_j
@@ -435,12 +462,13 @@ def check(verbose: bool = True) -> bool:
             sig2 = fx.dupire(rom, sll, 2, H(0.4), H(365.0))
             fw = H(f) if f else fx.LF_ZERO
             sc = fx.Sat()
-            co, E = lev.combine(S0, S1, sig2, [Eb, Eb], fw, sc)
+            co, E, Em = lev.combine(S0, S1, sig2, [Eb, Eb], fw, sc)
             ports = dict(S0=S0, S1=S1, TOT0=int(S0.sum()), TOT1=int(S1.sum()), EB=Eb, SG=sig2, R=rom.r, L=rom.l,
                          GP=rom.gp, GM=rom.gm)
             got, flag = run(CMB_F if f else CMB, ports, [fw, fx.LF_ZERO, fx.LF_ZERO, fx.LF_ZERO])
             good = all(np.array_equal(got[n_][0], w[0]) and np.array_equal(got[n_][1], w[1])
-                       for n_, w in (("E", E), ("LR", co.lr), ("LL", co.ll), ("GP", co.gpL), ("GM", co.gmL)))
+                       for n_, w in (("E", E), ("LR", co.lr), ("LL", co.ll), ("GP", co.gpL), ("GM", co.gmL),
+                                     ("SN", Em)))
             good &= flag == (sc.lev > 0)
             ok &= good
             if verbose:
@@ -457,13 +485,39 @@ def check(verbose: bool = True) -> bool:
         if verbose:
             print(f"  SMILE {prof}: w, w', w'' of {len(surf.T)} expiries within {worst:.1e} of the float64 surface "
                   f"(relative to each slice's largest value)")
-        un = fx.Leverage(rom, 0).unit()
-        got, _ = run(UNIT, dict(R=rom.r, L=rom.l, GP=rom.gp, GM=rom.gm), [fx.LF_ZERO] * 4)
-        good = all(np.array_equal(got[n_][0], w[0]) and np.array_equal(got[n_][1], w[1])
-                   for n_, w in (("LR", un.lr), ("LL", un.ll), ("GP", un.gpL), ("GM", un.gmL)))
-        ok &= good
-        if verbose:
-            print(f"  UNIT {prof}: {'=' if good else '!='} Leverage.unit")
+        for lu in (1.0, 0.1):
+            lam_u = lfl.from_float_host(lu)
+            un = fx.Leverage(rom, 0).unit(lam_u)
+            got, _ = run(UNIT, dict(R=rom.r, L=rom.l, GP=rom.gp, GM=rom.gm), [lam_u] + [fx.LF_ZERO] * 3)
+            good = all(np.array_equal(got[n_][0], w[0]) and np.array_equal(got[n_][1], w[1])
+                       for n_, w in (("LR", un.lr), ("LL", un.ll), ("GP", un.gpL), ("GM", un.gmL)))
+            ok &= good
+            if verbose:
+                print(f"  UNIT {prof} lam {lu}: {'=' if good else '!='} Leverage.unit")
+        # the backward march's combiner and exercise value
+        H = lfl.from_float_host
+        Ea = lfl.from_float(0.2 + 0.05 * rng.random(256))
+        Eb = lfl.from_float(0.2 + 0.05 * rng.random(256))
+        sig2 = fx.dupire(rom, sll, 3, H(0.7), H(52.0))
+        for n, w0, dw in ((0, 0.9, -0.1), (5, 0.95, -0.17), (3, 0.0, 0.0)):
+            ww = lfl.add(H(w0), lfl.mul(lfl.from_fix(I64(n), 0), H(dw)))
+            co = fx.Leverage(rom, 0).combine_B(Ea, Eb, ww, sig2)
+            got, _ = run(CMB_B, dict(NFIX=n, SA=Ea, SB=Eb, SG=sig2, R=rom.r, L=rom.l, GP=rom.gp, GM=rom.gm),
+                         [H(w0), H(dw), fx.LF_ZERO, fx.LF_ZERO])
+            good = all(np.array_equal(got[n_][0], w[0]) and np.array_equal(got[n_][1], w[1])
+                       for n_, w in (("LR", co.lr), ("LL", co.ll), ("GP", co.gpL), ("GM", co.gmL)))
+            ok &= good
+            if verbose:
+                print(f"  CMB_B {prof} n={n}: {'=' if good else '!='} Leverage.combine_B")
+        for n, A0, dA, B0, dB in ((0, 0.06, 0.0, -0.0625, 0.0), (7, 0.0631, -1e-6, -0.0626, 2e-7),
+                                  (3, -0.0625, 1e-6, 0.0624, -3e-7)):
+            want = fx.payoff_row(rom, H(A0), H(dA), H(B0), H(dB), n)
+            got, _ = run(PAY, dict(NFIX=n, EX=rom.ex), [H(A0), H(dA), H(B0), H(dB)])
+            v, _ = lfl.to_fix(got["PAY"], fx.DF, fx.DW)
+            good = np.array_equal(v, want)
+            ok &= good
+            if verbose:
+                print(f"  PAY {prof} n={n}: {'=' if good else '!='} lsv_fixed.payoff_row")
     return ok
 
 

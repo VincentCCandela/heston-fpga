@@ -19,6 +19,8 @@ module lsv_xelim #(
     parameter RF = 26
 ) (
     input  wire                 clk,
+    input  wire                 bwd,             // the node system (the backward march): the datum is the right-hand
+                                                 // side; a and b are the row's own lam l and lam r (the engine's)
     input  wire                 in_valid,
     input  wire                 in_top,          // interface 255: no row above
     input  wire signed [DW-1:0] r,
@@ -50,11 +52,14 @@ module lsv_xelim #(
     wire signed [64:0] dr = ($signed({t1[62], t1[62], t1}) - $signed({t2[62], t2[62], t2}) + 65'sd2) >>> 2;
     wire r_hi = (dr > $signed({{(65-XW){1'b0}}, {(XW-1){1'b1}}}));
     wire r_lo = (dr < -$signed({{(65-XW){1'b0}}, 1'b1, {(XW-1){1'b0}}}));
+    wire signed [DW-1:0] r11;
+    delay_line #(.W(DW), .N(5)) d_r11 (.clk(clk), .d(r6), .q(r11));
     reg signed [XW-1:0] rhs12 = 0;
     reg rsat12 = 1'b0;
     always @(posedge clk) begin
-        rhs12  <= r_hi ? {1'b0, {(XW-1){1'b1}}} : r_lo ? {1'b1, {(XW-1){1'b0}}} : dr[XW-1:0];
-        rsat12 <= r_hi | r_lo | s1 | s2;
+        rhs12  <= bwd ? {{(XW-DW){r11[DW-1]}}, r11}
+                      : (r_hi ? {1'b0, {(XW-1){1'b1}}} : r_lo ? {1'b1, {(XW-1){1'b0}}} : dr[XW-1:0]);
+        rsat12 <= ~bwd & (r_hi | r_lo | s1 | s2);
     end
     // ---- the factor recurrence ---------------------------------------------------------------------------
     // t + 8: fix(a) to PF fraction bits; t + 11: b (1 - cq_(m+1)); cq_(m+1) was made at t - 32 + 35 = t + 3
@@ -154,6 +159,7 @@ module lsv_xsub #(
     parameter RF = 26
 ) (
     input  wire                 clk,
+    input  wire                 bwd,             // the node system: z = phi (no flux difference)
     input  wire                 in_valid,
     input  wire                 in_bottom,       // row 0: no interface below
     input  wire signed [XW-1:0] f,               // f'_m
@@ -194,9 +200,16 @@ module lsv_xsub #(
     wire z_lo = (zs < -$signed({{(XW+3-DW){1'b0}}, 1'b1, {(DW-1){1'b0}}}));
     reg signed [DW-1:0] z6 = 0;
     reg zsat6 = 1'b0;
+    wire b_hi = (phi5 > $signed({{(XW-DW+1){1'b0}}, {(DW-1){1'b1}}}));
+    wire b_lo = (phi5 < -$signed({{(XW-DW){1'b0}}, 1'b1, {(DW-1){1'b0}}}));
     always @(posedge clk) begin
-        z6    <= z_hi ? {1'b0, {(DW-1){1'b1}}} : z_lo ? {1'b1, {(DW-1){1'b0}}} : zs[DW-1:0];
-        zsat6 <= z_hi | z_lo | psat5;
+        if (bwd) begin
+            z6    <= b_hi ? {1'b0, {(DW-1){1'b1}}} : b_lo ? {1'b1, {(DW-1){1'b0}}} : phi5[DW-1:0];
+            zsat6 <= b_hi | b_lo | psat5;
+        end else begin
+            z6    <= z_hi ? {1'b0, {(DW-1){1'b1}}} : z_lo ? {1'b1, {(DW-1){1'b0}}} : zs[DW-1:0];
+            zsat6 <= z_hi | z_lo | psat5;
+        end
     end
     wire v6;
     delay_line #(.W(1), .N(6)) d_v (.clk(clk), .d(in_valid), .q(v6));

@@ -749,7 +749,12 @@ SURFACES = {
     "surface_eth_2026-10-11.json": SvParams(kappa=7.2936, theta=0.36927, xi=3.9522, rho=-0.13882, v0=0.24818),
     # 06:57 UTC, the day's own expiry 1.04 hours away (the short march)
     "surface_btc_2026-10-12.json": SvParams(kappa=9.292, theta=0.1961, xi=3.789, rho=-0.2073, v0=0.1439),
+    # SPY at the 16 Oct close, the European equivalents of its American options: the variance scaled by 8
+    # (lsvfpga/calib.variance_scale: theta 0.0423, xi 0.884, v0 0.0287 unscaled), fitted on the engine within
+    # calib.EQUITY_BOX (it lands on its edges: the leverage takes up the rest)
+    "surface_spy_2026-10-16.json": SvParams(kappa=2.0, theta=0.33862, xi=2.5, rho=-0.3, v0=0.22974),
 }
+VARIANCE_SCALE = {"surface_spy_2026-10-16.json": 8.0}    # the surfaces whose stochastic part is in a scaled variance
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@
 `default_nettype none
 module tb_stencil;
     parameter E = 10;
+    parameter BWD = 0;                // the backward operator: the row coefficients of the row above (the node's)
     reg clk = 1'b0;
     always #5 clk = ~clk;
 
@@ -26,13 +27,14 @@ module tb_stencil;
     wire running = (k < 257 * 32);
     wire [7:0] ri = flush ? 8'd0 : row[7:0];
     wire [41:0] a_in = (flush || !running) ? 42'd0 : A[{ri, jk}];
-    wire [147:0] rc = ROWC[ri];
+    wire [7:0] rci = BWD ? (flush ? 8'd0 : ri + 8'd1) : ri;   // (the engine: row 255 + 1 wraps to 0 in the flush row)
+    wire [147:0] rc = ROWC[rci];
     wire [144:0] ct = COLT[jk];
 
     wire ov, sat;
     wire [4:0] oj;
     wire signed [41:0] o;
-    lsv_stencil u (.clk(clk), .in_valid(running), .in_j(jk), .in_top(top & running), .in_flush(flush & running),
+    lsv_stencil u (.clk(clk), .bwd(BWD != 0), .in_valid(running), .in_j(jk), .in_top(top & running), .in_flush(flush & running),
                    .a(a_in), .lr(rc[147:111]), .ll(rc[110:74]), .gpl(rc[73:37]), .gml(rc[36:0]),
                    .vdt(ct[144:108]), .Ec(ct[107:81]), .Ea(ct[80:54]), .Kp(ct[53:27]), .Km(ct[26:0]), .e(E[4:0]),
                    .out_valid(ov), .out_j(oj), .out(o), .sat(sat));

@@ -21,6 +21,8 @@ module lsv_vsolve #(
     parameter KF = 24
 ) (
     input  wire                 clk,
+    input  wire                 bwd,            // the node system I - th dt A2 (the backward march): the datum is the
+                                                // right-hand side and the reduction's result the solution
     // tables
     input  wire                 tw,
     input  wire [2:0]           tsel,
@@ -72,13 +74,16 @@ module lsv_vsolve #(
     wire signed [64:0] dr = ($signed({t1[62], t1[62], t1}) - $signed({t2[62], t2[62], t2}) + 65'sd2) >>> 2;
     wire r_hi = (dr > $signed({{(65-XW){1'b0}}, {(XW-1){1'b1}}}));
     wire r_lo = (dr < -$signed({{(65-XW){1'b0}}, 1'b1, {(XW-1){1'b0}}}));
+    wire signed [DW-1:0] r6;                  // backward: sample m itself, at the same stage
+    delay_line #(.W(DW), .N(5)) d_r6 (.clk(clk), .d(r_p), .q(r6));
     reg signed [XW-1:0] rhs = 0;
     reg [4:0] jr = 0;
     reg sr = 1'b0;
     always @(posedge clk) begin
-        rhs <= r_hi ? {1'b0, {(XW-1){1'b1}}} : r_lo ? {1'b1, {(XW-1){1'b0}}} : dr[XW-1:0];
+        rhs <= bwd ? {{(XW-DW){r6[DW-1]}}, r6}
+                   : (r_hi ? {1'b0, {(XW-1){1'b1}}} : r_lo ? {1'b1, {(XW-1){1'b0}}} : dr[XW-1:0]);
         jr  <= j6;
-        sr  <= r_hi | r_lo | s1 | s2;
+        sr  <= ~bwd & (r_hi | r_lo | s1 | s2);
     end
 
     // ---- prescale: de = rnd(N0 rhs, NF) -------------------------------------------------------------------
@@ -171,10 +176,16 @@ module lsv_vsolve #(
     // flags of the stages, gathered at the end (each is a sticky saturation in the engine's status)
     wire srL, s0L, s1L, s2L, s3L, s4L;
     delay_line #(.W(1), .N(L_PSI - L_RHS)) d_f0 (.clk(clk), .d(sr), .q(srL));
+    wire signed [XW-1:0] d5 = de[5];
+    wire b_hi = (d5 > $signed({{(XW-DW+1){1'b0}}, {(DW-1){1'b1}}}));
+    wire b_lo = (d5 < -$signed({{(XW-DW){1'b0}}, 1'b1, {(DW-1){1'b0}}}));
     always @(posedge clk) begin
-        y_r <= y_hi ? {1'b0, {(DW-1){1'b1}}} : y_lo ? {1'b1, {(DW-1){1'b0}}} : ys[DW-1:0];
+        if (bwd)
+            y_r <= b_hi ? {1'b0, {(DW-1){1'b1}}} : b_lo ? {1'b1, {(DW-1){1'b0}}} : d5[DW-1:0];
+        else
+            y_r <= y_hi ? {1'b0, {(DW-1){1'b1}}} : y_lo ? {1'b1, {(DW-1){1'b0}}} : ys[DW-1:0];
         jy  <= jd[5];
-        sy  <= y_hi | y_lo | srL | sl[1] | sl[2] | sl[3] | sl[4] | sl[5] | sn;
+        sy  <= (bwd ? (b_hi | b_lo) : (y_hi | y_lo)) | srL | sl[1] | sl[2] | sl[3] | sl[4] | sl[5] | sn;
     end
     wire vL;
     delay_line #(.W(1), .N(LAT)) d_v (.clk(clk), .d(in_valid), .q(vL));

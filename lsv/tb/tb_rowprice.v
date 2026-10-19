@@ -26,8 +26,9 @@ module tb_rowprice;
     wire [100:0] rs_q;
     ram_sdp #(.DW(101), .AW(8)) u_ram (.clk(clk), .we(rs_we), .waddr(rs_waddr), .wdata(rs_wdata), .raddr(rs_raddr),
                                        .rdata(rs_q));
-    wire [221:0] rom;
-    lsv_grid_rom u_rom (.clk(clk), .addr({PROF[0], rom_addr}), .q(rom));
+    wire [258:0] rom_q;
+    wire [221:0] rom = rom_q[221:0];
+    lsv_grid_rom u_rom (.clk(clk), .addr({PROF[0], rom_addr}), .q(rom_q));
     wire [9:0] q_addr, res_addr;
     reg  [117:0] q_data = 0;
     always @(posedge clk) q_data <= QS[q_addr];

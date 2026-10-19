@@ -129,7 +129,10 @@ service running.
   another computer, forward the port with `ssh -L 8765:127.0.0.1:8765 <this computer>` and use the same addresses
   there.
 - **Paper trading:** `python3 -s lsv/host/paper.py deribit status` and `alpaca status` (`docs/paper.md`);
-  `lsvctl.sh status` shows a line for each account.
+  `lsvctl.sh status` shows a line for each account. While the Alpaca account holds stock options, the service
+  marks them every third cycle: the desk's Black-Scholes American marks and, on the board, the LSV engine's
+  American prices (`http://127.0.0.1:8765/latest/ALPACA`; `--equity-marks desk` for the desk's alone, `none`
+  for neither, `--equity-every N` cycles).
 - **Charts:** open a table in LibreOffice Calc, e.g. `localc ~/lsv_runs/BTC_cycles.csv`, select `snapshot_utc`
   and `rms`, then Insert > Chart. Close it without saving, because the service keeps appending to the file.
 
@@ -172,8 +175,8 @@ All of these are in `~/lsv_runs`:
 - `<date>/<CUR>/<HHMM>_chain.csv`, `_surface.json`, `_quotes.csv`: every snapshot as fetched, its desk surface,
   and the marks. Together they take 110-130 MB a day.
 - `paper/`: the paper accounts the service looks at every cycle (`docs/paper.md`): the Deribit one's
-  `account.json`, `trades.csv`, `marks.csv` and `equity.csv`; Alpaca's `alpaca_equity.csv` and
-  `alpaca_positions.csv`.
+  `account.json`, `trades.csv`, `marks.csv` and `equity.csv`; Alpaca's `alpaca_equity.csv`,
+  `alpaca_positions.csv` and `alpaca_marks.csv` (the stock options' marks; the latest in `latest_ALPACA.json`).
 - `service.log`: everything it did; `stdout.log`: its console output.
 
 ## Using the board while it runs

@@ -5,6 +5,8 @@
     res.prices                      # per priced segment, per quote: Q0.32 words (the model's run_program's)
     res.S0                          # the final marginal (row sums, DF fraction bits), if read back
     res.status, res.cycles, res.seconds
+    br = cl.run_backward(bp)        # bp: lsv_fixed.BackwardProg, after a march with its snapshots (Program.snap)
+    br.price, br.rows               # the value at the start, and at the rows around it on its two v lines
 
 A march is one batch on the link: the program words, start, wait, then the status, the clock count, the prices
 and (rows=True) the marginal.  The reads behind the wait are at most four commands, far below what the board's
@@ -31,6 +33,7 @@ class MarchResult:
     steps: int
     seconds: float                   # wall time of the batch (upload, march, readback)
     words: int                       # words written
+    nsnap: Optional[int] = None      # (a march with snapshots) how many the engine kept
 
     @property
     def flags(self) -> str:
@@ -97,6 +100,8 @@ class LsvClient:
             b.read(pg.PRICE_BASE, nq)
         if rows:
             b.read(pg.ROWS_BASE, 512)
+        if prog.snap:
+            b.read(pg.REG_NSNAP, 1)
         b.read(pg.REG_S2, len(CHECKED))           # did the device keep what this client wrote? (see check)
         t0 = time.time()
         rep = self.L.run(b)
@@ -107,6 +112,10 @@ class LsvClient:
                 self.resent += 1
                 return self.run(prog, rows=rows, reuse=False)
             raise IOError("the engine does not hold the words just written (another program on the link?)")
+        nsnap = None
+        if prog.snap:
+            nsnap = rep[-2][0]
+            rep = rep[:-1]
         if rows:
             rep = rep[:-1]
         status = rep[0][0]
@@ -120,4 +129,69 @@ class LsvClient:
         if not status & pg.ST_DONE:
             raise IOError(f"the engine did not finish the march (status {status:#x})")
         return MarchResult(prices=prices, S0=S0, status=status, cycles=cycles, steps=steps, seconds=dt,
-                           words=len(words))
+                           words=len(words), nsnap=nsnap)
+
+    def run_backward(self, bp, rows: int = 4, reuse: bool = True, full: bool = False) -> "BackwardResult":
+        """A backward march (lsv_fixed.BackwardProg) on the snapshots the device's last march kept (that march must
+        have been the forward one with Program.snap: any other march overwrites them); the value read back at the
+        rows i0 - rows + 1 .. i0 + rows on the start's two v lines (full: every node, BackwardResult.u).  reuse: as
+        run()."""
+        words_all = pg.backward_words(bp)
+        words = [(a, d) for a, d in words_all if self.sent.get(a) != d] if reuse else words_all
+        if not reuse:
+            self.sent = {}
+        self.sent.update(words)
+        import lsv_fixed as fx
+        i0 = fx.Rom.build(bp.profile).i0
+        j0 = int(bp.j0)
+        rr = list(range(i0 - rows + 1, i0 + rows + 1))
+        b = lk.Batch()
+        for a, ws in runs_of(words):
+            b.write(a, ws)
+        b.write(pg.REG_CTRL, [1])
+        b.wait(1)
+        b.read(pg.REG_STATUS, 1)
+        b.read(pg.REG_CYCLES, 2)
+        for i in rr:
+            b.read(pg.M_BASE + 2 * (32 * i + j0), 4)
+        if full:
+            b.read(pg.M_BASE, 2 * 8192)
+        b.read(pg.REG_S2, len(CHECKED))
+        t0 = time.time()
+        rep = self.L.run(b)
+        dt = time.time() - t0
+        if not self._kept(rep[-1]):
+            self.sent = {}
+            if reuse:
+                self.resent += 1
+                return self.run_backward(bp, rows=rows, reuse=False)
+            raise IOError("the engine does not hold the words just written (another program on the link?)")
+        status = rep[0][0]
+        cycles, steps = rep[1]
+        vals = {}
+        for i, r in zip(rr, rep[2:2 + len(rr)]):
+            vals[i] = (pg.node_of(r[0], r[1]), pg.node_of(r[2], r[3]))
+        u = None
+        if full:
+            w = rep[2 + len(rr)]
+            u = np.array([pg.node_of(w[2 * n], w[2 * n + 1]) for n in range(8192)], dtype=np.int64).reshape(256, 32)
+        if not status & pg.ST_DONE:
+            raise IOError(f"the engine did not finish the backward march (status {status:#x})")
+        m = [int(v) for v in bp.m4]
+        acc = m[0] * vals[i0][0] + m[1] * vals[i0][1] + m[2] * vals[i0 + 1][0] + m[3] * vals[i0 + 1][1]
+        return BackwardResult(rows=vals, price=acc / float(1 << (2 * fx.DF)), status=status, cycles=cycles,
+                              steps=steps, seconds=dt, words=len(words), j0=j0, i0=i0, u=u)
+
+
+@dataclass
+class BackwardResult:
+    rows: dict                       # row -> (u at line j0, at j0 + 1), DF fraction bits (the program's scale)
+    price: float                     # the start's weights times u at its four nodes, the program's scale
+    status: int
+    cycles: int
+    steps: int
+    seconds: float
+    words: int
+    j0: int = 0
+    i0: int = 0
+    u: Optional[np.ndarray] = None   # (full) every node's value

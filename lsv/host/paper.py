@@ -15,11 +15,16 @@ Deribit (USDC-settled options: BTC_USDC-..., 0.01 BTC the minimum; ETH_USDC-...,
 Alpaca (OCC symbols: AAPL261023C00250000; whole contracts of 100 shares):
     python3 -s lsv/host/paper.py alpaca init                          # ~/.config/lsv/alpaca.env, keys left empty
     python3 -s lsv/host/paper.py alpaca account
-    python3 -s lsv/host/paper.py alpaca chain AAPL 2026-10-23 [--puts] [--width 10]
+    python3 -s lsv/host/paper.py alpaca chain AAPL 2026-10-23 [--puts] [--width 10] [--marks desk|lsv|none]
     python3 -s lsv/host/paper.py alpaca sell AAPL261023C00260000 1 [--limit 1.25] [--gtc]
     python3 -s lsv/host/paper.py alpaca spread AAPL261023C00260000 AAPL261023C00265000 1 [--net -0.80]
     python3 -s lsv/host/paper.py alpaca close AAPL261023C00260000 [AAPL261023C00265000]
-    python3 -s lsv/host/paper.py alpaca status | orders | cancel ID
+    python3 -s lsv/host/paper.py alpaca status [--marks desk|lsv|none] | orders | cancel ID
+
+The stock options' marks (--marks, lsvfpga/equity_marks.py): "desk", Black-Scholes American at the vol of the desk
+surface fitted to the chain's European equivalents (Cboe's delayed chain; the computer, about 10 s); "lsv", the
+LSV engine's American prices as well (the board, --port: the stochastic part fitted there, then two backward
+marches an option).
 
 --dir (default ~/lsv_runs) holds the records; lsv_service.py looks at both accounts every cycle.
 """
@@ -225,12 +230,29 @@ def a_chain(a, api):
     print(f"{a.symbol.upper()} {kind}s expiring {a.expiry}; the stock at {S:,.2f} (IEX).  Prices per share; a "
           f"contract is 100 shares.  Option quotes: Alpaca's {'' if snaps else 'no '}data (the free feed is "
           f"indicative)")
-    print(f"{'symbol':22s} {'strike':>8} {'bid':>7} {'ask':>7} {'last':>7} {'iv':>6} {'delta':>6}")
-    for sym in sorted(snaps, key=lambda s: ap.parse_occ(s)[3]):
+    syms = sorted(snaps, key=lambda s: ap.parse_occ(s)[3])
+    marks = position_marks(syms, a.marks, a.port) if a.marks != "none" and syms else {}
+    desk = any("desk" in m for m in marks.values())
+    lsv = any("lsv" in m for m in marks.values())
+    print(f"{'symbol':22s} {'strike':>8} {'bid':>7} {'ask':>7} {'last':>7} {'iv':>6} {'delta':>6}"
+          + (f" {'desk':>8} {'vol':>6}" if desk else "") + (f" {'LSV':>8} {'premium':>8} {'mdelta':>6}" if lsv else ""))
+    for sym in syms:
         sn = snaps[sym]
         q, tr, g = sn.get("latestQuote") or {}, sn.get("latestTrade") or {}, sn.get("greeks") or {}
-        print(f"{sym:22s} {ap.parse_occ(sym)[3]:>8,.2f} {_n(q.get('bp')):>7} {_n(q.get('ap')):>7} "
-              f"{_n(tr.get('p')):>7} {_n(sn.get('impliedVolatility'), '.2f'):>6} {_n(g.get('delta'), '.2f'):>6}")
+        m = marks.get(sym, {})
+        line = (f"{sym:22s} {ap.parse_occ(sym)[3]:>8,.2f} {_n(q.get('bp')):>7} {_n(q.get('ap')):>7} "
+                f"{_n(tr.get('p')):>7} {_n(sn.get('impliedVolatility'), '.2f'):>6} {_n(g.get('delta'), '.2f'):>6}")
+        if desk:
+            line += f" {_n(m.get('desk'), ',.3f'):>8} {_n(m['vol'] * 100 if 'vol' in m else None, '.2f'):>6}"
+        if lsv:
+            line += (f" {_n(m.get('lsv'), ',.3f'):>8} {_n(m.get('premium'), ',.3f'):>8} "
+                     f"{_n(m.get('delta'), '+.2f'):>6}")
+            if m.get("lsv_note"):
+                line += f"  (not a mark: {m['lsv_note']})"
+        print(line)
+    if lsv:
+        print("LSV: the engine's American price and its early-exercise premium; mdelta: its delta under the model's "
+              "own dynamics (the leverage frozen as a function of the level), not Black's")
 
 
 def a_order(a, api):
@@ -280,10 +302,41 @@ def a_status(a, api):
     acct = api.account()
     print(f"equity {_n(acct.get('equity'))} USD (yesterday {_n(acct.get('last_equity'))}), cash "
           f"{_n(acct.get('cash'))}, options buying power {_n(acct.get('options_buying_power'))}")
-    for p in api.positions():
+    pos = api.positions()
+    marks = {}
+    if getattr(a, "marks", "none") != "none":
+        marks = position_marks([p["symbol"] for p in pos if len(p["symbol"]) > 15], a.marks, a.port)
+    for p in pos:
+        m = marks.get(p["symbol"])
+        extra = ""
+        if m:
+            extra = (f"  desk {_n(m.get('desk'), ',.3f')}" + (f"  LSV {_n(m.get('lsv'), ',.3f')}" if "lsv" in m else "")
+                     + (f" (not a mark: {m['lsv_note']})" if m.get("lsv_note") else ""))
         print(f"  {p['symbol']:22s} {float(p['qty']):>+5g}  entry {_n(p.get('avg_entry_price'))}  now "
-              f"{_n(p.get('current_price'))}  value {_n(p.get('market_value'))}  P&L {_n(p.get('unrealized_pl'), '+,.2f')}")
+              f"{_n(p.get('current_price'))}  value {_n(p.get('market_value'))}  P&L {_n(p.get('unrealized_pl'), '+,.2f')}"
+              + extra)
     a_orders(a, api)
+
+
+def position_marks(symbols, kind: str = "desk", port: str = "auto") -> dict:
+    """{OCC symbol: {"desk": USD, "vol": ..., "lsv": USD, ...}} for stock options (lsvfpga/equity_marks.py
+    book_marks): per underlying one desk surface on Cboe's chain now, and with kind "lsv" the engine's American
+    prices (the board, or the simulator: minutes an option)."""
+    from lsvfpga.equity_marks import book_marks
+
+    def say(m):
+        print(f"  marks: {m}", flush=True)
+    if kind != "lsv":
+        return book_marks(symbols, log=say)
+    from lsvfpga import session
+    from lsvfpga.client import LsvClient
+    L, info = session.connect(port)
+    try:
+        if info["simulated"]:
+            print(f"  (no board: {info['note']}; the simulator takes minutes an option)", flush=True)
+        return book_marks(symbols, LsvClient(L, info), log=say)
+    finally:
+        session.close(L)
 
 
 def a_orders(a, api):
@@ -350,6 +403,9 @@ def main():
     x.add_argument("expiry", help="2026-10-23")
     x.add_argument("--puts", action="store_true")
     x.add_argument("--width", type=float, default=10.0)
+    x.add_argument("--marks", default="desk", choices=["desk", "lsv", "none"],
+                   help="the desk's American marks (the computer), the LSV engine's too (the board), or none")
+    x.add_argument("--port", default="auto", help="the board (lsv marks)")
     x.set_defaults(afn=a_chain)
     for what in ("buy", "sell"):
         x = als.add_parser(what)
@@ -371,7 +427,11 @@ def main():
     x.add_argument("symbol")
     x.add_argument("other", nargs="?", default=None, help="the other leg of a spread: both closed in one order")
     x.set_defaults(afn=a_close)
-    als.add_parser("status").set_defaults(afn=a_status)
+    x = als.add_parser("status")
+    x.add_argument("--marks", default="none", choices=["desk", "lsv", "none"],
+                   help="mark the positions: the desk's, the LSV engine's too")
+    x.add_argument("--port", default="auto")
+    x.set_defaults(afn=a_status)
     x = als.add_parser("orders")
     x.add_argument("--all", action="store_true")
     x.set_defaults(afn=a_orders)

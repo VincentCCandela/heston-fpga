@@ -5,13 +5,13 @@
 // simulator's working directory, or the Quartus project directory).
 `default_nettype none
 
-// The x grid of both profiles, address {profile, row}: {r, l, gp, gm, x/2, de}, six LF words.
+// The x grid of both profiles, address {profile, row}: {e^x, r, l, gp, gm, x/2, de}, seven LF words.
 module lsv_grid_rom (
     input  wire         clk,
     input  wire [8:0]   addr,
-    output reg  [221:0] q
+    output reg  [258:0] q
 );
-    reg [221:0] mem [0:511];
+    reg [258:0] mem [0:511];
     initial begin
 `ifdef ROM_FROM_HEX
         $readmemh("lsv_grid_rom.hex", mem);
@@ -19,7 +19,7 @@ module lsv_grid_rom (
 `include "lsv_grid_rom.vh"
 `endif
     end
-    initial q = 222'd0;
+    initial q = 259'd0;
     always @(posedge clk) q <= mem[addr];
 endmodule
 

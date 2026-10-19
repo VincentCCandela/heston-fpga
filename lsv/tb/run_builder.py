@@ -43,23 +43,25 @@ def segments_of(surf, p: lf.SvParams):
     return out
 
 
-def run_case(name: str, p: lf.SvParams, segs, simv: str) -> bool:
+def run_case(name: str, p: lf.SvParams, segs, simv: str, bwd=None) -> bool:
+    """bwd: per segment, the backward march's tables (the node system's v solve) instead of the forward's."""
     g = lf.make_grid("coarse")
     hp = bl.HostParams.from_model(p)
     b = bl.Builder(g)
     b.phase_v(hp)
+    bwd = [False] * len(segs) if bwd is None else list(bwd)
     want_err = [b.err]
     want = []
-    for hs in segs:
-        want.append(b.segment(hs))
+    for hs, bk in zip(segs, bwd):
+        want.append(b.segment(hs, backward=bk))
         want_err.append(b.err)
     build = os.path.join(LSV, "build")
     with open(os.path.join(build, "bd_par.hex"), "w") as f:
         for v in (hp.s2, hp.kth, hp.kap, hp.rx):
             f.write(f"{tw(v, 27):07x}\n")
     with open(os.path.join(build, "bd_seg.hex"), "w") as f:
-        for hs in segs:
-            f.write(f"{(hs.e << 54) | (tw(hs.mdt, 27) << 27) | tw(hs.thm, 27):016x}\n")
+        for hs, bk in zip(segs, bwd):
+            f.write(f"{(int(bk) << 63) | (hs.e << 54) | (tw(hs.mdt, 27) << 27) | tw(hs.thm, 27):016x}\n")
     with open(os.path.join(build, "bd_n.hex"), "w") as f:
         f.write(f"{len(segs):08x}\n")
     subprocess.run(["vvp", "-n", simv], check=True, cwd=LSV, stdout=subprocess.DEVNULL)
@@ -127,6 +129,7 @@ def main():
         tag = fname.replace("surface_", "").replace(".json", "")
         ok &= run_case(f"{tag} eta 1", sv, segs, simv)
         ok &= run_case(f"{tag} eta 0.5", replace(sv, xi=0.5 * sv.xi), segs[:8], simv)
+        ok &= run_case(f"{tag} backward, alternating", sv, segs[:12], simv, bwd=[k % 2 == 0 for k in range(12)])
     # stiff: large xi, kappa, long steps (clamped table words); both block exponents' extremes
     stiff = lf.SvParams(kappa=20.0, theta=1.5, xi=5.5, rho=-0.9, v0=0.5)
     th = lf.THETA_HV
@@ -137,6 +140,10 @@ def main():
     ok &= run_case("clamped", big, [bl.HostSegment.from_float(dt, th, 1, True) for dt in (1e-3, 0.9, 1e-5)], simv)
     pos = lf.SvParams(kappa=0.5, theta=0.04, xi=0.3, rho=0.7, v0=0.04)
     ok &= run_case("calm, rho > 0", pos, [bl.HostSegment.from_float(dt, th, 1, True) for dt in (0.5, 0.01, 3e-5)], simv)
+    ok &= run_case("stiff, backward", stiff, segs, simv, bwd=[True] * len(segs))
+    spy = lf.SvParams(kappa=4.0, theta=0.4, xi=2.85, rho=-0.3, v0=0.2)     # SPY's, with the variance scaled by 10
+    ok &= run_case("SPY scaled, backward", spy, [bl.HostSegment.from_float(dt, th, 1, True) for dt in
+                                                 (0.2, 0.01, 1e-4, 4e-6)], simv, bwd=[True] * 4)
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 

@@ -2,13 +2,17 @@
 """The LSV engine on the board against the bit-accurate model (lsv/model/lsv_fixed.py run_program): every price
 of every march of the saved chains, the final marginal and the status flags, bit for bit.
 
-    python3 -s lsv/host/board_check_lsv.py [--port auto] [--surfaces all] [--lev 1] [--products 1]
+    python3 -s lsv/host/board_check_lsv.py [--port auto] [--surfaces all] [--lev 1] [--products 1] [--american 1]
 
 --products 1 adds the second density's marches as lsvfpga.products makes them, and two marches of the greeks'
 and vega's surfaces (the surface moved 1 % in k; an expiry's vols up a point): per chain the greeks' bumped
 marches (fine from F (1 + h), coarse from F (1 - h)), and for the first chain a 28-day double barrier option's
 (0.90 / 1.10 on the spot, moving rows, 120 steps): its vanilla march, two knock-out corners and a control variate
-corner; and a knock-out corner of a 20-day barrier with daily fixings (only the steps that end on one absorb).  The model's marches take about half a minute each on the host (run in parallel processes: run this under
+corner; and a knock-out corner of a 20-day barrier with daily fixings (only the steps that end on one absorb).
+--american 1 adds, for BTC 11 Oct and SPY 16 Oct, the fine and the coarse march with their snapshots (Program.snap),
+each followed by four backward marches on its last expiry (an American put at and in the money, a European put,
+an American call: lsv_fixed.BackwardProg): the snapshots' count, every node of the value, the flags, the clocks.
+The model's marches take about half a minute each on the host (run in parallel processes: run this under
 tools/spread.py); the board's a tenth of a second plus the upload.
 """
 from __future__ import annotations
@@ -79,6 +83,76 @@ def marches(names, lev: bool, products: bool):
     return out
 
 
+def american_cases(names):
+    """[(label, the march with its snapshots, [(label, backward program)])]: per chain, the fine and the coarse
+    march, and four options on its last expiry (flat r 4.5 %, q 1 %)."""
+    import american as am
+    out = []
+    for name in names:
+        surf = smiles.load(os.path.join(DATA, name))
+        sv = lf.SURFACES[name]
+        for mr in lf.plan(surf.T, p=sv, surf=surf):
+            if mr.name == "short":
+                continue
+            g = lf.make_grid(mr.profile)
+            quotes = [[fx.make_quote(g, qq.k, qq.call) for qq in surf.quotes if qq.n == n] for n in mr.expiries]
+            fwd = fx.march_program(mr, sv, surf, quotes, snap=True)
+            sub = surf.after(mr.first)
+            times = am.snapshot_plan(mr.sched).times
+            n = mr.expiries[-1]
+            T = float(surf.T[n])
+            sd = math.sqrt(float(surf.w(n, np.array([0.0]))[0]))
+            backs = []
+            for z, call, ex in ((0.0, False, True), (0.8, False, True), (-1.2, False, False), (-0.5, True, True)):
+                k = z * sd
+                bs = am.backward_schedule(T, sub.T, times, (), am.STEPS_B)
+                am.set_exercise(bs, math.exp(k), call, am.flat_factors(0.045, 0.01, T), scale=am.SCALE)
+                bp = fx.make_backward_program(mr.profile, sv, bs, sub, k, call, exercise=ex, scale=am.SCALE)
+                backs.append((f"{'American' if ex else 'European'} {'call' if call else 'put'} at z {z:+.1f}, "
+                              f"{T * 365:.2f} d", bp))
+            out.append((f"{name} {mr.name} with its snapshots", fwd, backs))
+    return out
+
+
+def _model_american(args):
+    fwd, backs = args
+    t0 = time.time()
+    res = fx.run_program(fwd)
+    return res, [fx.run_backward(bp, res.snaps) for bp in backs], time.time() - t0
+
+
+def check_american(cl, info, cases, models) -> bool:
+    from lsvfpga.simdev import engine_cycles, engine_cycles_backward
+    ok = True
+    for (label, fwd, backs), (want, outs, tm) in zip(cases, models):
+        t0 = time.time()
+        res = cl.run(fwd, rows=False, reuse=False)
+        tb = time.time() - t0
+        wp = [v for r in want.prices for v in r]
+        gp = [v for r in res.prices for v in r]
+        bad = sum(1 for x, y in zip(gp, wp) if x != y) + abs(len(gp) - len(wp))
+        good = bad == 0 and res.nsnap == len(want.snaps) and res.cycles == engine_cycles(fwd)
+        ok &= good
+        print(f"{label}: {len(wp) - bad}/{len(wp)} prices; {res.nsnap} snapshots (model {len(want.snaps)}); "
+              f"{res.cycles} clocks {'=' if res.cycles == engine_cycles(fwd) else '!='} the formula; link {tb:.2f} s "
+              f"(model, with its backward marches, {tm:.0f} s)  {'PASS' if good else 'FAIL'}", flush=True)
+        for (bl_, bp), bo in zip(backs, outs):
+            t0 = time.time()
+            br = cl.run_backward(bp, full=True, reuse=False)
+            tb = time.time() - t0
+            nb = int(np.count_nonzero(br.u != bo.u))
+            m_sat = bo.sat.total() > 0
+            flags = bool(br.status & pg.ST_SAT) == m_sat and bool(br.status & pg.ST_BERR) == bool(bo.builder_err)
+            cyc_ok = br.cycles == engine_cycles_backward(bp)
+            good = nb == 0 and flags and cyc_ok
+            ok &= good
+            print(f"  then {bl_}: {8192 - nb}/8192 nodes equal the model's, price {br.price / 0.0625:.8f}; status "
+                  f"{br.status:#04x} ({'as the model' if flags else 'NOT as the model'}); {br.steps} steps, "
+                  f"{br.cycles} clocks = {br.cycles / info['clk_hz'] * 1e3:.0f} ms "
+                  f"({'=' if cyc_ok else '!='} the formula); link {tb:.2f} s  {'PASS' if good else 'FAIL'}", flush=True)
+    return ok
+
+
 def _model(prog):
     t0 = time.time()
     return fx.run_program(prog), time.time() - t0
@@ -92,6 +166,7 @@ def main():
     ap.add_argument("--allow-sim", action="store_true", help="run on the simulator if no board answers")
     ap.add_argument("--products", type=int, default=1, help="also the second density's marches")
     ap.add_argument("--jobs", type=int, default=12, help="model marches in parallel")
+    ap.add_argument("--american", type=int, default=1, help="also the backward marches (American exercise)")
     a = ap.parse_args()
     L, info = session.connect(a.port)
     if info["simulated"] and not a.allow_sim:
@@ -106,9 +181,14 @@ def main():
     todo = marches(names, bool(a.lev), bool(a.products))
     from multiprocessing import Pool
     t0 = time.time()
-    with Pool(max(1, min(a.jobs, len(todo)))) as pool:
+    am_cases = american_cases([n for n in names if n in ("surface_btc_2026-10-11.json", "surface_spy_2026-10-16.json")]) \
+        if a.american else []
+    with Pool(max(1, min(a.jobs, len(todo) + len(am_cases)))) as pool:
+        am_async = pool.map_async(_model_american, [(f, [bp for _, bp in b]) for _, f, b in am_cases])
         models = pool.map(_model, [prog for _, prog in todo])
-    print(f"the model's {len(todo)} marches: {time.time() - t0:.0f} s in parallel", flush=True)
+        am_models = am_async.get()
+    print(f"the model's {len(todo)} marches and {len(am_cases)} with backward ones: {time.time() - t0:.0f} s in "
+          f"parallel", flush=True)
     for (label, prog), (want, tm) in zip(todo, models):
         t0 = time.time()
         res = cl.run(prog)
@@ -127,6 +207,8 @@ def main():
               f"flags {res.flags} ({'as the model' if flags else 'NOT as the model'}); {res.steps} steps, "
               f"{res.cycles} clocks = {res.cycles / info['clk_hz'] * 1e3:.0f} ms; link {tb:.2f} s "
               f"({res.words} words), model {tm:.0f} s  {'PASS' if good else 'FAIL'}", flush=True)
+    if am_cases:
+        ok &= check_american(cl, info, am_cases, am_models)
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)
 

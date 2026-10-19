@@ -47,6 +47,11 @@ Rules (level: alert or warn):
     alert  (paper) the Deribit paper account below its maintenance margin (paper.py; its fills and settlements
            are notified, as are the Alpaca paper account's fills)
 
+The Alpaca paper account's stock options (--equity-marks, every --equity-every cycles while it holds any): marked
+from Cboe's delayed chain of each underlying (lsvfpga/equity_marks.py book_marks): the desk's Black-Scholes American
+marks, and the LSV engine's American prices while the service holds the board; into <dir>/paper/alpaca_marks.csv
+and <dir>/latest_ALPACA.json (http: /latest/ALPACA).
+
 A failed currency does not stop the others or the next cycle.  The board is reconnected after a link error.
 """
 from __future__ import annotations
@@ -109,6 +114,7 @@ GREEKS_HEADER = ("snapshot_utc,product,dynamics,spot,forward,h_up,h_down,rows,no
                  "ko,ko_delta,ko_gamma,vanilla,vanilla_delta,vanilla_gamma,seconds")
 PRODUCTS_HEADER = ("snapshot_utc,product,spot,forward,vanilla,knock_out,knock_in,no_touch,no_touch_at_steps,"
                    "heston,marches,seconds")
+ALPACA_MARKS_HEADER = "marked_utc,symbol,qty,broker,desk,vol,lsv,premium,delta,gamma,status,chain,error"
 
 
 class Mailer:
@@ -718,6 +724,7 @@ class Service:
                         self.one(cur)
                     except Exception:             # whatever happens to one currency, the next one runs
                         self.log(f"{cur}: unexpected error\n{traceback.format_exc()}")
+                self.equity_look()
             finally:
                 self.release()
             self.paper_look()
@@ -764,6 +771,48 @@ class Service:
                                      "\n".join(events) + "\n\n" + line + "\n")
             except Exception as e:
                 self.log(f"paper (Alpaca): {e!r}")
+
+    def equity_look(self):
+        """The Alpaca paper account's stock options marked (module docstring), every --equity-every cycles."""
+        a = self.a
+        if a.equity_marks == "none" or a.equity_every <= 0 or self.cycle % a.equity_every or alp.ready() is not None:
+            return
+        try:
+            from lsvfpga.equity_marks import book_marks
+            pos = []
+            for p in alp.Alpaca().positions():
+                try:
+                    alp.parse_occ(p["symbol"])
+                    pos.append(p)
+                except alp.AlpacaError:                 # the stock itself
+                    pass
+            if not pos:
+                return
+            t0 = time.time()
+            cl = self.cl if a.equity_marks == "lsv" else None
+            marks = book_marks([p["symbol"] for p in pos], cl, log=lambda m: self.log(f"alpaca marks: {m}"))
+            now = utcnow()
+            os.makedirs(os.path.join(self.dir, "paper"), exist_ok=True)
+            rows = []
+            for p in pos:
+                m = marks.get(p["symbol"], {})
+                r = dict(symbol=p["symbol"], qty=float(p["qty"]),
+                         broker=float(p["current_price"]) if p.get("current_price") else None,
+                         desk=m.get("desk"), vol=m.get("vol"), lsv=m.get("lsv"), premium=m.get("premium"),
+                         delta=m.get("delta"), gamma=m.get("gamma"), status=m.get("status"),
+                         chain=f"{m['chain']:%Y-%m-%dT%H:%M:%SZ}" if m.get("chain") else None,
+                         error=(m.get("error") or "").replace(",", ";") or None)
+                rows.append(r)
+                self.append_csv(os.path.join("paper", "alpaca_marks.csv"), ALPACA_MARKS_HEADER,
+                                [f"{now:%Y-%m-%dT%H:%M:%SZ}"] + ["" if r[k] is None else r[k] for k in
+                                                                 ALPACA_MARKS_HEADER.split(",")[1:]])
+            write_atomic(os.path.join(self.dir, "latest_ALPACA.json"),
+                         json.dumps(dict(updated=f"{now:%Y-%m-%dT%H:%M:%SZ}", lsv=cl is not None, positions=rows),
+                                    indent=1))
+            self.log(f"alpaca marks: {len(rows)} option position{'s' if len(rows) > 1 else ''} marked "
+                     f"({'desk and LSV' if cl is not None else 'desk'}) in {time.time() - t0:.0f} s")
+        except Exception as e:                          # the marks never stop the service
+            self.log(f"alpaca marks: {e!r}")
 
     def serve(self, port: int):
         root = self.dir
@@ -830,6 +879,10 @@ def main():
     ap.add_argument("--summary-every", type=int, default=12,
                     help="cycles between rewrites of <dir>/summary.txt, the run so far (0: never)")
     ap.add_argument("--daily-utc", default="08:30", help="the daily summary after this UTC time")
+    ap.add_argument("--equity-marks", default="lsv", choices=["lsv", "desk", "none"],
+                    help="the Alpaca paper account's stock options: the desk's and the LSV engine's marks, the "
+                         "desk's alone, or none")
+    ap.add_argument("--equity-every", type=int, default=3, help="cycles between the stock options' marks")
     ap.add_argument("--cycles", type=int, default=0, help="stop after this many cycles (0: never)")
     a = ap.parse_args()
     try:

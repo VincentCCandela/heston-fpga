@@ -5,7 +5,8 @@
 //
 // Address map (16-bit word addresses, 32-bit words)
 //   0x0000 - 0x7FFF   the LSV engine            (lsv/rtl/lsv_engine.v)
-//   0xC000            ID          0x4C535632 ("LSV2"; "LSV1" before the second density)
+//   0xC000            ID          0x4C535633 ("LSV3", with the backward march; "LSV2" before it, "LSV1" before
+//                                 the second density)
 //   0xC001            CLK_HZ
 //   0xC002            CONFIG      {LNQ[27:24], LNSEG[23:20], LNSL[19:16], LNX[15:8], LNV[7:0]}: log2 of the quotes,
 //                                 segments and slices the engine holds, of the grid's rows and lines
@@ -64,7 +65,7 @@ module lsv_top #(
     always @(posedge clk) begin
         rsel <= sel_eng;
         case (bus_addr[1:0])
-            2'd0: top_rdata <= 32'h4C535632;
+            2'd0: top_rdata <= 32'h4C535633;
             2'd1: top_rdata <= CLK_HZ;
             2'd2: top_rdata <= {4'd0, C_LNQ, C_LNSEG, C_LNSL, C_LNX, C_LNV};
             2'd3: top_rdata <= {31'd0, rx_overflow};

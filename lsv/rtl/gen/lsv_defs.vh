@@ -49,6 +49,8 @@
 `define LSV_I0_FINE 127
 `define LSV_LFP_DUPIRE 8'd0
 `define LSV_LFP_CMB 8'd34
-`define LSV_LFP_CMB_F 8'd53
-`define LSV_LFP_UNIT 8'd79
-`define LSV_LFP_SMILE 8'd86
+`define LSV_LFP_CMB_F 8'd54
+`define LSV_LFP_UNIT 8'd80
+`define LSV_LFP_SMILE 8'd87
+`define LSV_LFP_CMB_B 8'd129
+`define LSV_LFP_PAY 8'd146

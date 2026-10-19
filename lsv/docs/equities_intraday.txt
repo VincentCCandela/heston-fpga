@@ -1,0 +1,141 @@
+validate_equities.py --intraday: 2026-10-18 20:44 UTC, the board /dev/ttyUSB0, ID 0x4c535633
+
+A made-up expiry hours after each chain's time, its options Black-Scholes American at the first expiry's vols (the made-up price), bid and ask 2 % (at least a cent) around it; the rest of the chain as it is. Per underlying and hours to expiry: the options with a bid; the desk's and the LSV's marks inside the made-up spread; the largest |mark - made-up price| (USD); the LSV marks left to the desk's because the expiry's ATM standard deviation is under four cells of the grid (EquityMarks.check: the march does not resolve it, the LSV's dynamics and premium are next to nothing then) or its own march was left out (its first steps would be under the engine's 2 minutes), and those that failed the other checks.
+
+       hours      spot  march    n  desk in    LSV in  desk |d|   LSV |d| to desk failed
+SPY      0.5    762.64  short    5    5/5      0/0       0.0017       nan       5      0
+SPY        2    762.64  short   11   11/11     0/0       0.0110       nan      11      0
+SPY        6    762.63  short   20   20/20     0/0       0.0083       nan      20      0
+QQQ      0.5    709.34  short    9    9/9      0/0       0.0073       nan       9      0
+QQQ        2    709.34  short   18   18/18     0/0       0.0124       nan      18      0 (300 steps saturated)
+QQQ        6    709.34  short   35   35/35    35/35      0.0152    0.0144       0      0 (300 steps saturated, 600 steps saturated)
+IWM      0.5    270.38   fine    3    2/3      0/0       0.0155       nan       3      0
+      P    270.00: made-up   0.0305 (bid 0.02 ask 0.05)  desk   0.0151  LSV   0.0177  not a mark: the expiry's ATM standard deviation 0.110 % is under 4 cells of the grid (0.089 %)
+IWM        2    270.37  short    6    6/6      0/0       0.0041       nan       6      0
+IWM        6    270.38  short   10   10/10    10/10      0.0094    0.0110       0      0
+DIA      0.5    518.63  short    6    6/6      0/0       0.0003       nan       6      0
+DIA        2    518.63  short   13   13/13     0/0       0.0031       nan      13      0
+DIA        6    518.63  short   21   21/21    21/21      0.0040    0.0035       0      0
+XLE      0.5     67.88   fine    1    1/1      0/0       0.0052       nan       1      0
+XLE        2     67.88   fine    2    2/2      2/2       0.0070    0.0071       0      0
+XLE        6     67.88   fine    3    3/3      3/3       0.0053    0.0055       0      0
+XLF      0.5     55.42   fine    1    1/1      0/0       0.0016       nan       1      0
+XLF        2     55.42   fine    1    1/1      0/0       0.0019       nan       1      0
+XLF        6     55.42   fine    3    3/3      0/0       0.0093       nan       3      0
+GLD      0.5    381.83   fine    3    3/3      0/0       0.0097       nan       3      0
+GLD        2    381.83  short    7    7/7      0/0       0.0037       nan       7      0
+GLD        6    381.83  short   13   13/13     0/0       0.0071       nan      13      0
+TLT      0.5     80.00   fine    2    2/2      0/0       0.0000       nan       2      0
+TLT        2     80.00   fine    2    2/2      0/0       0.0000       nan       2      0
+TLT        6     80.00   fine    4    4/4      0/0       0.0036       nan       4      0
+AAPL     0.5    343.44   fine    2    1/2      0/0       0.0156       nan       2      0
+      P    342.50: made-up   0.0225 (bid 0.01 ask 0.04)  desk   0.0068  LSV   0.0089  not a mark: the expiry's ATM standard deviation 0.147 % is under 4 cells of the grid (0.089 %)
+AAPL       2    343.44  short    4    4/4      0/0       0.0032       nan       4      0
+AAPL       6    343.44  short    7    7/7      7/7       0.0050    0.0048       0      0
+MSFT     0.5    529.03   fine    4    3/4      0/0       0.0169       nan       4      0
+      P    527.50: made-up   0.0237 (bid 0.01 ask 0.04)  desk   0.0068  LSV   0.0096  not a mark: the expiry's ATM standard deviation 0.144 % is under 4 cells of the grid (0.089 %)
+MSFT       2    529.04  short    5    5/5      0/0       0.0076       nan       5      0
+MSFT       6    529.04  short   10   10/10    10/10      0.0069    0.0062       0      0
+NVDA     0.5    214.05   fine    1    1/1      0/0       0.0022       nan       1      0
+NVDA       2    214.05   fine    4    3/4      3/4       0.0302    0.0289       0      0
+      P    212.50: made-up   0.0548 (bid 0.04 ask 0.07)  desk   0.0246  LSV   0.0258
+NVDA       6    214.05  short    7    7/7      7/7       0.0065    0.0062       0      0
+AMZN     0.5    249.92   fine    2    2/2      0/0       0.0023       nan       2      0
+AMZN       2    249.92   fine    2    2/2      0/0       0.0024       nan       2      0
+AMZN       6    249.91  short    6    6/6      6/6       0.0108    0.0101       0      0
+GOOGL    0.5    340.60   fine    2    1/2      0/0       0.0166       nan       2      0
+      C    340.00: made-up   0.6739 (bid 0.66 ask 0.69)  desk   0.6573  LSV   0.6591  not a mark: the expiry's ATM standard deviation 0.179 % is under 4 cells of the grid (0.089 %)
+GOOGL      2    340.60  short    4    4/4      0/0       0.0018       nan       4      0
+GOOGL      6    340.61  short    7    7/7      7/7       0.0060    0.0056       0      0
+META     0.5    709.32  short    6    6/6      0/0       0.0039       nan       6      0
+META       2    709.32  short   12   12/12    12/12      0.0077    0.0098       0      0
+META       6    709.32  short   22   22/22    22/22      0.0048    0.0061       0      0
+TSLA     0.5    354.57   fine    3    3/3      0/0       0.0122       nan       3      0
+TSLA       2    354.58  short    6    6/6      6/6       0.0042    0.0053       0      0
+TSLA       6    354.58  short   14   14/14    14/14      0.0054    0.0060       0      0
+AVGO     0.5    328.83   fine    3    2/3      0/0       0.0232       nan       3      0
+      P    327.50: made-up   0.0342 (bid 0.02 ask 0.05)  desk   0.0110  LSV   0.0129  not a mark: the expiry's ATM standard deviation 0.223 % is under 4 cells of the grid (0.089 %)
+AVGO       2    328.83  short    4    4/4      4/4       0.0024    0.0035       0      0
+AVGO       6    328.83  short    9    9/9      9/9       0.0066    0.0075       0      0
+XOM      0.5    178.94   fine    0    0/0      0/0          nan       nan       0      0
+XOM        2    178.94   fine    3    3/3      3/3       0.0146    0.0144       0      0
+XOM        6    178.94  short    4    4/4      4/4       0.0050    0.0047       0      0
+KO       0.5     93.77   fine    1    1/1      0/0       0.0010       nan       1      0
+KO         2     93.77   fine    2    2/2      0/0       0.0008       nan       2      0
+KO         6     93.77   fine    3    3/3      3/3       0.0050    0.0039       0      0
+JNJ      0.5    255.49   fine    2    2/2      0/0       0.0058       nan       2      0
+JNJ        2    255.49   fine    3    3/3      0/0       0.0069       nan       3      0
+JNJ        6    255.48  short    6    6/6      6/6       0.0076    0.0072       0      0
+PFE      0.5     29.57   fine    1    1/1      0/0       0.0014       nan       1      0
+PFE        2     29.57   fine    1    1/1      0/0       0.0018       nan       1      0
+PFE        6     29.57   fine    3    3/3      3/3       0.0022    0.0022       0      0
+T        0.5     23.45   fine    1    1/1      0/0       0.0006       nan       1      0
+T          2     23.45   fine    2    2/2      2/2       0.0010    0.0009       0      0
+T          6     23.45   fine    4    4/4      4/4       0.0057    0.0056       0      0
+VZ       0.5     44.73   fine    1    1/1      0/0       0.0012       nan       1      0
+VZ         2     44.73   fine    2    2/2      2/2       0.0051    0.0047       0      0
+VZ         6     44.73  short    6    6/6      6/6       0.0019    0.0018       0      0
+MO       0.5     75.09   fine    1    1/1      0/0       0.0009       nan       1      0
+MO         2     75.09   fine    2    2/2      0/0       0.0002       nan       2      0
+MO         6     75.09   fine    3    3/3      3/3       0.0084    0.0084       0      0
+JPM      0.5    339.34   fine    2    2/2      0/0       0.0056       nan       2      0
+JPM        2    339.34  short    4    4/4      0/0       0.0031       nan       4      0
+JPM        6    339.34  short    8    8/8      8/8       0.0065    0.0069       0      0
+BAC      0.5     51.27   fine    0    0/0      0/0          nan       nan       0      0
+BAC        2     51.27   fine    1    1/1      1/1       0.0037    0.0034       0      0
+BAC        6     51.27   fine    3    3/3      3/3       0.0052    0.0050       0      0
+GS       0.5    879.80  short    8    8/8      0/0       0.0046       nan       8      0
+GS         2    879.80  short   18   18/18    18/18      0.0060    0.0064       0      0
+GS         6    879.80  short   26   26/26    26/26      0.0044    0.0059       0      0
+GME      0.5     26.84   fine    3    3/3      3/3       0.0063    0.0063       0      0
+GME        2     26.84  short    5    5/5      5/5       0.0045    0.0045       0      0
+GME        6     26.84  short   10   10/10    10/10      0.0063    0.0063       0      0
+AMC      0.5      2.90   fine    0    0/0      0/0          nan       nan       0      0 (300 steps saturated, 600 steps saturated)
+AMC        2      2.90   fine    0    0/0      0/0          nan       nan       0      0 (300 steps saturated, 600 steps saturated)
+AMC        6      2.90   fine    1    1/1      1/1       0.0032    0.0032       0      0 (300 steps saturated, 600 steps saturated)
+COIN     0.5    173.22   fine    3    2/3      2/3       0.0175    0.0174       0      0
+      P    172.50: made-up   0.1171 (bid 0.10 ask 0.13)  desk   0.0995  LSV   0.0997
+COIN       2    173.22  short    7    7/7      7/7       0.0097    0.0096       0      0
+COIN       6    173.22  short   12   12/12    12/12      0.0025    0.0029       0      0
+MSTR     0.5    136.83  short    8    8/8      8/8       0.0043    0.0052       0      0
+MSTR       2    136.82  short   13   13/13    13/13      0.0083    0.0085       0      0
+MSTR       6    136.83  short   26   26/26    26/26      0.0067    0.0070       0      0
+PLTR     0.5    186.04   fine    3    2/3      2/3       0.0208    0.0196       0      0
+      P    185.00: made-up   0.0405 (bid 0.03 ask 0.06)  desk   0.0197  LSV   0.0209
+PLTR       2    186.04  short    4    4/4      4/4       0.0043    0.0042       0      0
+PLTR       6    186.03  short    8    8/8      8/8       0.0069    0.0066       0      0
+MRNA     0.5    217.76  short    6    6/6      6/6       0.0043    0.0057       0      0
+MRNA       2    217.76  short   12   12/12    12/12      0.0045    0.0045       0      0
+MRNA       6    217.76   fine   22   22/22     0/0       0.0075       nan      22      0
+F        0.5     12.43   fine    1    1/1      0/0       0.0003       nan       1      0
+F          2     12.43   fine    1    1/1      1/1       0.0005    0.0005       0      0
+F          6     12.43   fine    1    1/1      1/1       0.0003    0.0003       0      0
+SOFI     0.5     14.55   fine    1    1/1      1/1       0.0014    0.0014       0      0
+SOFI       2     14.55   fine    2    2/2      2/2       0.0016    0.0016       0      0
+SOFI       6     14.55   fine    3    3/3      3/3       0.0026    0.0026       0      0
+LLY      0.5   1258.00  short    5    5/5      0/0       0.0080       nan       5      0
+LLY        2   1258.00  short   12   12/12    12/12      0.0062    0.0094       0      0
+LLY        6   1257.99  short   20   20/20    19/20      0.0136    0.0145       0      0
+      P   1240.00: made-up   0.2872 (bid 0.27 ask 0.30)  desk   0.2990  LSV   0.3016
+COST     0.5    988.98   fine    2    2/2      0/0       0.0010       nan       2      0
+COST       2    988.98  short    6    6/6      0/0       0.0055       nan       6      0
+COST       6    988.98  short   10   10/10    10/10      0.0082    0.0099       0      0
+NFLX     0.5     70.56  short    4    4/4      4/4       0.0013    0.0012       0      0
+NFLX       2     70.56  short    6    6/6      6/6       0.0042    0.0043       0      0
+NFLX       6     70.56  short   14   14/14    14/14      0.0044    0.0043       0      0
+WMT      0.5    118.83   fine    2    2/2      0/0       0.0002       nan       2      0
+WMT        2    118.83   fine    3    3/3      0/0       0.0040       nan       3      0
+WMT        6    118.83  short    6    6/6      6/6       0.0041    0.0040       0      0
+DIS      0.5    110.52   fine    2    2/2      0/0       0.0026       nan       2      0
+DIS        2    110.52  short    4    4/4      4/4       0.0034    0.0039       0      0
+DIS        6    110.52  short    6    6/6      6/6       0.0031    0.0032       0      0
+BA       0.5    189.97   fine    2    2/2      0/0       0.0001       nan       2      0
+BA         2    189.97   fine    2    2/2      2/2       0.0001    0.0003       0      0
+BA         6    189.97  short    6    6/6      6/6       0.0048    0.0045       0      0
+INTC     0.5     89.85   fine    3    3/3      3/3       0.0089    0.0085       0      0
+INTC       2     89.86  short    9    9/9      9/9       0.0084    0.0083       0      0
+INTC       6     89.85  short   13   13/13    13/13      0.0038    0.0038       0      0
+
+all, 0.5 h: 41 underlyings, 115 options; the desk's marks inside 108 (93.9 %), |mark - made-up| at most 0.0232; the LSV's 29 of the 31 it marks (93.5 %), at most 0.0196; 84 left to the desk's, 0 failed the checks
+all, 2 h: 41 underlyings, 225 options; the desk's marks inside 224 (99.6 %), |mark - made-up| at most 0.0302; the LSV's 130 of the 131 it marks (99.2 %), at most 0.0289; 94 left to the desk's, 0 failed the checks
+all, 6 h: 41 underlyings, 415 options; the desk's marks inside 415 (100.0 %), |mark - made-up| at most 0.0152; the LSV's 352 of the 353 it marks (99.7 %), at most 0.0145; 62 left to the desk's, 0 failed the checks

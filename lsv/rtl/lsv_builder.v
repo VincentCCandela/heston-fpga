@@ -28,6 +28,7 @@ module lsv_builder (
     input  wire [4:0]           seg_e,
     input  wire signed [26:0]   seg_mdt,    // dt 2^e      Q1.25
     input  wire signed [26:0]   seg_thm,    // th dt 2^e   Q1.25
+    input  wire                 seg_bwd,    // the v solve's tables of the node system (the backward march's)
     input  wire                 start_v,
     input  wire                 start_seg,
     output wire                 busy,
@@ -201,7 +202,9 @@ module lsv_builder (
     // operands of the multipliers and the normaliser by state and step (a product is there 3 steps later, the
     // normaliser's result 3 steps after its input)
     wire signed [A2W-1:0] x_wa = r_wa, x_wc = r_wc, x_v = r_v, x_vhm = r_vhm, x_vhp = r_vhp, x_dr = drift;
-    wire signed [62:0] ab_w = (j == NV - 1 || m_p < 0) ? 63'sd0 : m_p;     // al (step 10), be (11) before 2^e
+    // al (step 10), be (11) before 2^e (the interface system's top interface is empty; the node system's top
+    // node is not)
+    wire signed [62:0] ab_w = ((j == NV - 1 && !seg_bwd) || m_p < 0) ? 63'sd0 : m_p;
     always @(*) begin
         m_a = 0; m_b = 0;
         l_a = 0; l_b = 0;
@@ -227,8 +230,8 @@ module lsv_builder (
                     4'd4: begin m_a = c2_r;  m_b = seg_mdt; end
                     4'd5: begin m_a = rvp_r; m_b = seg_mdt; end
                     4'd6: begin m_a = rvm_r; m_b = seg_mdt; end
-                    4'd7: begin m_a = c2_r;  m_b = seg_thm; end
-                    4'd8: begin m_a = a2n_r; m_b = seg_thm; end
+                    4'd7: begin m_a = seg_bwd ? a2_r : c2_r;  m_b = seg_thm; end    // node m's coupling below
+                    4'd8: begin m_a = seg_bwd ? c2_r : a2n_r; m_b = seg_thm; end    // and above
                     default: ;
                 endcase
                 case (stp)

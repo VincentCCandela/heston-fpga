@@ -6,7 +6,9 @@ arbitrage-free surface the host fits to a chain) with a model that also has dyna
 volatility (LSV) model. Its stochastic part is Heston's; the leverage function makes it reprice the surface.
 
 Contents: 1 the model; 2 the scheme; 3 numbers (the LF format, fixed point); 4 the hardware; 5 the host's part;
-6 results; 7 verification; 8 strengths, weaknesses, changing things.
+6 results; 7 verification; 8 strengths, weaknesses, changing things; 9 products: the second density; 10 expiries
+within hours; 11 the stochastic part over time; 12 greeks and vega with the leverage refitted; 13 American
+exercise and US stock options.
 
 ## 1. The model
 
@@ -569,3 +571,234 @@ On the five products:
 chain's sticky greeks through the client equal float64's marches to 4e-8 in delta and the desk surface's to 0.0003;
 the whole-row rows and the uneven differences behave. `board_check_lsv.py` adds a march of a moved surface and one of
 a bumped expiry, bit-exact on the board. `validate_greeks.py` writes the report above.
+
+## 13. American exercise and US stock options
+
+US stock and ETF options are American: the holder may exercise them at any time. A put is exercised deep in the
+money, for the interest on the strike; a call just before an ex-dividend date, for the dividend. Pricing that needs
+the option's value marched backward in time with an exercise test at every step. The forward march carries the
+density, not a value, so it cannot do this. The build "LSV3" also marches backward.
+
+**The backward march** (`model/american.py` in float64, `lsv_fixed.run_backward` bit for bit). The value
+u(t, x, v), in units of D(T) F(T), runs from the payoff at the maturity back to now. It takes the forward march's
+HV steps with the operators in difference form (the transposes of the forward march's), and four Douglas half
+steps at the payoff's kink. After every step:
+
+    u = max(u, A_n + B_n e^x)       a put: A = k a(t), B = -b(t);  a call: A = -k a(t), B = b(t)
+    a(t) = D(t) / D(T),  b(t) = D(t) F(t) / (D(T) F(T))
+
+So A_n + B_n e^x is the exercise value at the step's end; a(t) is what the strike earns to T, b(t) what the stock
+pays out. The payoff at T is the forward quote's 4-point blend of the node strikes around k. Without the exercise,
+the backward march then prices what the forward march's quote does, to 1e-6.
+
+**The leverage, going backward.** The forward march fits the leverage from its density at every step; the
+backward march has no density. So the forward march keeps E[v | x], as extrapolated to each step's middle, at 32
+of its steps (every K-th, K = ceil(steps / 32); MODE bit 4), in the second density's array. The backward march
+interpolates E between the two snapshots around each of its steps (linear in time) and takes Dupire's sigma^2
+from the smiles, as the forward march does. Its segments end on the surface's expiries, on the snapshots' times
+and on every ex-date. At an ex-date the segment is followed by one step of 2 minutes: b drops there, so the call's
+exercise falls just before it.
+
+**The mark.** Each option takes two backward marches on the same snapshots, with the exercise and without. Their
+difference is the early-exercise premium, and the mark is the forward march's European price plus that premium.
+The snapshots' time interpolation and the backward march's own time grid are each off by 1e-5 or more, but they
+hit both marches alike and cancel to 1e-6 in the difference. The mark is floored at the exercise value now: the
+start's four nodes weigh it a few 1e-6 low. The value read back at the four rows around the start gives delta and
+gamma, with the leverage held as a function of the level (`lsvfpga/american.py`).
+
+**On the chip.** The stencil, the x solve, the v solve and the builder have a backward mode. It adds the
+difference-form stencil, the node systems' right-hand sides and substitutions, and the builder's backward tables.
+The LF processor runs two new programs:
+- CMB_B: the leverage from the interpolated snapshots;
+- PAY: the exercise value per row, A0 + n dA + (B0 + n dB) e^x, with e^x from the grid ROM.
+
+A payoff RAM holds the exercise value as fixed point, and the last up pass of a step takes the maximum. u is held
+divided by 16, since a call's payoff reaches e^3 at the grid's top. The interface:
+- registers 0x20-0x28: LUNIT, TERMA/B and BROW/BH1/BH2 (the payoff at T and its two blended rows), NSNAP;
+- segment words 7-13 in backward mode: the step's place between its two snapshots, and A0, dA, B0, dB;
+- u read back at 0x4000 + 2 node + h.
+
+A backward step takes 38,800 clocks with the exercise (38,100 without), as many as a forward one. A 200-step march
+takes 157 ms at 50 MHz, about 0.18 s with the link. The build takes 1,914 more ALMs (26,246, 90 %) and 2 M10K
+blocks (442 of 446). Fmax is 54.6 MHz at the slow 85 C corner.
+
+**Checked.**
+- The integer model equals float64 to 6e-8 (`lsv_fixed.check_backward`, on BTC and SPY).
+- In Black-Scholes's limit (flat smiles, xi ~ 0) the premium is the binomial tree's within 6 % (`check_bs`).
+  With a dividend of 1.5 % at 20 days it is within 1.2 %, calls exercised before it included (`check_dividend`).
+  With an expiry 20 minutes, 3 or 10 hours away (on its short march) it is within 6 % or 2e-6 of the forward,
+  every backward step at least the engine's 2 minutes (`check_short`).
+- The RTL equals the integer model at every node, the flags and the clock count (`tb/run_engine.py --backward`):
+  short marches, and the whole fine and coarse marches of BTC and SPY.
+- The board equals it as well: `board_check_lsv.py` runs the fine and coarse marches of BTC 11 Oct and SPY
+  16 Oct with their snapshots, and four backward marches after each (American puts at and in the money, a
+  European put, an American call). 8192 of 8192 nodes and every clock count are equal (2026-10-17).
+- `selftest_lsv.py` takes the words through the client and checks the pricer against float64's marches: prices
+  to 4e-8, delta to 3e-6, gamma to 0.01 %.
+
+**US stock options: the data** (`host/hestonfpga/equity.py`).
+- **Quotes:** Cboe's delayed chains (free, 15 minutes old during the session).
+- **Rates:** the Treasury's par curve.
+- **Dividends:** from Alpaca's corporate actions, carried on at their rhythm.
+- **Forwards:** each expiry's from put-call parity on the European equivalents of its pairs near the money, with
+  strikes within 10 % of the forward, or 20 % or 30 % while fewer than three have two-sided quotes on both sides
+  (AMC's strikes are 50 cents apart at $2.90).
+- **Spot:** the one implied by the first expiry within 10 days that has three such pairs. A stock's last price
+  can be minutes older than its options' quotes (SPY's options trade until 16:15), and the first expiry need not
+  have the pairs. Two hours before its close, a same-day expiry of XLE ($68, strikes $1 apart) has two or three
+  strikes within reach. INTC's first listed expiry of 16 Oct has one strike, at 190: its spot was then its last
+  trade, 89.33, against the 89.85 its 7-day options imply, and 44 of its 48 short-dated test options (below)
+  were inside the spread, all 48 now.
+- **Each option's carry** runs from the spot to its own forward at a constant yield and drops at the ex-dates:
+  b(t) = e^(q_T (T - t)) / prod (1 - delta), so b(0) = S / (D(T) F(T)) exactly. Running F(t) through the forwards
+  fitted between would turn their scatter into a yield of percents for a few days, and with it a call premium
+  that no dividend gives. AAPL's 10- and 12-day forwards of 16 Oct, for instance, lie 14 bp below their
+  neighbours.
+
+**The European equivalents.** Each quote has its premium taken off: Black-Scholes's at its own implied vol, on a
+binomial tree. Each expiry keeps 45 two-sided quotes and the nearest asks in the wings, and the desk surface is
+fitted to them (16 expiries). The desk's mark of an American option is Black-Scholes American at the surface's
+vol. On 16 Oct it is inside the market's spread for 693 of SPY's 720 two-sided quotes and 613 of AAPL's 615.
+
+**The stochastic part of a stock.**
+- **Variance scale.** An index's variance is ten times smaller than crypto's, below the v grid's dense nodes. It
+  is scaled by a power of two c (v' = c v; SPY 8, AAPL 2), which leaves the model the same
+  (`calib.variance_scale`).
+- **Box.** SPY's steep skew needs a tight one: kappa 2-8, xi 1-2.5 in the scaled variance, |rho| <= 0.3. Slow
+  mean reversion with a large vol of vol, or a strong correlation, made negative masses. The fit lands on the
+  box's edges, and the leverage takes up the rest.
+- **One fine march.** All expiries go on one fine march of 300 steps. The coarse grid was 0.08-0.10 vol points off
+  at 42-91 days. SPY's coarse march also went negative at one day's fitted parameters (-8e-4 by 349 days, the
+  datapath saturated on the board, the marks meaningless), while the fine march takes them cleanly.
+- **Quotes in parts.** A march holds at most 512 quotes, so a chain with more runs the same march once per part
+  (`chain.quote_parts`: SPY's 757 in two).
+
+On the board SPY's chain then comes back at 0.028 vol points rms, 696 of 757 quotes inside (the desk's own marks:
+704), in two runs of the march (0.66 s on the link). AAPL's is at 0.011, 615 of 672 (615).
+
+**The LSV's premium is not Black-Scholes's.** Measured on the engine on 16 Oct, as LSV over Black-Scholes:
+- SPY puts at the money: 0.36-0.50 at 4-7 days, 0.53-0.85 at 14-42, 0.67-0.78 at 91-349;
+- SPY calls with an ex-date before their expiry: 1.2-1.3;
+- AAPL: 0.5-1.5 (the ratio's clip) for puts, 1.5 for its calls before the November dividend.
+
+Under SPY's skew the local vol is high where a put would be exercised, so waiting is worth more. A call's premium
+is the dividend times the chance of being in the money at the ex-date, and the skew raises that chance above
+Black-Scholes's N(d2) at the strike's vol. So with the surface fitted with Black-Scholes's premiums, the LSV's
+American prices of SPY's puts come out low. `EquityMarks.consistent` measures the LSV's premium on the engine (puts
+at five strikes per expiry, calls at four where an ex-date comes first: SPY's 209 marches, 49 s) and fits the
+surface again with it. On 192 test options over SPY's 16 expiries (six strikes, puts and calls), inside the spread:
+
+| | OTM puts | ITM puts | OTM calls | ITM calls | all |
+|---|---|---|---|---|---|
+| the desk (Black-Scholes American) | 54/57 | 37/39 | 39/39 | 57/57 | 187 |
+| the LSV, Black-Scholes's premiums | 39 | 34 | 38 | 56 | 167 |
+| the LSV, its own (`consistent`) | 52 | 35 | 37 | 54 | 178 |
+
+**The market's convention is Black-Scholes's.** With its own premium the LSV puts the out-of-the-money puts back
+inside the spread, but the calls in the money, their parity partners, move up with them (3 of 57 leave it). The
+market's puts and calls agree through parity with Black-Scholes's premium, which is what pricing each strike on a
+tree at its own implied vol gives. So for marks the desk's Black-Scholes American price is the one that matches the
+market, and the LSV's American price is the model's own, for its consistent dynamics. That is what exotics and
+greeks need. AAPL's flatter skew puts its LSV premium near Black-Scholes's: there all 192 test options are inside
+the spread under either.
+
+**Across 41 underlyings** (`host/validate_equities.py` on the board, 18 Oct; `docs/equities_validation.txt`):
+- the index, sector, gold and bond ETFs (SPY, QQQ, IWM, DIA, XLE, XLF, GLD, TLT) and the eight largest stocks;
+- high dividends (XOM, KO, JNJ, PFE, T, VZ, MO: up to 6.3 % a year) and banks (JPM, BAC, GS);
+- high vols (GME, AMC, COIN, MSTR, PLTR, MRNA: 65-115 %);
+- low prices (F, SOFI, AMC at $2.90) and high ones (LLY at $1,258, COST at $989);
+- NFLX, WMT, DIS, BA and INTC.
+
+All are on their chains of 16 Oct at the close. Each takes its surface and the engine's fit, then test options:
+- on the first three expiries within 15 days (SPY's, QQQ's and IWM's dailies from 3 days, the others' weeklies
+  from 7), puts and calls at up to 12 strikes a side within 2.5 standard deviations;
+- on the expiries nearest 1, 3 and 12 months, 6 a side.
+
+Inside the spread:
+
+| | options | the desk | the LSV | failed the checks |
+|---|---|---|---|---|
+| within 15 days | 2,187 | 2,171 (99.3 %) | 2,168 (99.1 %) | 0 |
+| 1 to 12 months | 1,476 | 1,469 (99.5 %) | 1,462 (99.1 %) | 0 |
+
+The LSV's European chains are within 0.005-0.033 vol points rms of the desk surfaces, except AMZN's (0.090) and
+AMC's (0.098). An underlying takes 30-68 s, the 41 of them 35 minutes. Beyond the forwards' bands and the spot
+(above), the stocks needed two things that SPY and AAPL did not:
+- **Puts deep in the money.** The engine returns a quote in Q0.32, below one forward, and clips one above it
+  without a flag. A put whose strike is above about twice the forward (a high vol's long expiry) is worth more
+  than one forward. So a put in the money takes its European price from the call at its strike, by parity:
+  P = C + K/F - 1 in units of D F (`lsvfpga/american.py`).
+- **Marches that saturate.** On QQQ's fit (rho -0.3, on the box's edge) the fine march saturated at 300 and at
+  600 steps, on the board and in the integer model alike; float64's masses go negative there. Dupire's local
+  variance between its 3- and 4-day dailies reaches 194 within 25 % of the money, where the 4-day smile's density
+  is nearly nil. At rho -0.2 the march is stable. So `EquityMarks.european` doubles the steps while the engine
+  flags a saturation, up to 1,200. Past that it fits the stochastic part again within a narrower box (xi <= 2,
+  |rho| <= 0.2). QQQ and AMC, the two that needed it, are clean at 1,200 steps (0.030 and 0.098 vol points rms).
+
+**The same day** (`validate_equities.py --intraday 0.5,2,6`; `docs/equities_intraday.txt`). A chain at the close
+has no expiry left that day, so the test makes one up, 0.5, 2 and 6 hours after the chain's time:
+- its strikes are the first expiry's within four of its standard deviations;
+- its options are priced Black-Scholes American at the first expiry's vol at the same number of standard
+  deviations (the smile's shape kept), with bid and ask 2 % (at least a cent) around that.
+
+It goes through what a real one would: the spot, the short march (section 10), and backward marches with every
+step at least the engine's 2 minutes. Hours before the expiry, an option in the money can look below its European
+bound at a forward a few cents off, and then no vol gives its price; its premium is next to nothing there anyway.
+Where fewer than three pairs have one, parity takes every pair at no premium, and the next round, at the forward
+they give, finds the premiums. Over the 41 underlyings, inside the made-up spread (none failed the checks):
+
+| to the expiry | options | the desk | the desk's largest error | the LSV, of those it marks | left to the desk |
+|---|---|---|---|---|---|
+| 6 hours | 415 | 415 | $0.015 | 352 of 353 | 62 |
+| 2 hours | 225 | 224 | $0.030 | 130 of 131 | 94 |
+| 30 minutes | 115 | 108 | $0.023 | 29 of 31 | 84 |
+
+**Where the LSV leaves its mark to the desk.** The fine grid's cell at the money is 0.0895 % of the spot. An
+expiry whose ATM standard deviation spans fewer than four cells is more than its march resolves (section 10's
+table: the error falls with the square of the cells per standard deviation). That is an expiry's last
+(34 % / vol)^2 hours, at the first expiry's ATM vol on 16 Oct:
+
+| | SPY | TLT | XLF, GLD, DIA, IWM | QQQ, AAPL | TSLA | MRNA |
+|---|---|---|---|---|---|---|
+| vol | 11.3 % | 11.0 % | 12.9-14.5 % | 19.3-19.5 % | 34.0 % | 94.2 % |
+| hours | 8.8 (the whole session) | 9.2 | 5.3-6.7 | 3.0 | 1.0 | 0.13 |
+
+`EquityMarks.check` then leaves the LSV's mark to the desk's. It does the same where the expiry's short march
+was left out (section 10), as for MRNA's at 6 hours. Of the 62 at 6 hours, 22 are MRNA's and 40 the grid's
+(SPY, GLD, TLT, XLF); at 2 hours and at 30 minutes, all are the grid's. That close to the expiry the LSV's
+dynamics and premium are next to nothing anyway.
+
+**Expiries off the surface.** An expiry needs 6 two-sided quotes to be on the surface (`select_expiries`). Off
+it, the desk takes its vols from the surface between now and the first expiry, at a fixed ln K/F
+(`EquityMarks.iv`), and the LSV's marks follow the same surface. A put two standard deviations out at
+30 minutes is then 0.3 % from the money, where the first smile's vol is about its ATM vol. The made-up price
+takes that smile's vol two of its own standard deviations out, higher under the skew. Every miss of the desk's
+above is off the surface, 1.5-3 cents low and all near the money: seven puts just out of it, worth 2-12 cents,
+and a call just in it (7 cents over its intrinsic value). So the misses show where the desk's rule and the made-up
+prices' differ, not which of the two the market follows: only real quotes can tell that.
+
+| to the expiry | on the surface | off it |
+|---|---|---|
+| 6 hours | 384 of 384 | 31 of 31 |
+| 2 hours | 190 of 190 | 34 of 35 |
+| 30 minutes | 57 of 57 | 51 of 58 |
+
+The made-up expiry lists strikes within four standard deviations only. A real expiry the same day lists them
+far beyond that, so it should be off the surface less often. The chains of a weekday session will show it, with
+SPY's, QQQ's and IWM's dailies.
+
+**Use.** `paper.py alpaca chain ... --marks desk|lsv` and `alpaca status --marks ...` show the marks. The service
+marks the Alpaca account's stock options every third cycle (`--equity-marks`; `paper/alpaca_marks.csv`,
+`latest_ALPACA.json`). An LSV mark that fails `EquityMarks.check` is reported with its note instead: the engine's
+saturation flags, a price outside intrinsic .. K (puts) or S (calls), the march's European more than 0.3 vol
+points from the surface's, or an expiry its march does not resolve or does not price (the same day, above).
+
+**Limits.**
+- American vanillas only: no American barriers, no Bermudans.
+- The snapshots are 32 a march, which is enough because their error cancels in the premium.
+- Cboe's data is 15 minutes old, so the marks are as old.
+- One underlying's marks take its chain, the computer's surface (10 s) and the engine's fit, then about 0.4 s an
+  option.
+- On its last day, an expiry's last (34 % / vol)^2 hours have the desk's marks alone (above). An expiry with fewer
+  than 6 two-sided quotes is off the surface and takes the first expiry's smile at a fixed ln K/F.
+

@@ -30,6 +30,20 @@
   - fixings: every step of a fixing schedule at least the engine's shortest, every fixing on a step end (54
     awkward cases); the product checks (lsvfpga/checks.py sanity) on made-up results; the stochastic part's
     policy (hold, refit, the day's refit) on the simulated device
+  - American exercise: a march keeping its snapshots, then backward marches on them (American and European, a
+    call with a dividend, one without the leverage) through the client = the integer model (every node, the
+    clocks); the American pricer (lsvfpga/american.py: a put at an expiry, a call between two) = float64's
+    marches (prices, premiums, delta and gamma), and at an expiry an hour away (the short march, the backward
+    steps as many as the engine's shortest allows); float64's backward march = the binomial tree in
+    Black-Scholes's limit, with and without a dividend, and 20 minutes to 10 hours from expiry
+  - US stock options from files (Cboe's SPY and AAPL chains of 16 Oct 16:15 New York, the Treasury's curve, the
+    dividends): the tree's textbook American put; the carry (the implied spot, the forwards, no premium for calls
+    without a dividend before them); the desk's American marks inside the market's spread; deep puts at least
+    K - S; the LSV marks' check (flags, bounds, the march's European against the surface's); an expiry the same
+    day, made up two hours out (the spot from the next expiry, the desk's marks at the made-up prices, an LSV mark
+    30 minutes out left to the desk's); an expiry asked for kept; a march with more quotes than the engine holds in
+    parts (on the device: the
+    prices of the whole march); the service's marks of the Alpaca account's stock options (a made-up account)
 """
 from __future__ import annotations
 
@@ -718,6 +732,327 @@ def alpaca_checks() -> bool:
     return good
 
 
+def american_checks(cl) -> bool:
+    """American exercise (lsv/docs/design.md 13) on the simulated device and in float64."""
+    import american as am
+    from lsvfpga.american import AmericanPricer, FlatCarry
+    from lsvfpga.simdev import engine_cycles_backward
+    ok = True
+    surf = smiles.load(os.path.join(DATA, "surface_btc_2026-10-11.json"))
+    sv = lf.SURFACES["surface_btc_2026-10-11.json"]
+    # ---- the words: a short march keeping its snapshots, backward marches on them -----------------------------
+    t0 = time.time()
+    E = 2
+    g = lf.make_grid("fine")
+    sched = lf.schedule(surf.T[:E], 12, damping_steps=2, min_steps=1,
+                        damp_dt_max=lf.damping_cap(g, sv, surf.slices(g.x)))
+    ks, cs, _, _ = quotes_of(surf)
+    quotes = [[fx.make_quote(g, k, c) for k, c in zip(ks[n], cs[n])] for n in range(E)]
+    fwd = fx.make_program("fine", sv, sched, surf.T, surf=surf, quotes=quotes, extrapolate=2,
+                          price_at=list(range(E)), snap=True)
+    res = cl.run(fwd, rows=False)
+    want = fx.run_program(fwd)
+    plan = am.snapshot_plan(sched)
+    fails = []
+    if res.prices != want.prices:
+        fails.append("the forward prices")
+    if not res.nsnap == len(want.snaps) == len(plan.steps):
+        fails.append("the snapshots")
+    if res.cycles != engine_cycles(fwd):
+        fails.append("the forward clocks")
+    T = float(surf.T[E - 1])
+    sd = math.sqrt(float(surf.w(E - 1, np.array([0.0]))[0]))
+    labels = []
+    for z, call, ex, lev, exd in ((0.0, False, True, True, ()), (-1.0, False, False, True, ()),
+                                  (-0.5, True, True, True, (0.55 * T,)), (0.6, False, True, False, ())):
+        k = z * sd
+        bs = am.backward_schedule(T, surf.T, plan.times, exd, 16)
+        fac = am.dividend_factors(0.045, T, exd[0], 0.01) if exd else am.flat_factors(0.045, 0.01, T)
+        am.set_exercise(bs, math.exp(k), call, fac, scale=am.SCALE)
+        bp = fx.make_backward_program("fine", sv, bs, surf if lev else None, k, call, exercise=ex, scale=am.SCALE)
+        br = cl.run_backward(bp, full=True)
+        bo = fx.run_backward(bp, want.snaps)
+        lab = (f"{'American' if ex else 'European'} {'call' if call else 'put'} z {z:+.1f}"
+               + (", a dividend" if exd else "") + ("" if lev else ", no leverage"))
+        labels.append(lab)
+        if not np.array_equal(br.u, bo.u):
+            fails.append(f"{lab}: {int(np.count_nonzero(br.u != bo.u))} nodes")
+        if br.cycles != engine_cycles_backward(bp):
+            fails.append(f"{lab}: the clocks")
+        if bool(br.status & pg.ST_SAT) != (bo.sat.total() > 0):
+            fails.append(f"{lab}: the saturation flag")
+    good = not fails
+    ok &= good
+    print(f"[{'ok  ' if good else 'FAIL'}] American words: a march keeping {res.nsnap} snapshots, then backward marches "
+          f"on them ({'; '.join(labels)}): prices, snapshots, all 8192 nodes and the clocks = the integer model's "
+          f"({time.time() - t0:.0f} s)" + (f"; failed: {', '.join(fails)}" if fails else ""), flush=True)
+    # ---- the pricer (lsvfpga.american) = float64's marches of the same plan -------------------------------------
+    t0 = time.time()
+    s3 = smiles.Surface(now=surf.now, smiles=surf.smiles[:3], quotes=[q for q in surf.quotes if q.n < 3],
+                        source=surf.source)
+    carry = FlatCarry(spot=1.0, r=0.05, q=0.01)
+    pr = AmericanPricer(cl, s3, sv, carry, steps=40, fine_steps=50)
+    T1, T2 = float(s3.T[1]), float(s3.T[2])
+    Tm = 0.5 * (T1 + T2)
+    opts = [(T2, float(carry.F(T2)), False), (Tm, 0.97 * float(carry.F(Tm)), True),
+            (T2, 2.3 * float(carry.F(T2)), False)]       # a put worth more than the forward: from its call
+    rs = pr.price_many(opts)
+    mr = pr.march_for(T2)
+    g = lf.make_grid(mr.profile)
+    sub = s3.after(mr.first)
+    sl = sub.slices(g.x)
+    fw = am.forward(g, sv, mr.sched, sl, mr.extrapolate)
+    w0 = lf.initial_masses(g, sv.v0)
+    i0 = int(np.nonzero(w0.sum(axis=1))[0][0])
+    j0 = int(np.nonzero(w0.sum(axis=0))[0][0])
+    wv = float(w0[:, j0 + 1].sum() / w0.sum())
+    rows = [i0 - 1, i0, i0 + 1, i0 + 2]
+    worst = dict(price=0.0, premium=0.0, forward=0.0, delta=0.0, gamma=0.0)
+    g_atm = None                                          # the scale of gamma: the put at the money's
+    for (T, K, call), r in zip(opts, rs):
+        kk = K / float(carry.F(T))
+        k = math.log(kk)
+        bs = am.backward_schedule(T, sub.T, fw.snaps.times, (), 40)
+        am.set_exercise(bs, kk, call, lambda t: tuple(float(v) for v in carry.factors(T, t)))
+        A = am.backward(g, sv, bs, sl, fw.snaps, am.blend_payoff(g, k, call))
+        Eb = am.backward(g, sv, bs, sl, fw.snaps, am.blend_payoff(g, k, call), exercise=False)
+        worst["price"] = max(worst["price"], abs(r.american - A.price), abs(r.european_backward - Eb.price))
+        worst["premium"] = max(worst["premium"], abs(r.premium - (A.price - Eb.price)))
+        if r.european_forward is not None:
+            n = [n for n in mr.expiries if abs(s3.T[n] - T) < 1e-12][0]
+            C, P = lf.node_prices(g, fw.run.snaps[n - mr.first])
+            worst["forward"] = max(worst["forward"],
+                                   abs(r.european_forward - float(lf.quote_prices(g, C, P, [k], [call])[0])))
+        S = float(carry.F(0.0)) * np.exp(g.x[rows])
+        V = ((1.0 - wv) * A.u0[rows, j0] + wv * A.u0[rows, j0 + 1]) * r.unit
+        c3 = np.polyfit(S - float(carry.F(0.0)), V, 3)
+        worst["delta"] = max(worst["delta"], abs(r.delta - c3[2]))
+        g_atm = g_atm or abs(2.0 * c3[1])
+        worst["gamma"] = max(worst["gamma"], abs(r.gamma - 2.0 * c3[1]) / g_atm)
+    good = (worst["price"] < 1e-6 and worst["premium"] < 5e-7 and worst["forward"] < 1e-6 and worst["delta"] < 1e-4
+            and worst["gamma"] < 2e-3 and rs[1].european_forward is None and len(pr._fwd) == 1
+            and all(r.premium > 0 for r in rs))
+    ok &= good
+    print(f"[{'ok  ' if good else 'FAIL'}] the American pricer (puts at an expiry, at the money and deep in it, a "
+          f"call between two: one forward march, {sum(r.marches for r in rs)} backward ones) = float64's marches: "
+          f"prices to {worst['price']:.1e}, "
+          f"premiums to {worst['premium']:.1e}, the forward's European to {worst['forward']:.1e}; delta to "
+          f"{worst['delta']:.1e}, gamma to {worst['gamma'] * 100:.2f} % of the ATM put's ({time.time() - t0:.0f} s)",
+          flush=True)
+    # ---- an expiry an hour away (BTC 12 Oct 06:57 UTC: 1.04 h): the short march, then backward marches whose steps
+    # are as many as the engine's shortest allows, through the client = float64's -------------------------------
+    t0 = time.time()
+    s12 = smiles.load(os.path.join(DATA, "surface_btc_2026-10-12.json"))
+    sv12 = lf.SvParams(9.292, 0.1961, 3.789, -0.2073, 0.1439)
+    s12 = smiles.Surface(now=s12.now, smiles=s12.smiles[:2], quotes=[q for q in s12.quotes if q.n < 2],
+                         source=s12.source)
+    carry = FlatCarry(spot=1.0, r=0.05, q=0.0)
+    pr = AmericanPricer(cl, s12, sv12, carry, fine_steps=40)
+    T0 = float(s12.T[0])
+    opts = [(T0, 1.0, False), (T0, 1.004, False), (T0, 0.997, True)]
+    rs = pr.price_many(opts)
+    mr = pr.march_for(T0)
+    g = lf.make_grid(mr.profile)
+    sub = s12.after(mr.first)
+    sl = sub.slices(g.x)
+    fw = am.forward(g, sv12, mr.sched, sl, mr.extrapolate)
+    worst = 0.0
+    shortest = 1.0
+    for (T, K, call), r in zip(opts, rs):
+        kk = K / float(carry.F(T))
+        bs = am.backward_schedule(T, sub.T, fw.snaps.times, (), am.STEPS_B)
+        shortest = min(shortest, min(b.dt for b in bs))
+        am.set_exercise(bs, kk, call, lambda t: tuple(float(v) for v in carry.factors(T, t)))
+        A = am.backward(g, sv12, bs, sl, fw.snaps, am.blend_payoff(g, math.log(kk), call)).price
+        worst = max(worst, abs(r.american - A))
+    good = (mr.name == "short" and worst < 1e-6 and shortest >= lf.DT_MIN * (1 - 1e-9)
+            and all(r.status & pg.ST_SAT == 0 for r in rs))
+    ok &= good
+    print(f"[{'ok  ' if good else 'FAIL'}] American options {T0 * 8760:.2f} h from expiry: the short march, backward "
+          f"marches of {sum(b.nsteps for b in bs)} steps (the shortest {shortest * 525600:.2f} min) through the client "
+          f"= float64's to {worst:.1e} ({time.time() - t0:.0f} s)", flush=True)
+    # ---- float64 against the binomial tree, Black-Scholes's limit -----------------------------------------------
+    t0 = time.time()
+    g1, g2, g3 = am.check_bs(verbose=False), am.check_dividend(verbose=False), am.check_short(verbose=False)
+    good = g1 and g2 and g3
+    ok &= good
+    print(f"[{'ok  ' if good else 'FAIL'}] Black-Scholes's limit (flat smiles, xi ~ 0): the backward march's premium = "
+          f"the binomial tree's within 6 %, without a dividend {'ok' if g1 else 'OFF'}, with one at 20 days (calls "
+          f"exercised before it) {'ok' if g2 else 'OFF'}, and 20 minutes to 10 hours from expiry (or within 2e-6) "
+          f"{'ok' if g3 else 'OFF'} ({time.time() - t0:.0f} s)", flush=True)
+    return ok
+
+
+def equity_checks(cl) -> bool:
+    """US stock options from files (host/data: Cboe's delayed SPY and AAPL chains of 16 Oct 2026 16:15 New York,
+    the Treasury's curve, the dividends; no network)."""
+    import csv as csv_mod
+    import datetime as dt
+    from hestonfpga import equity as eq
+    from lsvfpga.chain import programs, quote_parts
+    from lsvfpga.equity_marks import CUT_DAYS, FINE_STEPS, EquityMarks
+    fails = []
+
+    def check(cond, what):
+        if not cond:
+            fails.append(what)
+    t0 = time.time()
+    # the tree: S = K = 100, r 5 %, vol 20 %, a year: the American put 6.090, the European 5.5735
+    cr = eq.Carry(dt.datetime(2026, 1, 2, 21, 0, tzinfo=dt.timezone.utc), 100.0, eq.RateCurve.flat(0.05), [])
+    A, E = eq.tree(np.array([100.0 / cr.F(1.0)]), np.array([0.2]), np.array([False]), 1.0, cr)
+    u = float(cr.D(1.0)) * cr.F(1.0)
+    check(abs(A[0] * u - 6.090) < 0.005 and abs(E[0] * u - 5.5735) < 0.003, "the tree's textbook put")
+    hd = os.path.normpath(os.path.join(HERE, "..", "..", "host", "data"))
+    curve_txt = open(os.path.join(hd, "treasury_par_2026-10-16.csv")).read()
+    with open(os.path.join(hd, "dividends_2026-10-16.csv")) as f:
+        hist = list(csv_mod.DictReader(line for line in f if not line.startswith("#")))
+    notes = []
+    em_spy = None
+    for sym in ("SPY", "AAPL"):
+        ch = eq.read_chain(os.path.join(hd, f"cboe_{sym.lower()}_options_2026-10-16.csv"))
+        curve = eq.RateCurve.parse_treasury_csv(curve_txt, ch.now.astimezone(eq.NY).date())
+        divs = eq.project_dividends([(dt.date.fromisoformat(r["ex_date"]), float(r["amount"])) for r in hist
+                                     if r["symbol"] == sym], ch.now)
+        em = EquityMarks.build(sym, chain=ch, curve=curve, divs=divs)
+        c = em.carry
+        check(len(em.surf.smiles) == 16, f"{sym}: 16 expiries")
+        check(abs(c.spot / c.quoted_spot - 1.0) < 0.005, f"{sym}: the implied spot")
+        check(max(abs(math.log(F / c.F(eq.years(ch.now, e)))) for e, F in c.implied.items()) < 1e-9,
+              f"{sym}: the forwards at the expiries")
+        first_ex = min(eq.years(ch.now, d.ex) for d in divs if d.ex > ch.now)
+        aq = list(em.info.values())
+        check(min(a.eep for a in aq) >= 0.0, f"{sym}: premiums at least 0")
+        check(max([a.eep for a in aq if a.q.call and a.T < first_ex] or [0.0]) < 1e-6,
+              f"{sym}: no premium for calls before the first dividend")
+        n = inside = 0
+        for a in aq:
+            if a.q.bid:
+                mk, _ = em.desk(a.T, a.q.strike, a.q.call)
+                n += 1
+                inside += int(a.q.bid - 1e-9 <= mk <= a.q.ask + 1e-9)
+        check(inside >= 0.93 * n, f"{sym}: the desk's marks inside the spread")
+        for e in em.expiries[:8:3]:
+            T = em.expiry_T(e)
+            for K in (1.25 * c.spot, 1.5 * c.spot):
+                check(em.desk(T, K, False)[0] >= K - c.spot - 1e-9, f"{sym}: a deep put at least K - S")
+        notes.append(f"{sym} {inside}/{n}")
+        if sym == "SPY":
+            em_spy, ch_spy = em, ch
+    # the LSV marks' check (EquityMarks.check) on made-up results: a mark, one the size of the spot (the coarse
+    # march that went negative on the board), one with the saturation flag
+    from lsvfpga.american import AmericanResult
+    T = em_spy.expiry_T(em_spy.expiries[10])
+    F = float(em_spy.carry.F(T))
+    unit = float(em_spy.carry.D(T)) * F
+    K = 0.92 * F
+    eu = float(eq.black(K / F, em_spy.iv(T, K, em_spy.surf) ** 2 * T, False))
+    good_r = AmericanResult(T=T, K=K, call=False, k=math.log(K / F), unit=unit, american=eu + 1e-4,
+                            european_backward=eu, european_forward=eu, premium=1e-4, mark=eu + 1e-4, delta=-0.2,
+                            gamma=0.01, status=pg.ST_DONE | pg.ST_LEV)
+    import dataclasses
+    spot_r = dataclasses.replace(good_r, mark=em_spy.carry.spot / unit, european_forward=em_spy.carry.spot / unit)
+    sat_r = dataclasses.replace(good_r, status=pg.ST_DONE | pg.ST_SAT)
+    cks = [em_spy.check(r) for r in (good_r, spot_r, sat_r)]
+    check(cks[0] == "" and "outside" in cks[1] and "flags" in cks[2], "the LSV marks' check")
+    # an expiry the same day, made up 2 hours after the chain's time (validate_equities.with_intraday): too few
+    # pairs for the spot there, so the next expiry's; the desk's marks at the made-up prices; an LSV mark at 30
+    # minutes is under the grid's resolution
+    import validate_equities as ve
+    chx, exp, truth = ve.with_intraday(ch_spy, 2.0, em_spy.carry.curve, em_spy.carry.divs, em_spy)
+    em2 = EquityMarks.build("SPY", chain=chx, curve=em_spy.carry.curve, divs=em_spy.carry.divs)
+    T2 = em2.expiry_T(exp)
+    dev = max(abs(em2.desk(T2, q.strike, q.call)[0] - truth[q.symbol]) for q in chx.of(exp) if q.bid)
+    check(abs(em2.carry.spot / em_spy.carry.spot - 1.0) < 2e-5 and dev < 0.03, "the same day's spot and marks")
+    T30 = 0.5 / 8760.0
+    F30 = float(em2.carry.F(T30))
+    r30 = dataclasses.replace(good_r, T=T30, K=F30, k=0.0, unit=float(em2.carry.D(T30)) * F30)
+    check("cells of the grid" in em2.check(r30), "an LSV mark 30 minutes out left to the desk's")
+    # an expiry asked for is among the surface's (8 of the file's 16); a march with more quotes than the engine
+    # holds runs in parts
+    exps = eq.select_expiries(ch_spy, max_n=8)
+    extra = [e for e in ch_spy.expiries() if e not in exps and 30 < eq.years(ch_spy.now, e) * 365 < 300][0]
+    with_ = eq.select_expiries(ch_spy, max_n=8, include=[extra])
+    check(extra in with_ and len(with_) == 8, "an expiry asked for kept")
+    sv = lf.SURFACES["surface_spy_2026-10-16.json"]
+    mr, prog = programs(em_spy.surf, sv, fine_steps=FINE_STEPS, cut_days=CUT_DAYS)[0]
+    parts = quote_parts(prog)
+    nq = sum(len(q) for q in prog.quotes)
+    cover = all(sorted(np.concatenate([idx[r] for _, idx in parts]).tolist()) == list(range(len(prog.quotes[r])))
+                for r in range(len(prog.quotes)))
+    check(nq > pg.MAX_QUOTES and len(parts) == 2 and cover
+          and all(sum(len(q) for q in p.quotes) <= pg.MAX_QUOTES for p, _ in parts), "the quotes in parts")
+    # the parts on the device: a short march's 120 quotes in parts of 50 = the march with all of them
+    s_short = short(smiles.load(os.path.join(DATA, "surface_btc_2026-10-11.json")),
+                    lf.SURFACES["surface_btc_2026-10-11.json"], "fine", True, 8, 2, E=3)
+    whole = cl.run(s_short, rows=False).prices
+    got = [np.zeros(len(q), dtype=np.int64) for q in s_short.quotes]
+    sp = quote_parts(s_short, max_quotes=50)
+    for part, idx in sp:
+        rr = cl.run(part, rows=False, reuse=True)
+        for r in range(len(got)):
+            got[r][idx[r]] = rr.prices[r]
+    check(len(sp) > 1 and all(list(a) == list(b) for a, b in zip(got, whole)), "a march's quotes in parts on the device")
+    good = not fails
+    print(f"[{'ok  ' if good else 'FAIL'}] US stock options from files: the tree's textbook put; the carry (the implied "
+          f"spot, the forwards, no premium for calls without a dividend before them); the desk's American marks "
+          f"inside the spread ({', '.join(notes)}); deep puts at least K - S; the LSV marks' check; an expiry the same "
+          f"day, made up (the spot from the next expiry, the desk's marks within {dev * 100:.1f} cents, the LSV's left "
+          f"to them 30 minutes out); an expiry asked for kept; {nq} quotes of a march in {len(parts)} parts, and on "
+          f"the device in {len(sp)} = the whole march "
+          f"({time.time() - t0:.0f} s)" + (f"; failed: {', '.join(fails)}" if fails else ""), flush=True)
+    return good
+
+
+def equity_service_checks() -> bool:
+    """The service's marks of the Alpaca paper account's stock options (lsv_service.Service.equity_look) against a
+    made-up account holding a SPY put and the stock, Cboe's chain from the file: the desk's mark into
+    paper/alpaca_marks.csv and latest_ALPACA.json, the stock left out."""
+    import json as json_mod
+    import tempfile
+    import types
+    from types import SimpleNamespace
+    from hestonfpga import equity as eq
+    from lsvfpga import alpaca as ap
+    import lsv_service as svc_mod
+    t0 = time.time()
+    path = os.path.normpath(os.path.join(HERE, "..", "..", "host", "data", "cboe_spy_options_2026-10-16.csv"))
+    ch = eq.read_chain(path)
+    e = [x for x in ch.expiries() if 60 < eq.years(ch.now, x) * 365 < 70][0]
+    q = min((x for x in ch.of(e) if not x.call and x.bid and x.ask), key=lambda x: abs(x.strike - 0.92 * ch.spot))
+    sym = ap.occ("SPY", e.astimezone(eq.NY).date(), False, q.strike)
+
+    class FakeAlpaca:
+        def positions(self):
+            return [dict(symbol=sym, qty="-1", current_price=str(q.ask)), dict(symbol="SPY", qty="10")]
+    saved = (ap.ready, ap.Alpaca, eq.fetch_cboe)
+    d = tempfile.mkdtemp(prefix="lsv-eqmarks-")
+    try:
+        ap.ready = lambda *a: None
+        ap.Alpaca = FakeAlpaca
+        eq.fetch_cboe = lambda symbol, **kw: eq.read_chain(path)
+        logged = []
+        fake = SimpleNamespace(a=SimpleNamespace(equity_marks="lsv", equity_every=3), dir=d, cycle=3, cl=None,
+                               log=logged.append)
+        fake.append_csv = types.MethodType(svc_mod.Service.append_csv, fake)
+        svc_mod.Service.equity_look(fake)
+        fake.cycle = 4                                   # not a marking cycle
+        svc_mod.Service.equity_look(fake)
+    finally:
+        ap.ready, ap.Alpaca, eq.fetch_cboe = saved
+    rows = list(csv_rows(os.path.join(d, "paper", "alpaca_marks.csv")))
+    with open(os.path.join(d, "latest_ALPACA.json")) as f:
+        js = json_mod.load(f)
+    p0 = js["positions"][0] if js.get("positions") else {}
+    good = (len(rows) == 1 and rows[0]["symbol"] == sym and len(js["positions"]) == 1 and not js["lsv"]
+            and p0.get("desk") is not None and q.bid - 1e-9 <= p0["desk"] <= q.ask + 1e-9 and p0.get("lsv") is None
+            and p0.get("error") is None and any("1 option position marked (desk)" in m for m in logged))
+    print(f"[{'ok  ' if good else 'FAIL'}] the service's marks of the Alpaca account's stock options (a made-up "
+          f"account: {sym} short and the stock): the desk's {p0.get('desk', float('nan')):.3f} inside "
+          f"{q.bid:.2f} .. {q.ask:.2f}, into paper/alpaca_marks.csv and latest_ALPACA.json, the stock left out, every "
+          f"third cycle ({time.time() - t0:.0f} s)", flush=True)
+    return good
+
+
 def main():
     t0 = time.time()
     ok = True
@@ -786,6 +1121,9 @@ def main():
     ok &= policy_checks(cl)
     ok &= paper_checks()
     ok &= alpaca_checks()
+    ok &= american_checks(cl)
+    ok &= equity_checks(cl)
+    ok &= equity_service_checks()
     print(f"({time.time() - t0:.0f} s)")
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)

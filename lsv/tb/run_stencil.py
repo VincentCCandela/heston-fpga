@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""lsv/rtl/lsv_stencil.v against the integer model's explicit operator (Datapath.explicit_T), bit for bit.
+"""lsv/rtl/lsv_stencil.v against the integer model's explicit operator (Datapath.explicit_T; --bwd: the backward
+march's, explicit_B), bit for bit.
 
-    python3 lsv/tb/run_stencil.py [--seed 1] [--profile fine|coarse] [--dt 0.001]
+    python3 lsv/tb/run_stencil.py [--seed 1] [--profile fine|coarse] [--dt 0.001] [--bwd]
 
 The field is a smooth density with noise on top (both signs: increments are
 fed through the same operator), the leverage spans three decades with a
@@ -44,6 +45,7 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--profile", default="fine")
     ap.add_argument("--dt", type=float, default=0.001)
+    ap.add_argument("--bwd", action="store_true", help="the backward operator (difference form)")
     a = ap.parse_args()
     rng = np.random.default_rng(a.seed)
     rom = fx.Rom.build(a.profile)
@@ -55,6 +57,9 @@ def main():
     dens /= dens.sum()
     field = dens + 1e-4 * rng.standard_normal(dens.shape) * dens.max()
     field[rng.random(field.shape) < 0.01] *= -3.0                  # some negative values too
+    if a.bwd:                                                      # a value: a put's payoff, smoothed, and noise
+        field = (np.maximum(1.02 - np.exp(X), 0.0) * (1.0 + 0.2 * V / (1.0 + V)) + 0.01 * dens / dens.max()
+                 + 1e-6 * rng.standard_normal(dens.shape)) / 16.0
     A = np.floor(field * 2.0 ** fx.DF + 0.5).astype(np.int64)
     # the leverage: three decades, a spike
     lam = np.exp(rng.normal(0.0, 1.0, g.NX))
@@ -65,9 +70,9 @@ def main():
     b = bl.Builder(g)
     b.phase_v(bl.HostParams.from_model(p))
     hs = bl.HostSegment.from_float(a.dt, lf.THETA_HV, 1, True)
-    tab = b.segment(hs)
+    tab = b.segment(hs, backward=a.bwd)
     dp = fx.Datapath(rom)
-    want = dp.explicit_T(A, co, tab)
+    want = dp.explicit_B(A, co, tab) if a.bwd else dp.explicit_T(A, co, tab)
 
     build = os.path.join(LSV, "build")
     os.makedirs(build, exist_ok=True)
@@ -91,7 +96,8 @@ def main():
            os.path.join(LSV, "rtl", "lf_units.v"), os.path.join(LSV, "rtl", "lsv_stencil.v"),
            os.path.join(HERE, "tb_stencil.v")]
     simv = os.path.join(build, "tb_stencil.vvp")
-    subprocess.run(["iverilog", "-g2012", "-o", simv, "-P", f"tb_stencil.E={tab.e}", *src], check=True, cwd=LSV)
+    subprocess.run(["iverilog", "-g2012", "-o", simv, "-P", f"tb_stencil.E={tab.e}", "-P",
+                    f"tb_stencil.BWD={int(a.bwd)}", *src], check=True, cwd=LSV)
     subprocess.run(["vvp", "-n", simv], check=True, cwd=LSV, stdout=subprocess.DEVNULL)
     got = np.full((g.NX, g.NV), np.iinfo(np.int64).min, dtype=np.int64)
     nsat = None
@@ -103,7 +109,8 @@ def main():
                 continue
             got[int(p_[0]), int(p_[1])] = sx(int(p_[2], 16), 42)
     bad = np.argwhere(got != want)
-    print(f"stencil, {a.profile} grid, dt = {a.dt}, block exponent {tab.e}: {g.NX * g.NV - len(bad)} of "
+    print(f"stencil{' (backward)' if a.bwd else ''}, {a.profile} grid, dt = {a.dt}, block exponent {tab.e}: "
+          f"{g.NX * g.NV - len(bad)} of "
           f"{g.NX * g.NV} nodes equal the model's; saturations {nsat} (model {dp.sc.data})")
     for i, j in bad[:5]:
         print(f"  node ({i}, {j}): got {got[i, j]} want {want[i, j]}")

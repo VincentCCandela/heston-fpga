@@ -66,17 +66,18 @@ def main():
     m_back = density(0.09)
     S0b, S1b = dp.row_sums(m_back)
     lev = fx.Leverage(rom, 0)
-    _, Eb = lev.combine(S0b, S1b, (np.full(g.NX, fx.ONE[0]), np.full(g.NX, fx.ONE[1])), [], fx.LF_ZERO, fx.Sat())
+    _, Eb, _ = lev.combine(S0b, S1b, (np.full(g.NX, fx.ONE[0]), np.full(g.NX, fx.ONE[1])), [], fx.LF_ZERO,
+                           fx.Sat())
     surf = smiles.load(os.path.join(LSV, "data", "surface_btc_2026-10-11.json"))
     sll = fx.SlicesLF.from_slices(surf.slices(g.x))
     sig2 = fx.dupire(rom, sll, 2, lfl.from_float_host(0.4), lfl.from_float_host(365.0))
     f = lfl.from_float_host(a.f) if a.f else fx.LF_ZERO
     sc = fx.Sat()
     if a.lev:
-        co, E = lev.combine(S0, S1, sig2, [Eb, Eb], f, sc)
+        co, E, _ = lev.combine(S0, S1, sig2, [Eb, Eb], f, sc)
     else:
         co = lev.unit()
-        _, E = lev.combine(S0, S1, sig2, [Eb, Eb], f, fx.Sat())
+        _, E, _ = lev.combine(S0, S1, sig2, [Eb, Eb], f, fx.Sat())
 
     build = os.path.join(LSV, "build")
     os.makedirs(build, exist_ok=True)

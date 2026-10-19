@@ -30,7 +30,7 @@ import lsv_fixed as fx  # noqa: E402
 import lsv_float as lf  # noqa: E402
 import smiles  # noqa: E402
 from lsvfpga import program as pg  # noqa: E402
-from lsvfpga.simdev import engine_cycles  # noqa: E402
+from lsvfpga.simdev import engine_cycles, engine_cycles_backward  # noqa: E402
 
 RTL = [os.path.join(ROOT, "rtl", "common", n) for n in ("mul_pipe.v", "delay_line.v", "ram_sdp.v")]
 RTL += [os.path.join(LSV, "rtl", n) for n in ("lf_units.v", "lsv_roms.v", "lsv_stencil.v", "lsv_xsolve.v",
@@ -90,6 +90,100 @@ def make_case(a):
     return prog
 
 
+def backward_case(a) -> int:
+    """The march of make_case with its snapshots, then a backward march on its last expiry, on the engine and the
+    model: the forward prices, the snapshot count, every node of the value at t = 0, the flags, the clock count."""
+    import math
+    import american as am
+    path = os.path.join(LSV, "data", f"surface_{a.chain}.json")
+    surf0 = smiles.load(path)
+    if a.sv:
+        lf.SURFACES[os.path.basename(path)] = lf.SvParams(*[float(v) for v in a.sv.split(",")])
+    prog = make_case(a)
+    prog.snap = True
+    plan = am.snapshot_plan([__import__("adi_float").Segment(dt=sp.hs.mdt / float(1 << 25) / (1 << sp.hs.e),
+                                                               nsteps=sp.hs.nsteps) for sp in prog.segs])
+    for sp, f in zip(prog.segs, plan.first):
+        sp.absorb_first, sp.absorb_every = f, plan.every
+    sv = lf.SURFACES[os.path.basename(path)]
+    g = lf.make_grid(a.profile)
+    res = fx.run_program(prog)
+    # the march's own schedule (times) and the option
+    if a.full:
+        mr = [m for m in lf.plan(surf0.T, p=sv, surf=surf0 if a.lev else None) if m.name == (a.march or a.profile)][0]
+        surf, sched = surf0.after(mr.first), mr.sched
+    else:
+        surf = surf0
+        cap = lf.damping_cap(g, sv, surf.slices(g.x) if a.lev else None, (0.0,))
+        sched = lf.schedule(surf.T[:a.expiries], a.steps, damping_steps=a.damping, min_steps=1, mode=a.mode,
+                            damp_dt_max=cap)
+    times = am.snapshot_plan(sched).times
+    T_end = sum(sg.dt * sg.nsteps for sg in sched)
+    n_exp = len(sched) - 2
+    sd = math.sqrt(float(surf.w(n_exp, np.array([0.0]))[0]))
+    k = a.backward * sd
+    steps = a.bsteps or sum(sg.nsteps for sg in sched)
+    bs = am.backward_schedule(T_end, surf.T, times, (), steps)
+    am.set_exercise(bs, math.exp(k), a.call, am.flat_factors(0.05, 0.01, T_end), scale=am.SCALE)
+    bp = fx.make_backward_program(a.profile, sv, bs, surf if a.lev else None, k, a.call, exercise=not a.european,
+                                  scale=am.SCALE)
+    bo = fx.run_backward(bp, res.snaps)
+    words, ranges = pg.program_words(prog)
+    nq = sum(qn for _, qn in ranges)
+    words2 = pg.backward_words(bp)
+    build_dir = os.path.join(LSV, "build")
+    os.makedirs(build_dir, exist_ok=True)
+    for name, ws in (("en_wr.hex", words), ("en_wr2.hex", words2)):
+        with open(os.path.join(build_dir, name), "w") as f:
+            for ad, d in ws:
+                f.write(f"{(ad << 32) | d:012x}\n")
+    with open(os.path.join(build_dir, "en_n.hex"), "w") as f:
+        f.write(f"{len(words):08x}\n{nq:08x}\n{len(words2):08x}\n{1:08x}\n")
+    cmd = build(a.sim)
+    t0 = time.time()
+    subprocess.run(cmd, check=True, cwd=LSV, stdout=subprocess.DEVNULL)
+    ts = time.time() - t0
+    got_p, got_m, st = {}, {}, {}
+    with open(os.path.join(build_dir, "en_out.txt")) as f:
+        for line in f:
+            q = line.split()
+            if q[0] == "p":
+                got_p[int(q[1])] = int(q[2], 16)
+            elif q[0] == "m":
+                got_m[int(q[1])] = int(q[2], 16)
+            elif q[0] in ("status", "status1", "id"):
+                st[q[0]] = int(q[1], 16)
+            elif q[0] != "s":
+                st[q[0]] = int(q[1])
+    want_p = [v for r in res.prices for v in r]
+    bad_p = [kq for kq, v in enumerate(want_p) if got_p.get(kq) != v]
+    U = np.array([[pg.node_of(got_m.get(2 * (32 * i + j), 0), got_m.get(2 * (32 * i + j) + 1, 0)) for j in range(32)]
+                  for i in range(256)], dtype=np.int64)
+    bad_u = np.argwhere(U != bo.u)
+    status = st.get("status", 0)
+    flags_ok = (bool(status & pg.ST_SAT) == bool(bo.sat.total() > 0) and bool(status & pg.ST_BERR) == bool(bo.builder_err)
+                and bool(status & pg.ST_DONE) and not status & pg.ST_LEV)
+    cyc, want_cyc = st.get("cycles", 0), engine_cycles_backward(bp)
+    cyc1, want_cyc1 = st.get("cycles1", 0), engine_cycles(prog)
+    for i, j in bad_u[:4]:
+        print(f"  node ({i}, {j}): got {U[i, j]} want {bo.u[i, j]}")
+    price = bo.price / float(1 << (2 * fx.DF)) / am.SCALE
+    nb = sum(sp.hs.nsteps for sp in bp.segs)
+    print(f"engine, the forward march with its snapshots ({a.chain}, {a.profile}, {len(prog.segs)} segments): "
+          f"{len(want_p) - len(bad_p)}/{len(want_p)} prices; {st.get('nsnap')} snapshots (model {len(res.snaps)}); "
+          f"{cyc1} clocks ({'agrees' if cyc1 == want_cyc1 else f'formula {want_cyc1}: DIFFERS'})")
+    print(f"engine, then the backward march ({'call' if a.call else 'put'} at z {a.backward:+.2f}, "
+          f"{'European' if a.european else 'American'}, {len(bp.segs)} segments, {nb} steps): "
+          f"{8192 - len(bad_u)}/8192 nodes of the value equal the model's; price {price:.8f}; status {status:#04x} "
+          f"(model sat {int(bo.sat.total() > 0)}, builder err {bo.builder_err}) {'ok' if flags_ok else 'DIFFERS'}; "
+          f"{cyc} clocks ({cyc / max(nb, 1):.0f} a step; {'agrees' if cyc == want_cyc else f'formula {want_cyc}: DIFFERS'})"
+          f"; id {st.get('id', 0):08x}; simulated in {ts:.0f} s")
+    ok = (not bad_p and len(bad_u) == 0 and flags_ok and st.get("nsnap") == len(res.snaps) and cyc == want_cyc
+          and cyc1 == want_cyc1 and st.get("steps") == nb and st.get("id") == pg.ENGINE_ID)
+    print("PASS" if ok else "FAIL")
+    return 0 if ok else 1
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--chain", default="btc_2026-10-11")
@@ -107,7 +201,16 @@ def main():
     ap.add_argument("--moving", action="store_true", help="the barrier rows move one row inwards per segment")
     ap.add_argument("--absorb", default="", help="F,P: absorb only at the steps F, F + P, ... of each segment")
     ap.add_argument("--sim", default="verilator", choices=["iverilog", "verilator"])
+    ap.add_argument("--backward", type=float, default=None,
+                    help="z: after the march (with its snapshots) a backward march of an option at z ATM sd, on the "
+                         "march's last expiry; every node of the value compared")
+    ap.add_argument("--call", action="store_true", help="with --backward: a call (else a put)")
+    ap.add_argument("--european", action="store_true", help="with --backward: no exercise")
+    ap.add_argument("--bsteps", type=int, default=0, help="with --backward: its steps (0: those of the march)")
+    ap.add_argument("--sv", default="", help="kappa,theta,xi,rho,v0: the stochastic part (default: the chain's)")
     a = ap.parse_args()
+    if a.backward is not None:
+        sys.exit(backward_case(a))
     prog = make_case(a)
     nsteps = sum(sp.hs.nsteps for sp in prog.segs)
     t0 = time.time()
@@ -121,7 +224,7 @@ def main():
         for ad, d in words:
             f.write(f"{(ad << 32) | d:012x}\n")
     with open(os.path.join(build_dir, "en_n.hex"), "w") as f:
-        f.write(f"{len(words):08x}\n{nq:08x}\n")
+        f.write(f"{len(words):08x}\n{nq:08x}\n{0:08x}\n{0:08x}\n")
     cmd = build(a.sim)
     t0 = time.time()
     subprocess.run(cmd, check=True, cwd=LSV, stdout=subprocess.DEVNULL if a.full else None)

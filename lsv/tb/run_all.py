@@ -32,6 +32,8 @@ STEPS = [
      PY + ["lsv/model/lsv_fixed.py"], True),
     ("model-products", "float64 second density: started at 0 it is the first; Black-Scholes knock-outs and touches "
                        "against the closed forms", PY + ["lsv/model/products.py"], False),
+    ("model-american", "float64 backward march (American exercise): the premium against the binomial tree in "
+                       "Black-Scholes's limit, with and without a dividend", PY + ["lsv/model/american.py"], True),
     ("model-lfp", "the LF processor's programs = lsv_fixed.dupire, Leverage.combine and unit; the smiles it "
                   "evaluates = the float64 surface to 2e-7", PY + ["lsv/model/lfp.py"], False),
     ("rtl-lf", "LF units = lfloat (mul, add, div, sqrt, norm, to_fix, prod with 47-bit data, lt)",
@@ -43,6 +45,11 @@ STEPS = [
     ("rtl-xsolve", "the x solve (elimination and substitution) = Datapath.factors, xsolve_T",
      PY + ["lsv/tb/run_xsolve.py"], False),
     ("rtl-vsolve", "the v solve = Datapath.vsolve_T", PY + ["lsv/tb/run_vsolve.py"], False),
+    ("rtl-stencil-b", "the backward operator (difference form) = Datapath.explicit_B",
+     PY + ["lsv/tb/run_stencil.py", "--bwd"], False),
+    ("rtl-xsolve-b", "the backward x solve = Datapath.factors_B, xsolve_B", PY + ["lsv/tb/run_xsolve.py", "--bwd"],
+     False),
+    ("rtl-vsolve-b", "the backward v solve = Datapath.vsolve_B", PY + ["lsv/tb/run_vsolve.py", "--bwd"], False),
     ("rtl-builder", "the table builder = lsv_builder.Builder: every table word of every segment of the saved "
                     "chains, stiff parameters, a clamping case (the err flag)", PY + ["lsv/tb/run_builder.py"], False),
     ("rtl-rowprice", "row sums and pricer = Datapath.row_sums, node_prices, quote_price (fine grid)",
@@ -77,16 +84,29 @@ STEPS = [
                             "second (fixings: segment word 12)",
      ENG + ["--expiries", "3", "--steps", "24", "--second", "0.00995", "--down", "-0.06", "--up", "0.08", "--moving",
             "--absorb", "2,3"], False),
+    ("rtl-engine-am", "engine = run_backward: a march keeping its snapshots, then an American put at the money "
+                      "(every node)", ENG + ["--expiries", "2", "--steps", "8", "--damping", "2", "--backward", "0.0",
+                                             "--bsteps", "12"], False),
+    ("rtl-engine-am-c", "engine = run_backward: SPY, coarse grid, an American call in the money",
+     ENG + ["--chain", "spy_2026-10-16", "--profile", "coarse", "--expiries", "3", "--steps", "10", "--damping", "2",
+            "--backward", "-0.5", "--call", "--bsteps", "14"], False),
+    ("rtl-engine-eu-b", "engine = run_backward: a European put, leverage off",
+     ENG + ["--expiries", "2", "--steps", "8", "--damping", "2", "--lev", "0", "--backward", "-1.0", "--european",
+            "--bsteps", "10"], False),
     ("rtl-engine-full", "engine = run_program: the whole fine march of BTC 11 Oct (120 steps)",
      ENG + ["--full", "--profile", "fine"], True),
     ("rtl-engine-full-c", "engine = run_program: the whole coarse march of BTC 9 Oct (200 steps)",
      ENG + ["--full", "--profile", "coarse", "--chain", "btc_2026-10-09"], True),
     ("rtl-engine-full-2", "engine = run_program: the whole fine march of BTC 11 Oct with the second density from "
                           "F x 1.01 (124 steps)", ENG + ["--full", "--profile", "fine", "--second", "0.00995"], True),
+    ("rtl-engine-full-am", "engine = run_backward: the whole fine march of BTC 11 Oct with its snapshots, then an "
+                           "American put at the money (120 steps)",
+     ENG + ["--full", "--profile", "fine", "--backward", "0.0", "--bsteps", "120"], True),
     ("top", "the build at the serial pins: a recorded host session, three marches, a reset while busy",
      PY + ["lsv/tb/run_lsv_top.py"], False),
     ("host", "host software on the simulated device: program words (the second density's too), decoding, a chain, "
-             "the engine-priced Heston fit, greeks and a barrier option against float64",
+             "the engine-priced Heston fit, greeks and a barrier option against float64, American options (the words, "
+             "the pricer against float64), US stock options from files",
      PY + ["lsv/host/selftest_lsv.py"], True),
     ("board-script", "the board check's session on the simulator against itself, products included (the board "
                      "itself: python3 -s lsv/host/board_check_lsv.py)",

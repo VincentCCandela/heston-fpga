@@ -11,12 +11,14 @@ back; the engine does the march, the leverage and the prices.
 """
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 from typing import List, Optional
 
 import numpy as np
 
 from . import _MODEL  # noqa: F401  (model path)
+from . import program as pg
 from .client import LsvClient, MarchResult
 
 import lsv_fixed as fx
@@ -73,9 +75,9 @@ def quotes_of(surf):
 
 
 def programs(surf, sv: lf.SvParams, leverage: bool = True, fine_steps: Optional[int] = None,
-             coarse_steps: Optional[int] = None):
+             coarse_steps: Optional[int] = None, cut_days: Optional[float] = None):
     """[(march, program)]: the chain's marches (lsv_float.plan) as the engine runs them (none for an expiry
-    the plan leaves unpriced)."""
+    the plan leaves unpriced).  cut_days: the fine march's last expiry (a stock's: equity_marks.CUT_DAYS)."""
     ks, cs, _, _ = quotes_of(surf)
     out = []
     kw = {}
@@ -83,6 +85,8 @@ def programs(surf, sv: lf.SvParams, leverage: bool = True, fine_steps: Optional[
         kw["fine_steps"] = fine_steps
     if coarse_steps:
         kw["coarse_steps"] = coarse_steps
+    if cut_days:
+        kw["cut_days"] = cut_days
     for mr in lf.plan(surf.T, p=sv, surf=surf if leverage else None, **kw):
         g = lf.make_grid(mr.profile)
         quotes = [[fx.make_quote(g, k, c) for k, c in zip(ks[n], cs[n])] for n in mr.expiries]
@@ -90,18 +94,36 @@ def programs(surf, sv: lf.SvParams, leverage: bool = True, fine_steps: Optional[
     return out
 
 
+def quote_parts(prog, max_quotes: int = pg.MAX_QUOTES):
+    """[(program, indices per expiry)]: a march's quotes in parts the engine holds, every quote of an expiry in
+    one of them (in turn: each part across the strikes); one march per part, the same march (the prices are those
+    of one march with every quote)."""
+    nq = sum(len(q) for q in prog.quotes)
+    parts = -(-nq // max_quotes)
+    if parts <= 1:
+        return [(prog, [np.arange(len(q)) for q in prog.quotes])]
+    out = []
+    for p in range(parts):
+        idx = [np.arange(len(q))[p::parts] for q in prog.quotes]
+        out.append((dataclasses.replace(prog, quotes=[[q[i] for i in ix] for q, ix in zip(prog.quotes, idx)]), idx))
+    return out
+
+
 def price_surface(cl: LsvClient, surf, sv: lf.SvParams, leverage: bool = True, fine_steps: Optional[int] = None,
-                  coarse_steps: Optional[int] = None) -> ChainResult:
+                  coarse_steps: Optional[int] = None, cut_days: Optional[float] = None) -> ChainResult:
+    """Every quote of the surface priced by its march (a march with more quotes than the engine holds: run once
+    per part of them, quote_parts)."""
     T = surf.T
     ks, cs, bid, ask = quotes_of(surf)
     prices: List[np.ndarray] = [np.full(len(k), np.nan) for k in ks]
     runs = []
-    progs = programs(surf, sv, leverage, fine_steps, coarse_steps)
-    for q, (mr, prog) in enumerate(progs):
-        res = cl.run(prog, rows=False, reuse=q > 0)
-        runs.append(res)
-        for r, n in enumerate(mr.expiries):
-            prices[n] = np.array(res.prices[r], dtype=np.float64) / 2.0 ** fx.RESF
+    progs = programs(surf, sv, leverage, fine_steps, coarse_steps, cut_days)
+    for mr, prog in progs:
+        for part, idx in quote_parts(prog):
+            res = cl.run(part, rows=False, reuse=bool(runs))
+            runs.append(res)
+            for r, n in enumerate(mr.expiries):
+                prices[n][idx[r]] = np.array(res.prices[r], dtype=np.float64) / 2.0 ** fx.RESF
     iv = [smiles.implied_vol(prices[n], ks[n], T[n], cs[n]) for n in range(len(T))]
     desk = [surf.iv(n, ks[n]) for n in range(len(T))]
     return ChainResult(T=np.asarray(T), k=ks, call=cs, price=prices, iv=iv, desk=desk, bid=bid, ask=ask, runs=runs,

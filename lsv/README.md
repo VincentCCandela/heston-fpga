@@ -22,21 +22,24 @@ makes the model reprice the surface.
 
 It uses, unchanged, the generic blocks `rtl/common/{mul_pipe,delay_line,ram_sdp,uart}.v`, the command interpreter
 `rtl/top/bus_bridge.v` and the host's link layer `host/hestonfpga/link.py`. The board speaks the same serial
-protocol and identifies itself as "LSV2" at 0xC000 (the build before the second density was "LSV1"; the
-host refuses it).
+protocol and identifies itself as "LSV3" at 0xC000 (the builds before the backward march, "LSV2", and before the
+second density, "LSV1": the host refuses them).
 
 ## Status
 
-**Verified on the board** (2026-10-11/12, build "LSV2"). `host/board_check_lsv.py` runs 25 marches on the board
-and on the bit-accurate model:
-- the nine marches of the four saved chains: fine and coarse, 120 to 200 steps each, and a short one for the
+**Verified on the board** (2026-10-11/12; build "LSV3" on 2026-10-17). `host/board_check_lsv.py` runs 29
+marches on the board and on the bit-accurate model:
+- the eleven marches of the five saved chains: fine and coarse, 120 to 200 steps each, and a short one for the
   1-hour expiry of 12 October;
-- the greeks' nine marches with the second density, which starts from the forward moved by the greeks' bump;
+- the greeks' eleven marches with the second density, which starts from the forward moved by the greeks' bump;
 - the marches of a 28-day double barrier option and of a 20-day barrier with daily fixings;
 - the fine marches of two surfaces that the greeks and the vega move: by 1 % in k, and one expiry's vols up a
   point.
 
-Every price, every row of each final marginal and the flags are identical.
+Every price, every row of each final marginal and the flags are identical. It then runs the fine and coarse
+marches of BTC 11 Oct and SPY 16 Oct with their snapshots, and four backward marches with early exercise after
+each (American puts and calls, a European put). Every node of the value, the flags and the clock counts are
+identical (below, *American options*).
 
 **Pricing a chain on the board** takes 0.7 s: 0.37 s on the serial link, of which 0.25 s is engine time. The
 two marches take 94 and 157 ms at 50 MHz (an expiry within hours adds a short march of 10-50 ms). Against the
@@ -91,20 +94,21 @@ march's upload from 5 600-9 800 words to 2 300-3 700. The link runs at 2 Mbaud, 
 
 The integer model equals the float64 design (`model/lsv_float.py`) to 2e-7 in price.
 
-`python3 -s lsv/tb/run_all.py` reruns all of it without a board (32 steps, about 35 minutes; `--quick` about 3;
+`python3 -s lsv/tb/run_all.py` reruns all of it without a board (40 steps, about an hour; `--quick` about 4;
 `docs/test_report.txt` is its last output). It needs numpy, Icarus Verilog and Verilator; scipy only for the
 Heston fit. Run it under `tools/spread.py`.
 
-**Compiled.** `quartus/lsv_c5g` compiles with Quartus Prime Lite 24.1 in about 20 minutes. It fits the
+**Compiled.** `quartus/lsv_c5g` compiles with Quartus Prime Lite 24.1 in about 22 minutes. It fits the
 5CGXFC5C6F27C7 with:
-- 24,332 of 29,080 ALMs (84 %);
-- 440 of 446 M10K blocks (99 %; the second density's mass array took 44);
+- 26,246 of 29,080 ALMs (90 %; the backward march took 1,914);
+- 442 of 446 M10K blocks (99 %; the second density's mass array took 44);
 - 92 of 150 DSP blocks (61 %).
 
-There are no critical warnings. It meets timing at 50 MHz in every corner: Fmax 55.0 MHz at the slow 85 C corner
-(56 MHz before the second density). The first compile needed 197 % of the logic; `docs/design.md` (section 4)
-describes what changed. `quartus/output_files/lsv_c5g_vanilla_2026-10-11.sof` keeps the board-verified build
-without the second density ("LSV1").
+There are no critical warnings. It meets timing at 50 MHz in every corner: Fmax 54.6 MHz at the slow 85 C corner
+(55.0 MHz before the backward march, 56 MHz before the second density). The first compile needed 197 % of the
+logic; `docs/design.md` (section 4) describes what changed. `quartus/output_files/` keeps the earlier
+board-verified builds: `lsv_c5g_lsv2_2026-10-12.sof` ("LSV2", without the backward march) and
+`lsv_c5g_vanilla_2026-10-11.sof` ("LSV1", without the second density).
 
 ## Layout
 
@@ -116,6 +120,8 @@ without the second density ("LSV1").
              smiles.py      the desk surface's smiles with numpy alone
              products.py    the second density in float64; Black-Scholes barrier prices (closed forms, the
                             killed density with a carry)
+             american.py    the backward march with early exercise in float64 (snapshots, schedule, payoff),
+                            and its checks against the binomial tree
              mc_lsv.py      a Monte Carlo of the model with a march's leverage (the products' check)
              gen_rtl.py     writes rtl/gen/: formats, constants, ROMs
     rtl/     lsv_engine.v (arrays, passes, sequencer, bus), lsv_stencil.v, lsv_xsolve.v, lsv_vsolve.v,
@@ -125,7 +131,9 @@ without the second density ("LSV1").
     tb/      a testbench and runner per unit, run_engine.py (the engine against run_program),
              run_lsv_top.py (serial pins), check_project.py, run_all.py
     host/    lsvfpga/ (program words, simulated device, session, client, chain, Heston fit, products, the
-             products' checks, mail, paper trading on Deribit and Alpaca), price_lsv.py, products_lsv.py
+             products' checks, American options (american.py) and the marks of US stock options
+             (equity_marks.py, on host/hestonfpga/equity.py: Cboe's chains, the carry, the European
+             equivalents), mail, paper trading on Deribit and Alpaca), price_lsv.py, products_lsv.py
              (greeks, barrier options), lsv_service.py (the desk service; lsvctl.sh starts, stops, installs and
              summarizes it; run_summary.py, the run so far; lsv_mail.py, its e-mail; lsv_service.service, its
              systemd unit), paper.py (paper trading), board_check_lsv.py, selftest_lsv.py,
@@ -152,8 +160,9 @@ without the second density ("LSV1").
 Without a board, `--port sim` runs the same programs on the bit-accurate simulator (minutes per chain).
 
 The board configures itself from its flash (an EPCQ256) at power-up. Since 12 October 2026 the flash holds the LSV
-build: written with the two commands above (52 s, CRC-verified), so after a power cut the board comes back running
-it. Writing the flash leaves the FPGA running the programmer's loader, so the `.sof` is loaded again afterwards.
+build, since 17 October "LSV3": written with the two commands above (56 s, CRC-verified), so after a power cut the
+board comes back running it. Writing the flash leaves the FPGA running the programmer's loader, so the `.sof` is
+loaded again afterwards.
 
 ## Products: greeks and barrier options
 
@@ -223,8 +232,58 @@ down either: on 11 October, kappa 6.0 / xi 2.76 and kappa 8.1 / xi 3.5 fit the l
 points of each other (1.52 and 1.42 rms), and a 28-day double no-touch at 0.90 / 1.10 is 0.508 under one and
 0.527 under the other (`docs/design.md`, 11).
 
-**Limits.** No rebates, no payment at the hit, no windows, no American exercise. The barrier must lie two grid
-rows or more from the spot. Maturities go to the surface's last expiry. One product per march.
+**Limits.** No rebates, no payment at the hit, no windows, no American exercise (for vanillas: below). The
+barrier must lie two grid rows or more from the spot. Maturities go to the surface's last expiry. One product per
+march.
+
+## American options and US stock options
+
+    python3 -s lsv/host/paper.py alpaca chain SPY 2026-11-20 --puts --marks lsv   # Alpaca's quotes, our marks
+    python3 -s lsv/host/paper.py alpaca status --marks lsv                       # the paper account's options
+    python3 -s lsv/model/american.py                       # float64 against the binomial tree (Black-Scholes)
+    python3 tools/spread.py -- python3 -s lsv/host/validate_equities.py --port auto            # 41 underlyings
+    python3 tools/spread.py -- python3 -s lsv/host/validate_equities.py --port auto --intraday 0.5,2,6 \
+        --chains ~/lsv_runs/equities                       # an expiry the same day, made up on those chains
+
+In Python (`lsv/host` on the path):
+
+    from lsvfpga.equity_marks import EquityMarks, book_marks
+    em = EquityMarks.build("SPY")                 # Cboe's chain now, the carry, the desk surface (about 10 s)
+    em.desk(T, K, call)                           # Black-Scholes American at the surface's vol: (USD, vol)
+    em.fit(client); em.lsv(client, [(T, K, call)])  # the LSV engine's American prices (AmericanResult)
+    book_marks(["SPY261120P00700000"], client)    # a book's options, per underlying
+
+US stock and ETF options are American and their stocks pay dividends (`docs/design.md`, 13). On the engine an
+option takes two backward marches with the forward march's leverage, one with the exercise and one without. Their
+difference, the early-exercise premium, is added to the forward march's European price. That is about 0.4 s an
+option on the board; the forward march of the expiry runs once for all its options. The computer prepares the
+data:
+- Cboe's delayed chain (free, 15 minutes old during the session);
+- the Treasury's curve and the dividends (Alpaca's corporate actions, projected);
+- the forwards the options imply, and the spot the first expiry implies;
+- each quote's European equivalent, and the desk surface fitted to them.
+
+The desk's mark is Black-Scholes American at the surface's vol. On 16 Oct it is inside the market's spread for 693
+of SPY's 720 two-sided quotes and 613 of AAPL's 615. On the board the LSV reprices the European equivalents to
+0.028 (SPY) and 0.011 (AAPL) vol points rms.
+
+The LSV model's own premium is not Black-Scholes's. Under SPY's skew it is 0.4-0.85 of it for puts, and 1.2-1.3
+for calls with a dividend before their expiry. The market's prices follow Black-Scholes's premium, so on 192 test
+options over SPY's 16 expiries the desk's marks are inside the spread for 187. The LSV's are inside for 167, or
+178 with the surface refitted with its own premium (`EquityMarks.consistent`). For AAPL, all 192 are inside under
+either. Mark to the desk; the LSV's American price is the model's own, for its dynamics. An LSV mark that fails
+the checks (the engine's flags, the price bounds, the march's European against the surface's) is reported with a
+note instead.
+
+Across 41 underlyings on the chains of 16 Oct (`host/validate_equities.py`; `docs/design.md`, 13), the desk's
+marks are inside the spread for 99.3 % of 2,187 test options within 15 days and 99.5 % of 1,476 out to a year.
+The LSV's are inside for 99.1 % of each, and none failed the checks. On its last day, an option's last
+(34 % / vol)² hours are more than the LSV's grid resolves: all of SPY's expiry day at its 11 % vol, a stock at
+34 % its last hour. Its marks are then the desk's. On expiries made up 6, 2 and 0.5 hours out, the desk's marks
+are inside the made-up spread for 100, 99.6 and 93.9 % of the options. Every miss is on an expiry with fewer than
+6 two-sided quotes, which is left off the surface.
+
+**Limits.** American vanillas only: no American barriers, no Bermudans.
 
 ## Running it as a service
 

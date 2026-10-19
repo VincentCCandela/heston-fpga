@@ -22,8 +22,10 @@ and the software for an Ubuntu computer that feeds them market data.
   on chip; one march prices every strike and expiry. A second density on the
   chip, marched with the same leverage, gives the model's spot greeks and
   barrier options (knock-outs, knock-ins, touches; continuous or daily
-  fixings). It has its own model, RTL, tests, host software, bitstream and
-  README (`lsv/README.md`).
+  fixings). A backward march with early exercise prices American options:
+  US stock and ETF options, marked from Cboe's chains with their dividends.
+  It has its own model, RTL, tests, host software, bitstream and README
+  (`lsv/README.md`).
 
 The PDE engine and the filter share a bitstream, which comes in two
 variants (*Bitstreams*, below). The rough Bergomi and LSV engines have a
@@ -102,14 +104,15 @@ calibration on the board is identical to the simulator's to the last bit.
 It calibrates to the live Deribit BTC chain on the board (*A real session*,
 below).
 
-**LSV, verified on the board as well** (`lsv/`, 2026-10-11/12, build "LSV2").
-Its board check, `lsv/host/board_check_lsv.py`, finds every price, every row of
-each final marginal and the flags of 25 marches identical to the bit-accurate
-model: the marches of four saved chains (one with an expiry an hour away,
-which gets a march of its own), the greeks' marches, those of two barrier
-options (one with daily fixings) and those of two surfaces that the greeks
-and the vega move. On the board the model reprices
-the desk marks to 0.021-0.027 vol points rms. It puts as many quotes inside
+**LSV, verified on the board as well** (`lsv/`, 2026-10-11/12 and 17, build
+"LSV3"). Its board check, `lsv/host/board_check_lsv.py`, finds every price,
+every row of each final marginal and the flags of 29 marches identical to the
+bit-accurate model: the marches of five saved chains (one with an expiry an
+hour away, which gets a march of its own, and SPY's), the greeks' marches,
+those of two barrier options (one with daily fixings) and those of two
+surfaces that the greeks and the vega move; and every node of 16 backward
+marches with early exercise (American puts and calls). On the board the
+model reprices the desk marks to 0.021-0.027 vol points rms. It puts as many quotes inside
 the market's spread as the marks do, give or take two: 407, 396 and 349 of
 441, 433 and 360. A chain takes 0.7 s. A live chain takes about 8 s: fetched
 from Deribit, its surface fitted on the computer, then its Heston part fitted
@@ -128,7 +131,10 @@ cycle, with a deep check against float64 and a Monte Carlo every hour.
 permanently. `lsv/docs/service.md` explains each step, and shows how to view
 the results while it runs and afterwards. `lsv/host/paper.py` trades on
 paper: crypto options simulated on Deribit's live market, and US stock options
-in Alpaca's paper account (`lsv/docs/paper.md`).
+in Alpaca's paper account (`lsv/docs/paper.md`). Those are American: an
+option takes two backward marches on the engine, with the exercise and
+without, about 0.4 s (`lsv/docs/design.md` section 13), and the service marks
+the account's stock options every few cycles.
 
 **The better fits of *Fit quality* (below) were made on the board.** Bates
 with a jump law per interval ran on the rebuilt Bates bitstream; on it, the
@@ -218,7 +224,7 @@ versions used here (`sudo apt install iverilog verilator`):
     python3 tb/run_all.py              # everything: 41 steps, about 25 minutes on two cores
     python3 tb/run_all.py --quick      # shorter schedules: about 13 minutes
     python3 rbergomi/tb/run_all.py     # the rough Bergomi engine: 34 steps, about three minutes
-    python3 -s lsv/tb/run_all.py       # the LSV engine: 32 steps, about 35 minutes (needs Verilator too)
+    python3 -s lsv/tb/run_all.py       # the LSV engine: 40 steps, about an hour (needs Verilator too)
 
 **With the board:**
 
@@ -286,7 +292,7 @@ it in `lsv/quartus/` if it is missing, `lsv/README.md`), then:
 | | Heston build | Bates build | rough Bergomi build | LSV build |
 |---|---|---|---|---|
 | Quartus revision | `heston_c5g` | `bates_c5g` | `rbergomi_c5g`, a project of its own in `rbergomi/quartus/` | `lsv_c5g`, a project of its own in `lsv/quartus/` |
-| prices | Heston (PDE) | Bates **and** Heston (PDE) | rough Bergomi (Monte Carlo), European and path-dependent | LSV (forward PDE): the desk's marks, with Heston's dynamics; greeks and barrier options |
+| prices | Heston (PDE) | Bates **and** Heston (PDE) | rough Bergomi (Monte Carlo), European and path-dependent | LSV (forward PDE): the desk's marks, with Heston's dynamics; greeks and barrier options; American options (backward PDE) |
 | particle filter | 4 x 1024 particles | 2 x 1024, with or without jumps | none | none |
 | one solve of the short-dated sample chain | 35 ms | Heston 35 ms, Bates 100 ms | 5.9 ms with 16 512 paths | a whole chain: 0.25 s (two marches) |
 

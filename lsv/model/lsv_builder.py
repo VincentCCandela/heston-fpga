@@ -130,7 +130,9 @@ class Builder:
             self.rxvp.append(self._sat(rnd(hp.rx * r.vhp[j], PFR + VHF - RSF), RSW))
 
     # ---- E, N, L ---------------------------------------------------------------------------------------
-    def segment(self, hs: HostSegment) -> fx.Seg:
+    def segment(self, hs: HostSegment, backward: bool = False) -> fx.Seg:
+        """The segment's tables; backward: the v solve's of the node system I - th dt A2 (the PDE engine's: node
+        m coupled to m - 1 by th dt a2_m and to m + 1 by th dt c2_m) instead of the interface system's."""
         r = self.vrom
         NV = self.g.NV
         e = hs.e
@@ -142,8 +144,12 @@ class Builder:
         Kp = np.array([self._sat(rnd(x * hs.mdt, RSF + MDF - fx.KPF), fx.KPW) for x in self.rxvp], dtype=np.int64)
         Km = np.array([self._sat(-rnd(x * hs.mdt, RSF + MDF - fx.KPF), fx.KPW) for x in self.rxvm], dtype=np.int64)
         # the v solve's interface system: al_m = th dt c2_m, be_m = th dt a2_(m+1); the top one is empty
-        alp = [max(c * hs.thm, 0) for c in self.c2[:-1]] + [0]          # F = A2F + MDF, times 2^e
-        bep = [max(a * hs.thm, 0) for a in self.a2[1:]] + [0]
+        if backward:
+            alp = [max(a * hs.thm, 0) for a in self.a2]                   # node m's coupling to m - 1 ...
+            bep = [max(c * hs.thm, 0) for c in self.c2]                   # ... and to m + 1
+        else:
+            alp = [max(c * hs.thm, 0) for c in self.c2[:-1]] + [0]       # F = A2F + MDF, times 2^e
+            bep = [max(a * hs.thm, 0) for a in self.a2[1:]] + [0]
         al = lfl.from_fix(np.array(alp, dtype=np.int64), A2F + MDF + e)       # c2 < 2^35, thm < 2^26: < 2^61
         be = lfl.from_fix(np.array(bep, dtype=np.int64), A2F + MDF + e)
         # N: B = 1 + al + be, N0 = 1/B, alpha = al/B, gamma = be/B

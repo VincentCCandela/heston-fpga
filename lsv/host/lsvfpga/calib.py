@@ -41,11 +41,33 @@ NAMES = ("kappa", "theta", "xi", "rho", "v0")
 # the box: the builder's words hold kappa, kappa theta and xi^2 below 32 (Q5.21)
 BOX = dict(kappa=(0.2, 20.0), theta=(0.01, 1.5), xi=(0.1, 5.5), rho=(-0.95, 0.95), v0=(0.01, 1.5))
 START = dict(kappa=3.0, theta=0.25, xi=1.5, rho=-0.1, v0=0.2)
+# a stock's or an ETF's, in the variance scaled into the v grid (variance_scale): its skew is steep and its
+# correlation strong, and the leverage's march stays stable only within this box (lsv/docs/design.md 13, a scan of
+# SPY's surface: slow mean reversion with a large vol of vol (kappa 1.3, xi 2.5 and more) and a small one with a
+# strong correlation (xi 1, rho -0.4) make negative masses; kappa 2 .. 8, xi 1 .. 2.5, |rho| <= 0.3 march cleanly).
+# The leverage takes up what Heston misses: the fit lands on the box's edges, and the marks do not care.
+EQUITY_BOX = dict(kappa=(2.0, 8.0), theta=(0.01, 1.5), xi=(1.0, 2.5), rho=(-0.3, 0.3), v0=(0.01, 1.5))
+# the fallback when a march on EQUITY_BOX's fit saturates at every step count (QQQ of 16 Oct: a local variance of
+# 194 between its 3- and 4-day expiries, where the 4-day smile's density is nearly nil; the leverage there with a
+# correlation of -0.3 is unstable, at -0.2 not)
+EQUITY_BOX_NARROW = dict(kappa=(2.0, 8.0), theta=(0.01, 1.5), xi=(1.0, 2.0), rho=(-0.2, 0.2), v0=(0.01, 1.5))
+EQUITY_START = dict(kappa=3.0, theta=0.25, xi=1.5, rho=-0.25, v0=0.2)
 
 
-def heston_program(surf, p: lf.SvParams, idx, ks, cs, steps: int) -> fx.Program:
+def variance_scale(surf, target: float = 0.2, days: float = 30.0) -> float:
+    """The power of two c that puts the surface's at-the-money variance near `days` at about `target` in the
+    scaled variance v' = c v (the v grid spans 0 .. 8 with its nodes dense below 1: crypto's variance sits
+    there, a stock index's ten times lower).  The model is the same in v' (theta' = c theta, xi' = sqrt(c) xi,
+    v0' = c v0, L'^2 = L^2 / c): the marks do not change, the v grid resolves the variance."""
+    T = np.asarray(surf.T)
+    n = int(np.argmin(np.abs(T * 365.0 - days)))
+    v = float(surf.w(n, np.array([0.0]))[0]) / float(T[n])
+    return float(2.0 ** round(np.log2(target / max(v, 1e-6))))
+
+
+def heston_program(surf, p: lf.SvParams, idx, ks, cs, steps: int, scale: float = 1.0) -> fx.Program:
     """The coarse march that prices expiries idx (and runs through the earlier ones, but for those under
-    lsv_float.SHORT_DAYS, as the chain's coarse march) with L = 1."""
+    lsv_float.SHORT_DAYS, as the chain's coarse march) with L = 1 (L^2 = 1 / scale with the variance scaled)."""
     T = surf.T
     f0 = int(np.sum(T * 365.0 < lf.SHORT_DAYS))
     g = lf.make_grid("coarse")
@@ -53,11 +75,15 @@ def heston_program(surf, p: lf.SvParams, idx, ks, cs, steps: int) -> fx.Program:
     sched = lf.schedule(T[f0:max(idx) + 1], steps, min_steps=1, damp_dt_max=lf.damping_cap(g, p, None))
     quotes = [[fx.make_quote(g, k, c) for k, c in zip(ks[n], cs[n])] for n in idx]
     return fx.make_program("coarse", p, sched, T[f0:], surf=None, quotes=quotes, extrapolate=0,
-                           price_at=[n - f0 for n in idx])
+                           price_at=[n - f0 for n in idx], lam_unit=1.0 / scale)
 
 
 def fit_heston(cl: LsvClient, surf, start: Optional[lf.SvParams] = None, steps: int = FIT_STEPS,
-               fit_days: float = FIT_DAYS, max_nfev: int = 60, verbose: bool = False, tol: float = FIT_TOL):
+               fit_days: float = FIT_DAYS, max_nfev: int = 60, verbose: bool = False, tol: float = FIT_TOL,
+               scale: float = 1.0, box: Optional[dict] = None, start_box: Optional[dict] = None):
+    """Heston fitted on the engine to the desk's marks of the expiries of fit_days and more: (SvParams, info).
+    scale: the variance scale c (variance_scale; the parameters in v' = c v); box, start_box: the bounds and the
+    start (default BOX, START; a stock's: EQUITY_BOX, EQUITY_START)."""
     from scipy.optimize import least_squares
     T = surf.T
     idx = [n for n in range(len(T)) if T[n] * 365.0 >= fit_days]
@@ -65,16 +91,18 @@ def fit_heston(cl: LsvClient, surf, start: Optional[lf.SvParams] = None, steps: 
         raise ValueError(f"no expiry of {fit_days:g} days or more")
     ks, cs, _, _ = quotes_of(surf)
     desk = np.concatenate([surf.iv(n, ks[n]) for n in idx])
-    lo = np.array([BOX[n][0] for n in NAMES])
-    hi = np.array([BOX[n][1] for n in NAMES])
-    x0 = np.array([getattr(start, n) if start is not None else START[n] for n in NAMES], dtype=float)
+    bx = box or BOX
+    st0 = start_box or START
+    lo = np.array([bx[n][0] for n in NAMES])
+    hi = np.array([bx[n][1] for n in NAMES])
+    x0 = np.array([getattr(start, n) if start is not None else st0[n] for n in NAMES], dtype=float)
     x0 = np.clip(x0, lo + 1e-9, hi - 1e-9)
     stats = dict(marches=0, cycles=0, seconds=0.0, start_rms=None)
     t0 = time.time()
 
     def resid(x):
         p = lf.SvParams(*x)
-        res = cl.run(heston_program(surf, p, idx, ks, cs, steps), rows=False, reuse=stats["marches"] > 0)
+        res = cl.run(heston_program(surf, p, idx, ks, cs, steps, scale), rows=False, reuse=stats["marches"] > 0)
         stats["marches"] += 1
         stats["cycles"] += res.cycles
         stats["seconds"] += res.seconds

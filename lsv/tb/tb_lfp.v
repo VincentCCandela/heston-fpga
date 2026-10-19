@@ -7,7 +7,7 @@ module tb_lfp;
     reg clk = 1'b0;
     always #5 clk = ~clk;
     reg [63:0]  PORTS [0:32*256-1];
-    reg [155:0] JOB [0:0];                   // {entry[6:0] (in 155:149, padded), in0, in1, in2, in3}
+    reg [155:0] JOB [0:0];                   // {entry[7:0] (155:148), in0, in1, in2, in3}
     reg start = 1'b0;
     wire busy, ld_en, st_we, flag;
     wire [4:0] ld_sel;
@@ -16,7 +16,7 @@ module tb_lfp;
     wire [36:0] st_data;
     reg  [63:0] ld_w = 64'd0;
     always @(posedge clk) ld_w <= PORTS[{ld_sel, ld_row}];
-    lsv_lfp dut (.clk(clk), .rst(1'b0), .start(start), .entry({1'b0, JOB[0][154:148]}), .busy(busy),
+    lsv_lfp dut (.clk(clk), .rst(1'b0), .start(start), .entry(JOB[0][155:148]), .busy(busy),
                  .in0(JOB[0][147:111]), .in1(JOB[0][110:74]), .in2(JOB[0][73:37]), .in3(JOB[0][36:0]),
                  .ld_en(ld_en), .ld_sel(ld_sel), .ld_row(ld_row), .ld_lf(ld_w[36:0]), .ld_fix(ld_w),
                  .st_we(st_we), .st_sel(st_sel), .st_row(st_row), .st_data(st_data), .flag(flag));
