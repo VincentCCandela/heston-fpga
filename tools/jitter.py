@@ -1013,6 +1013,135 @@ def pause_table(runs: List[dict], say=print):
                 f"{over:>20.1f} %")
 
 
+COND_NAMES = {"default": "quiet", "tuned": "quiet, pinned to a P-core at real-time priority",
+              "busy": "every core busy", "blas1_busy": "every core busy, one BLAS thread",
+              "tuned_busy": "every core busy, pinned at real-time priority",
+              "reserved_busy": "its physical core reserved, every other core busy"}
+
+
+def summary_rows(runs: List[dict]) -> List[dict]:
+    """One row per job and place: the board (all its runs of the job) and the computer under each condition, in C
+    and in numpy: runs, mean, standard deviation (n - 1), min, median, p99, max, all in seconds."""
+    board, comp, labels = {}, {}, {}
+    for r in runs:
+        clk = r.get("board", {}).get("clk_hz", 50_000_000)
+        for s in r["series"]:
+            if s["job"] == "link":
+                continue
+            key = (r["build"], s["job"])
+            if s["where"] == "board":
+                board.setdefault(key, []).extend(c * 1e9 / clk for c in s["cycles"])
+                labels[key] = s.get("label", labels.get(key, ""))
+            else:
+                comp.setdefault(key, {})[(s.get("impl", "numpy"), s["condition"])] = s["wall_ns"]
+                labels.setdefault(key, s.get("label", ""))
+    rows = []
+
+    def row(key, where, impl, cond, v):
+        st = stats(v)
+        rows.append(dict(job=JOB_NAMES.get(key[1], key[1]), build=key[0], label=labels.get(key, ""), where=where,
+                         implementation=impl, condition=cond, runs=st["n"], mean_s=st["mean"] / 1e9,
+                         sd_s=st["sd"] / 1e9, min_s=st["min"] / 1e9, median_s=st["p50"] / 1e9,
+                         p99_s=(pct(sorted(v), 99) / 1e9) if st["n"] >= 100 else None, max_s=st["max"] / 1e9))
+    for key in sorted(set(board) | set(comp), key=job_order):
+        if key in board:
+            row(key, "board", "FPGA engine", "any", board[key])
+        for impl in ("c", "numpy"):
+            for c in CONDITIONS:
+                v = comp.get(key, {}).get((impl, c))
+                if v:
+                    row(key, "computer", "C" if impl == "c" else "numpy", c, v)
+    return rows
+
+
+def write_csv(runs: List[dict], path: str):
+    import csv
+    rows = summary_rows(runs)
+    cols = ["job", "build", "where", "implementation", "condition", "runs", "mean_s", "sd_s", "min_s", "median_s",
+            "p99_s", "max_s"]
+    with open(path, "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(cols)
+        for r in rows:
+            w.writerow(["" if r[c] is None else (f"{r[c]:.9g}" if isinstance(r[c], float) else r[c]) for c in cols])
+
+
+def write_markdown(runs: List[dict], path: str):
+    """docs/timing.md: mean and standard deviation of the run times, the board against the computer, as tables."""
+    rows = summary_rows(runs)
+    jobs = list(dict.fromkeys(r["job"] for r in rows))
+
+    def unit(job):
+        b = [r for r in rows if r["job"] == job and r["where"] == "board"]
+        ref = b[0]["mean_s"] if b else min(r["median_s"] for r in rows if r["job"] == job)
+        return ("µs", 1e6) if ref < 1e-3 else ("ms", 1e3)
+
+    def num(x, job, digits=4):
+        if x is None:
+            return "-"
+        u, f = unit(job)
+        return f"{x * f:.{digits}g} {u}" if x else "0"
+
+    def get(job, where, impl=None, cond=None):
+        for r in rows:
+            if r["job"] == job and r["where"] == where and (impl is None or r["implementation"] == impl) and \
+                    (cond is None or r["condition"] == cond):
+                return r
+        return None
+
+    L = ["# Timing: the board against the computer", "",
+         "Each engine's job run again and again with the same inputs (22 November 2026). **The board**: the engine's "
+         "own count of its clock cycles from the start of the job to its end, on the board (50 MHz), so that neither the "
+         "link nor the network is in it. **The computer**: the same job in C on one core of an Intel Core i9-14900K "
+         "(P-cores held at 4.5 GHz), timed on the computer (`tools/cjobs.c`, checked against the float64 models to "
+         "1e-15). Mean and standard deviation of the run time over all runs. The full report: "
+         "[jitter_report.txt](jitter_report.txt); the samples: [jitter_runs/](../jitter_runs/); every number here: "
+         "`python3 tools/jitter.py --report jitter_runs --markdown docs/timing.md --csv docs/timing.csv` "
+         "([timing.csv](timing.csv) has them all in seconds).", "",
+         "## Mean ± standard deviation of the run time", "",
+         "| job | board | computer, quiet | computer, every core busy | computer, its core reserved, the rest busy |",
+         "|---|---|---|---|---|"]
+    for job in jobs:
+        b = get(job, "board")
+        cells = [f"{num(b['mean_s'], job, 5)} ± 0" if b else "-"]
+        for cond in ("default", "busy", "reserved_busy"):
+            r = get(job, "computer", "C", cond) or get(job, "computer", "numpy", cond)
+            cells.append(f"{num(r['mean_s'], job)} ± {num(r['sd_s'], job, 3)}" if r else "-")
+        L.append(f"| {job} | " + " | ".join(cells) + " |")
+    L += ["", "The board's standard deviation is zero: every run of a job took the same number of clock cycles, "
+          "with other parameters and with the computer busy. In seconds a run is its clock count over the board's "
+          "50 MHz oscillator, the same from run to run.", ""]
+    for impl, title in (("C", "Every condition: the computer in C"),
+                        ("numpy", "Every condition: the computer in Python and numpy (the float64 models; measured "
+                                  "earlier the same day, with other programs open)")):
+        if not any(r["implementation"] == impl for r in rows):
+            continue
+        L += [f"## {title}", "",
+              "| job | where | runs | mean | standard deviation | sd / mean | median | 99th percentile | slowest run |",
+              "|---|---|---|---|---|---|---|---|---|"]
+        for job in jobs:
+            sel = [r for r in rows if r["job"] == job and (r["where"] == "board" or r["implementation"] == impl)]
+            for k, r in enumerate(sel):
+                where = "board" if r["where"] == "board" else f"computer, {COND_NAMES[r['condition']]}"
+                d = 5 if r["where"] == "board" else 4
+                L.append(f"| {job if k == 0 else ''} | {where} | {r['runs']:,} | {num(r['mean_s'], job, d)} | "
+                         f"{num(r['sd_s'], job, 3)} | {100.0 * r['sd_s'] / r['mean_s']:.2f} % | "
+                         f"{num(r['median_s'], job, d)} | {num(r['p99_s'], job, d)} | {num(r['max_s'], job, d)} |")
+        L.append("")
+    L += ["## The jobs and the conditions", ""]
+    for job in jobs:
+        lab = next((r["label"] for r in rows if r["job"] == job and r["where"] == "board"), "")
+        L.append(f"- **{job}**: {lab}")
+    L += ["", "- **quiet**: as the tools run, on any core at normal priority; nothing else open for the C runs, a "
+          "Java program and a web browser for the numpy runs",
+          "- **pinned at real-time priority**: on one P-core thread (CPU 14), SCHED_FIFO 49",
+          "- **every core busy**: one more process per CPU (30), each streaming through 16 MB and computing in turn",
+          "- **its physical core reserved**: pinned at real-time priority, both threads of its core left free of the "
+          "load, every other core busy", ""]
+    with open(path, "w") as f:
+        f.write("\n".join(L))
+
+
 def report(runs: List[dict], say=print, network: bool = False):
     """summary(), then every series of every job; network: the board's jobs there and back through the link and
     the link alone as well (the computer's clock around the transfer: the link, the network and the computer's own
@@ -1204,6 +1333,8 @@ def main():
                          "pinned at real-time priority: what the cores' idle states do to a short job")
     ap.add_argument("--report", metavar="DIR", help="print the runs saved in DIR (or one file) instead")
     ap.add_argument("--plot", metavar="PNG", help="with --report: the runs' tail distributions as a picture")
+    ap.add_argument("--markdown", metavar="MD", help="with --report: the means and standard deviations as Markdown tables")
+    ap.add_argument("--csv", metavar="CSV", help="with --report: the same numbers, in seconds, as a CSV file")
     ap.add_argument("--network", action="store_true", help="with --report: the board's jobs there and back through "
                                                            "the link and the network as well")
     ap.add_argument("--worker", choices=("cpu", "hog", "pauses"), help=argparse.SUPPRESS)
@@ -1247,6 +1378,12 @@ def main():
         if not runs:
             sys.exit(f"no runs in {a.report}")
         report(runs, network=a.network)
+        if a.markdown:
+            write_markdown([r for r in runs if r.get("build") != "pauses"], a.markdown)
+            print(f"\nthe tables: {a.markdown}")
+        if a.csv:
+            write_csv([r for r in runs if r.get("build") != "pauses"], a.csv)
+            print(f"the numbers: {a.csv}")
         if a.plot:
             plot(runs, a.plot, network=a.network)
             print(f"\nthe tails: {a.plot}")

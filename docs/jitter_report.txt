@@ -9,6 +9,7 @@ The samples behind every number are in jitter_runs/, one JSON file per run: ever
 clock counts, the CPU each run on the computer started and ended on, its context switches and page faults, a
 hash of its results, and what else the computer was doing.  tools/jitter.py --report prints this report from
 them (the idle-state table and the per-item table further down excepted, see there).
+The means and standard deviations as tables: docs/timing.md (in seconds: docs/timing.csv).
 
 A job is one unit of an engine's work - a filter observation, a Heston or Bates solve, a rough Bergomi
 calibration solve, an LSV march - run again and again with the same inputs.

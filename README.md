@@ -201,6 +201,32 @@ Bergomi engine is checked the same way by its own suite,
 handler on the chip (the computer parses the feeds - see above), a replay
 buffer in the board's LPDDR2.
 
+## Timing: the board against the computer
+
+Each engine's job run again and again with the same inputs, on the board alone
+(the engine's own count of its clock cycles from start to end) and on the
+computer alone (the same job in C on one core of an i9-14900K,
+`tools/cjobs.c`). Mean ± standard deviation of the run time:
+
+| job | board | computer, quiet | computer, every core busy | computer, its core reserved, the rest busy |
+|---|---|---|---|---|
+| filter observation | 83.02 µs ± 0 | 65.14 µs ± 42.6 µs | 104.6 µs ± 25 µs | 54.5 µs ± 17.4 µs |
+| Heston solve | 35.052 ms ± 0 | 2.501 ms ± 0.105 ms | 21.95 ms ± 10 ms | 3.396 ms ± 1.01 ms |
+| Bates solve | 100.04 ms ± 0 | 12.28 ms ± 0.214 ms | 110 ms ± 24.1 ms | 20.75 ms ± 2.66 ms |
+| rough Bergomi solve | 5.8753 ms ± 0 | 19.37 ms ± 0.109 ms | 309.2 ms ± 47.9 ms | 39.22 ms ± 2.42 ms |
+| LSV fine march | 93.54 ms ± 0 | 12.07 ms ± 0.0835 ms | 87.63 ms ± 32.6 ms | 18.76 ms ± 2.6 ms |
+| LSV coarse march | 156.93 ms ± 0 | 19.51 ms ± 0.181 ms | 165.4 ms ± 62.2 ms | 31.67 ms ± 4.13 ms |
+
+The board's standard deviation is zero: every run of a job took the same
+number of clock cycles (6 310 runs), with other parameters and with the
+computer busy. Quiet, the computer is faster for every job but rough Bergomi;
+it varies from run to run, much more when its other cores are busy, and its
+mean is then above the board's time for four of the six jobs. Every
+condition, with medians, percentiles and the slowest runs:
+[docs/timing.md](docs/timing.md) (in seconds: [docs/timing.csv](docs/timing.csv));
+the report: [docs/jitter_report.txt](docs/jitter_report.txt); the samples:
+`jitter_runs/`.
+
 ## Getting started on Ubuntu 24.04
 
     ./host/setup_ubuntu.sh --check     # what is installed, what is missing; changes nothing
@@ -896,14 +922,8 @@ against the float64 models to 1e-15). The board took the same number of
 clocks in every one of 6 310 runs, with other parameters and with the
 computer busy: a standard deviation of zero. The computer:
 
-| | board, every run | computer, quiet: mean ± sd | computer, every core busy: mean ± sd | its slowest run, busy |
-|---|---|---|---|---|
-| filter observation | 83.02 us | 65.1 ± 43 us | 105 ± 25 us | 1.57 ms |
-| Heston solve | 35.052 ms | 2.5 ± 0.11 ms | 22 ± 10 ms | 40.5 ms |
-| Bates solve | 100.04 ms | 12.3 ± 0.21 ms | 110 ± 24 ms | 159 ms |
-| rough Bergomi solve | 5.8753 ms | 19.4 ± 0.11 ms | 309 ± 48 ms | 374 ms |
-| LSV fine march | 93.54 ms | 12.1 ± 0.084 ms | 87.6 ± 33 ms | 153 ms |
-| LSV coarse march | 156.93 ms | 19.5 ± 0.18 ms | 165 ± 62 ms | 254 ms |
+(The means and standard deviations: *Timing: the board against the computer*,
+above.)
 
 Quiet, the computer's solves and marches vary by 0.2 to 4 % (standard
 deviation over mean); its 38 us filter step takes about 3.5 times as long in
