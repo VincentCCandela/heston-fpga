@@ -887,6 +887,33 @@ For rough Bergomi the 1 Mbaud link takes longer than the engine: 29 of the
 histogram entries, and a path-dependent solve reads whole histograms
 (`rbergomi/docs/design.md`, 7.4).
 
+**Timing stability** (`docs/jitter_report.txt`, measured with
+`tools/jitter.py`; the samples are in `jitter_runs/`). Each job again and
+again with the same inputs: on the board alone - the engine's own count of
+its clocks, so that neither the link nor the network is in it - and on the
+computer alone, the same job in C on one core (`tools/cjobs.c`, checked
+against the float64 models to 1e-15). The board took the same number of
+clocks in every one of 6 310 runs, with other parameters and with the
+computer busy: a standard deviation of zero. The computer:
+
+| | board, every run | computer, quiet: mean ± sd | computer, every core busy: mean ± sd | its slowest run, busy |
+|---|---|---|---|---|
+| filter observation | 83.02 us | 65.1 ± 43 us | 105 ± 25 us | 1.57 ms |
+| Heston solve | 35.052 ms | 2.5 ± 0.11 ms | 22 ± 10 ms | 40.5 ms |
+| Bates solve | 100.04 ms | 12.3 ± 0.21 ms | 110 ± 24 ms | 159 ms |
+| rough Bergomi solve | 5.8753 ms | 19.4 ± 0.11 ms | 309 ± 48 ms | 374 ms |
+| LSV fine march | 93.54 ms | 12.1 ± 0.084 ms | 87.6 ± 33 ms | 153 ms |
+| LSV coarse march | 156.93 ms | 19.5 ± 0.18 ms | 165 ± 62 ms | 254 ms |
+
+Quiet, the computer's solves and marches vary by 0.2 to 4 % (standard
+deviation over mean); its 38 us filter step takes about 3.5 times as long in
+a third of the runs, when its core has gone into a deep idle state since the
+last one. With every core busy, the Heston, Bates and LSV runs took longer
+than the board's fixed time in 16 to 44 % of cases. Pinned to a P-core at
+real-time priority a job is no longer preempted, but its core's other thread
+and the shared cache and memory still slow it down: 1.2 to 2 times with its
+whole core kept free, 2.8 to 8 times without.
+
 **Size.** Quartus' fit of the Bates build, as rebuilt on 10 October with a
 jump law per segment: 16 417 of 29 080 ALMs (56 %), 425 of 446 M10K blocks
 (95 %) and all 150 DSP blocks, with 7.96 ns of setup slack at 50 MHz. The
@@ -915,15 +942,24 @@ setup slack at 50 MHz.
 This is a complete, checkable implementation of non-trivial numerical
 algorithms in fixed-point hardware. It is not a speed record. The engines
 handle one grid point, one particle or one path-step per element per clock,
-which at 50 MHz is, by my estimate, about what one desktop core does with the
-same algorithms in compiled code - and for Heston and Bates a semi-analytic
-pricer on a PC calibrates faster than any PDE solver. What the PDE route buys
-is generality (the same machine prices under models with no closed form).
-Rough Bergomi has neither a closed form nor a PDE, so its engine is Monte
-Carlo, which also prices path-dependent options. What the hardware buys is determinism: every
-solve of a chain takes exactly the same number of clock cycles. What it does
-not do is mark vanillas inside their spreads: that takes a free shape per
-expiry, which the computer fits next to the engines (*Desk-ready marks*).
+at 50 MHz, and one core of a desktop processor does better with the same
+algorithms in compiled code: the same jobs in C on a core of an i9-14900K held
+at 4.5 GHz took 2.5 ms for the Heston solve of the sample chain (the engine 35
+ms), 12 ms for an LSV march (94) and 38 us for a filter observation (83).
+Rough Bergomi is the exception: 19 ms against the engine's 5.9, its six lanes
+each finishing a path-step - three random numbers, an exponential, a square
+root - every clock (*Timing stability*, above). For Heston and Bates a
+semi-analytic pricer on a PC calibrates faster than any PDE solver. What the
+PDE route buys is generality (the same machine prices under models with no
+closed form). Rough Bergomi has neither a closed form nor a PDE, so its
+engine is Monte Carlo, which also prices path-dependent options. What the
+hardware buys is determinism: every solve of a chain takes exactly the same
+number of clock cycles, whatever the parameters and whatever the computer is
+doing, while the same jobs on the computer vary from run to run, and their
+slowest runs take 13 to 42 times their usual time when its other cores are
+busy. What it does not do is mark vanillas inside their spreads: that takes
+a free shape per expiry, which the computer fits next to the engines
+(*Desk-ready marks*).
 
 ## Where things are
 
@@ -936,8 +972,12 @@ expiry, which the computer fits next to the engines (*Desk-ready marks*).
                 data/ (saved chains and trades, a sample book)
     quartus/    project with two revisions, pins, constraints, compile notes and checklist
     tools/      spread.py: runs a long job with its busy threads moved from core to core
+                jitter.py: the engines' timing stability, on the board and on the computer;
+                cjobs.c, cjobs.py: its jobs in C
     docs/       design.md: how everything works, register maps, what the tests cover;
-                test_report.txt: the last full regression; size_estimates.txt: the Yosys numbers
+                test_report.txt: the last full regression; size_estimates.txt: the Yosys numbers;
+                jitter_report.txt, jitter.png: timing stability, the board against the computer
+    jitter_runs/ the samples behind docs/jitter_report.txt, one JSON file per run
     rbergomi/   the rough Bergomi Monte Carlo engine, separate from the rest: model/, rtl/, tb/, host/,
                 quartus/, docs/ (design notes, test and board reports), data/; README.md
     lsv/        the LSV engine, separate from the rest: model/, rtl/, tb/, host/ (with the desk service:
