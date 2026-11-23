@@ -192,7 +192,7 @@ int cycle_run(strategy_t *s, st_price_fn price, void *pctx) {
     S = s;
     ncloses = 0;
     rec_head h;
-    int started = 0, have_chain = 0, need = 0;
+    int started = 0, have_chain = 0, need = 0, streamed = 0;
     double tenor[16], yld[16];
     int is_open = 0;
     int64_t now = 0;
@@ -274,9 +274,24 @@ int cycle_run(strategy_t *s, st_price_fn price, void *pctx) {
             ch.stock_bid = sb ? sb / 10000.0 : M_NAN;
             ch.stock_ask = sa ? sa / 10000.0 : M_NAN;
             ch.q = quotes; ch.nq = 0;
-            need = (int)nq;
+            streamed = nq == REC_STREAMED;
+            need = streamed ? 0 : (int)nq;
             have_chain = 1;
-            if (!need) { process_symbol(s, price, pctx); have_chain = 0; }
+            if (!need && !streamed) { process_symbol(s, price, pctx); have_chain = 0; }
+            break;
+        }
+        case REC_CHAIN_END: {
+            char sym[8];
+            int64_t cnow, spot, sb, sa;
+            if (h.len != 40 || rd(sym, 8) || rd(&cnow, 8) || rd(&spot, 8) || rd(&sb, 8) || rd(&sa, 8)) return -1;
+            if (!have_chain || !streamed) break;
+            if (cnow) ch.now = cnow;
+            if (spot) ch.spot = spot / 10000.0;
+            ch.stock_bid = sb ? sb / 10000.0 : M_NAN;
+            ch.stock_ask = sa ? sa / 10000.0 : M_NAN;
+            process_symbol(s, price, pctx);
+            have_chain = 0;
+            streamed = 0;
             break;
         }
         case REC_QUOTES: {
@@ -295,7 +310,7 @@ int cycle_run(strategy_t *s, st_price_fn price, void *pctx) {
                 need--;
             }
             if (skip(h.len - n * (int)sizeof(rec_quote))) return -1;
-            if (have_chain && need <= 0) { process_symbol(s, price, pctx); have_chain = 0; }
+            if (have_chain && !streamed && need <= 0) { process_symbol(s, price, pctx); have_chain = 0; }
             break;
         }
         case REC_END:

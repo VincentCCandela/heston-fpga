@@ -20,7 +20,9 @@ from . import equity as eq
 
 REC_CYCLE, REC_CHAIN, REC_QUOTES, REC_STOCK, REC_CLOSES, REC_DIVS, REC_CURVE, REC_CLOCK, REC_EVENT, REC_END = \
     1, 2, 3, 5, 6, 7, 8, 9, 10, 15
+REC_CHAIN_END = 4
 REC_NONE = -(1 << 31)
+REC_STREAMED = 0xFFFFFFFF                      # REC_CHAIN's nquotes: the quotes follow until REC_CHAIN_END
 TENOR_NAMES = list(eq.TENORS)                  # the board's REC_TENORS, in this order
 EPOCH = dt.date(1970, 1, 1)
 QUOTE = struct.Struct("<iiBBiiIIIIii")         # rec_quote: 34 bytes, packed
@@ -56,7 +58,9 @@ class SymbolInput:
     events: Sequence[Tuple[dt.date, str]] = ()
 
 
-def encode_symbol(s: SymbolInput) -> bytes:
+def encode_symbol(s: SymbolInput, streamed: bool = False) -> bytes:
+    """streamed: the chain as the ESP-01S sends it (esp01s/main/fetch.c): REC_CHAIN with nquotes REC_STREAMED and
+    no stock, the quotes, then REC_CHAIN_END with the chain's moment and stock."""
     ch = s.chain
     out = rec(REC_STOCK, sym8(s.symbol) + struct.pack("<qq", fixed(s.stock_now, 10000) if s.stock_now else 0,
                                                        int(ch.now.timestamp())))
@@ -74,18 +78,24 @@ def encode_symbol(s: SymbolInput) -> bytes:
                              fixed(q.bid, 10000) if q.bid else 0, fixed(q.ask, 10000) if q.ask else 0,
                              int(q.bid_size), int(q.ask_size), int(q.open_interest), int(q.volume),
                              fixed(q.last, 10000) if q.last else REC_NONE, last_dt))
-    out += rec(REC_CHAIN, sym8(s.symbol) + struct.pack("<qqqqI", int(ch.now.timestamp()), fixed(ch.spot, 10000),
-                                                       fixed(ch.stock_bid, 10000) if ch.stock_bid else 0,
-                                                       fixed(ch.stock_ask, 10000) if ch.stock_ask else 0, len(qs)))
+    stock = struct.pack("<qqqq", int(ch.now.timestamp()), fixed(ch.spot, 10000),
+                        fixed(ch.stock_bid, 10000) if ch.stock_bid else 0,
+                        fixed(ch.stock_ask, 10000) if ch.stock_ask else 0)
+    if streamed:
+        out += rec(REC_CHAIN, sym8(s.symbol) + struct.pack("<qqqqI", int(ch.now.timestamp()), 0, 0, 0, REC_STREAMED))
+    else:
+        out += rec(REC_CHAIN, sym8(s.symbol) + stock + struct.pack("<I", len(qs)))
     per = 0xFFFF // QUOTE.size
     for i in range(0, len(qs), per):
         out += rec(REC_QUOTES, b"".join(qs[i:i + per]))
+    if streamed:
+        out += rec(REC_CHAIN_END, sym8(s.symbol) + stock)
     return out
 
 
 def encode_cycle(now: dt.datetime, is_open: bool, curve_day: dt.date, yields: Dict[str, str],
                  symbols: Sequence[SymbolInput], next_open: Optional[dt.datetime] = None,
-                 next_close: Optional[dt.datetime] = None) -> bytes:
+                 next_close: Optional[dt.datetime] = None, streamed: bool = False) -> bytes:
     """yields: the Treasury's row, tenor name -> per cent as text (equity.TENORS' names)."""
     out = rec(REC_CYCLE, struct.pack("<q", int(now.timestamp())))
     out += rec(REC_CLOCK, struct.pack("<Bqq", int(bool(is_open)), int(next_open.timestamp()) if next_open else 0,
@@ -94,7 +104,7 @@ def encode_cycle(now: dt.datetime, is_open: bool, curve_day: dt.date, yields: Di
     out += rec(REC_CURVE, struct.pack("<iH", day_of(curve_day), len(tn)) + b"".join(struct.pack("<Hi", i, y)
                                                                                        for i, y in tn))
     for s in symbols:
-        out += encode_symbol(s)
+        out += encode_symbol(s, streamed)
     return out + rec(REC_END, b"")
 
 

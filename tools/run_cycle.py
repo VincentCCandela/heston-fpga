@@ -37,7 +37,7 @@ OUT = os.path.join(ROOT, "build", "cycle")
 SYMBOL_INPUTS = []                                 # inputs()'s, for tools/compare_split.py's Python market
 
 
-def inputs():
+def inputs(streamed=False):
     syms = []
     now = None
     for s in SYMBOLS:
@@ -53,7 +53,7 @@ def inputs():
     day = now.astimezone(eq.NY).date()
     at = dt.datetime.combine(day, dt.time(11, 0), eq.NY).astimezone(eq.UTC)
     SYMBOL_INPUTS[:] = syms
-    return br.encode_cycle(at, True, day, CURVE, syms), at
+    return br.encode_cycle(at, True, day, CURVE, syms, streamed=streamed), at
 
 
 def run_host(data, model):
@@ -109,16 +109,18 @@ def main():
     ap.add_argument("--where", choices=["host", "board"], default="host")
     ap.add_argument("--model", choices=["heston", "bates", "lsv", "rb"], default="heston")
     ap.add_argument("--program", help="the board's program (default build/soc/strategy_<model>.words)")
+    ap.add_argument("--streamed", action="store_true", help="the chains as the ESP-01S streams them (REC_CHAIN_END)")
+    ap.add_argument("--tag", default="", help="a suffix for the records' file")
     a = ap.parse_args()
     a.program = a.program or os.path.join(ROOT, "build", "soc", f"strategy_{a.model}.words")
-    data, at = inputs()
+    data, at = inputs(a.streamed)
     print(f"{len(data)} bytes of input records: {len(SYMBOLS)} chains, at {at.astimezone(eq.NY):%Y-%m-%d %H:%M} New York")
     words, secs = run_host(data, a.model) if a.where == "host" else run_board(data, a.program, a.model)
     recs, rest = br.decode_out(words)
     os.makedirs(OUT, exist_ok=True)
-    with open(os.path.join(OUT, f"{a.model}_{a.where}.json"), "w") as f:
+    with open(os.path.join(OUT, f"{a.model}_{a.where}{a.tag}.json"), "w") as f:
         json.dump(recs, f, indent=1, default=str)
-    with open(os.path.join(OUT, f"{a.model}_{a.where}_seconds.txt"), "w") as f:
+    with open(os.path.join(OUT, f"{a.model}_{a.where}{a.tag}_seconds.txt"), "w") as f:
         f.write(f"{secs:.1f}\n")
     books = [r for r in recs if r["type"] == "book"]
     cands = [r for r in recs if r["type"] == "candidate"]

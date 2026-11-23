@@ -13,6 +13,9 @@ enum {
     REC_CYCLE = 1,      /* i64 now (UTC seconds) */
     REC_CHAIN = 2,      /* char sym[8], i64 chain_now, i64 spot, i64 stock_bid, i64 stock_ask (0: none), u32 nquotes */
     REC_QUOTES = 3,     /* rec_quote[] of the chain begun */
+    REC_CHAIN_END = 4,  /* char sym[8], i64 chain_now, i64 spot, i64 stock_bid, i64 stock_ask (0: none): a chain sent
+                           with nquotes REC_STREAMED ends here, with its moment and stock as they turned out (the
+                           ESP-01S streams the quotes as they arrive: esp01s/main/fetch.c) */
     REC_STOCK = 5,      /* char sym[8], i64 price (0: none), i64 time */
     REC_CLOSES = 6,     /* char sym[8], u16 n, then n x (i32 day, i64 close) */
     REC_DIVS = 7,       /* char sym[8], u16 n, then n x (i32 ex_day, i64 amount in millionths) */
@@ -24,6 +27,7 @@ enum {
 };
 
 #define REC_NONE INT32_MIN
+#define REC_STREAMED 0xFFFFFFFFu    /* REC_CHAIN's nquotes: the quotes follow until REC_CHAIN_END */
 /* the Treasury's tenors (host/hestonfpga/equity.py TENORS: 1 Mo, 1.5 Month, 2 Mo, 3 Mo, 4 Mo, 6 Mo, 1 Yr ... 30 Yr) */
 #define REC_TENORS {1 / 12.0, 1.5 / 12.0, 2 / 12.0, 0.25, 4 / 12.0, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 20.0, 30.0}
 #define REC_NTENOR 14
