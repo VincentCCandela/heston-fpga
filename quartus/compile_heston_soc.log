@@ -15,7 +15,7 @@ Info: Running Quartus Prime Shell
     Info: Altera and sold by Altera or its authorized distributors.  Please
     Info: refer to the Altera Software License Subscription Agreements 
     Info: on the Quartus Prime software download page.
-    Info: Processing started: Mon Nov 23 03:55:46 2026
+    Info: Processing started: Mon Nov 23 04:46:20 2026
 Info: Command: quartus_sh --flow compile heston_c5g -c heston_soc_c5g
 Info: Quartus(args): compile heston_c5g -c heston_soc_c5g
 Info: Project Name = /home/vincent/heston-fpga/quartus/heston_c5g
@@ -23,7 +23,7 @@ Info: Revision Name = heston_soc_c5g
 Info: *******************************************************************
 Info: Running Quartus Prime Analysis & Synthesis
     Info: Version 24.1std.0 Build 1077 03/04/2025 SC Lite Edition
-    Info: Processing started: Mon Nov 23 03:55:47 2026
+    Info: Processing started: Mon Nov 23 04:46:20 2026
 Info: Command: quartus_map --read_settings_files=on --write_settings_files=off heston_c5g -c heston_soc_c5g
 Info (16303): High Performance Effort optimization mode selected -- timing performance will be prioritized at the potential cost of increased compilation time
 Warning (12473): User specified to use only one processors but 23 processors were detected which could be used to decrease run time.
@@ -162,7 +162,7 @@ Info (12021): Found 1 design units, including 1 entities, in source file /home/v
 Info (12021): Found 1 design units, including 1 entities, in source file /home/vincent/heston-fpga/rtl/soc/fpu.v
     Info (12023): Found entity 1: fpu File: /home/vincent/heston-fpga/rtl/soc/fpu.v Line: 21
 Info (12021): Found 1 design units, including 1 entities, in source file /home/vincent/heston-fpga/rtl/soc/soc.v
-    Info (12023): Found entity 1: soc File: /home/vincent/heston-fpga/rtl/soc/soc.v Line: 30
+    Info (12023): Found entity 1: soc File: /home/vincent/heston-fpga/rtl/soc/soc.v Line: 33
 Info (12021): Found 1 design units, including 1 entities, in source file /home/vincent/heston-fpga/rtl/soc/sram_ctrl.v
     Info (12023): Found entity 1: sram_ctrl File: /home/vincent/heston-fpga/rtl/soc/sram_ctrl.v Line: 13
 Info (12021): Found 1 design units, including 1 entities, in source file /home/vincent/heston-fpga/rtl/soc/sram_cache.v
@@ -186,8 +186,8 @@ Warning (10230): Verilog HDL assignment warning at uart.v(89): truncated value w
 Info (12128): Elaborating entity "bus_bridge" for hierarchy "heston_top:u_top|bus_bridge:u_bridge" File: /home/vincent/heston-fpga/rtl/top/heston_top.v Line: 89
 Info (12128): Elaborating entity "bus_arb" for hierarchy "heston_top:u_top|bus_arb:u_arb" File: /home/vincent/heston-fpga/rtl/top/heston_top.v Line: 96
 Info (12128): Elaborating entity "soc" for hierarchy "heston_top:u_top|soc:u_soc" File: /home/vincent/heston-fpga/rtl/top/heston_top.v Line: 110
-Warning (10036): Verilog HDL or VHDL warning at soc.v(267): object "load_pending" assigned a value but never read File: /home/vincent/heston-fpga/rtl/soc/soc.v Line: 267
-Info (12128): Elaborating entity "picorv32" for hierarchy "heston_top:u_top|soc:u_soc|picorv32:u_cpu" File: /home/vincent/heston-fpga/rtl/soc/soc.v Line: 100
+Warning (10036): Verilog HDL or VHDL warning at soc.v(275): object "load_pending" assigned a value but never read File: /home/vincent/heston-fpga/rtl/soc/soc.v Line: 275
+Info (12128): Elaborating entity "picorv32" for hierarchy "heston_top:u_top|soc:u_soc|picorv32:u_cpu" File: /home/vincent/heston-fpga/rtl/soc/soc.v Line: 103
 Warning (10036): Verilog HDL or VHDL warning at picorv32.v(181): object "dbg_insn_addr" assigned a value but never read File: /home/vincent/heston-fpga/rtl/third_party/picorv32/picorv32.v Line: 181
 Warning (10036): Verilog HDL or VHDL warning at picorv32.v(183): object "dbg_mem_valid" assigned a value but never read File: /home/vincent/heston-fpga/rtl/third_party/picorv32/picorv32.v Line: 183
 Warning (10036): Verilog HDL or VHDL warning at picorv32.v(184): object "dbg_mem_instr" assigned a value but never read File: /home/vincent/heston-fpga/rtl/third_party/picorv32/picorv32.v Line: 184
@@ -244,7 +244,7 @@ Warning (10230): Verilog HDL assignment warning at picorv32.v(2313): truncated v
 Info (12128): Elaborating entity "picorv32_pcpi_div" for hierarchy "heston_top:u_top|soc:u_soc|picorv32:u_cpu|picorv32_pcpi_div:pcpi_div" File: /home/vincent/heston-fpga/rtl/third_party/picorv32/picorv32.v Line: 317
 Warning (10259): Verilog HDL error at picorv32.v(2478): constant value overflow File: /home/vincent/heston-fpga/rtl/third_party/picorv32/picorv32.v Line: 2478
 Warning (10230): Verilog HDL assignment warning at picorv32.v(2499): truncated value with size 63 to match size of target (32) File: /home/vincent/heston-fpga/rtl/third_party/picorv32/picorv32.v Line: 2499
-Info (12128): Elaborating entity "fpu" for hierarchy "heston_top:u_top|soc:u_soc|fpu:u_fpu" File: /home/vincent/heston-fpga/rtl/soc/soc.v Line: 103
+Info (12128): Elaborating entity "fpu" for hierarchy "heston_top:u_top|soc:u_soc|fpu:u_fpu" File: /home/vincent/heston-fpga/rtl/soc/soc.v Line: 106
 Info (12128): Elaborating entity "fNToRecFN" for hierarchy "heston_top:u_top|soc:u_soc|fpu:u_fpu|fNToRecFN:u_ra" File: /home/vincent/heston-fpga/rtl/soc/fpu.v Line: 60
 Warning (10230): Verilog HDL assignment warning at fNToRecFN.v(65): truncated value with size 32 to match size of target (12) File: /home/vincent/heston-fpga/rtl/third_party/hardfloat/fNToRecFN.v Line: 65
 Warning (10230): Verilog HDL assignment warning at fNToRecFN.v(75): truncated value with size 12 to match size of target (9) File: /home/vincent/heston-fpga/rtl/third_party/hardfloat/fNToRecFN.v Line: 75
@@ -388,9 +388,9 @@ Warning (10230): Verilog HDL assignment warning at divSqrtRecFN_small.v(202): tr
 Warning (10230): Verilog HDL assignment warning at divSqrtRecFN_small.v(213): truncated value with size 32 to match size of target (2) File: /home/vincent/heston-fpga/rtl/third_party/hardfloat/divSqrtRecFN_small.v Line: 213
 Warning (10230): Verilog HDL assignment warning at divSqrtRecFN_small.v(219): truncated value with size 56 to match size of target (54) File: /home/vincent/heston-fpga/rtl/third_party/hardfloat/divSqrtRecFN_small.v Line: 219
 Warning (10230): Verilog HDL assignment warning at divSqrtRecFN_small.v(230): truncated value with size 57 to match size of target (55) File: /home/vincent/heston-fpga/rtl/third_party/hardfloat/divSqrtRecFN_small.v Line: 230
-Info (12128): Elaborating entity "sram_cache" for hierarchy "heston_top:u_top|soc:u_soc|sram_cache:u_cache" File: /home/vincent/heston-fpga/rtl/soc/soc.v Line: 119
-Info (12128): Elaborating entity "scratch" for hierarchy "heston_top:u_top|soc:u_soc|scratch:u_scratch" File: /home/vincent/heston-fpga/rtl/soc/soc.v Line: 123
-Info (12128): Elaborating entity "sync_fifo" for hierarchy "heston_top:u_top|soc:u_soc|sync_fifo:u_rxq" File: /home/vincent/heston-fpga/rtl/soc/soc.v Line: 136
+Info (12128): Elaborating entity "sram_cache" for hierarchy "heston_top:u_top|soc:u_soc|sram_cache:u_cache" File: /home/vincent/heston-fpga/rtl/soc/soc.v Line: 122
+Info (12128): Elaborating entity "scratch" for hierarchy "heston_top:u_top|soc:u_soc|scratch:u_scratch" File: /home/vincent/heston-fpga/rtl/soc/soc.v Line: 126
+Info (12128): Elaborating entity "sync_fifo" for hierarchy "heston_top:u_top|soc:u_soc|sync_fifo:u_rxq" File: /home/vincent/heston-fpga/rtl/soc/soc.v Line: 144
 Info (12128): Elaborating entity "sram_ctrl" for hierarchy "heston_top:u_top|sram_ctrl:u_sram" File: /home/vincent/heston-fpga/rtl/top/heston_top.v Line: 116
 Info (12128): Elaborating entity "pde_engine" for hierarchy "heston_top:u_top|pde_engine:u_pde" File: /home/vincent/heston-fpga/rtl/top/heston_top.v Line: 133
 Warning (10030): Net "sch_lmd.data_a" at pde_engine.v(110) has no driver or initial value, using a default initial value '0' File: /home/vincent/heston-fpga/rtl/pde/pde_engine.v Line: 110
@@ -2073,6 +2073,80 @@ Info (19000): Inferred 120 megafunctions from design logic
         Info (286033): Parameter TAP_DISTANCE set to 3
         Info (286033): Parameter WIDTH set to 295
         Info (286033): Parameter POWER_UP_STATE set to DONT_CARE
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|pf_icdf_rom:u_icdf|altsyncram:mem_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|pf_icdf_rom:u_icdf|altsyncram:mem_rtl_0" with the following parameter:
+    Info (12134): Parameter "OPERATION_MODE" = "ROM"
+    Info (12134): Parameter "WIDTH_A" = "15"
+    Info (12134): Parameter "WIDTHAD_A" = "10"
+    Info (12134): Parameter "NUMWORDS_A" = "1024"
+    Info (12134): Parameter "OUTDATA_REG_A" = "UNREGISTERED"
+    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
+    Info (12134): Parameter "OUTDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
+    Info (12134): Parameter "INIT_FILE" = "db/heston_soc_c5g.ram0_pf_icdf_rom_574bb3fa.hdl.mif"
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_0ce1.tdf
+    Info (12023): Found entity 1: altsyncram_0ce1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_0ce1.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|pf_pow2_rom:u_pow2|altsyncram:mem_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|pf_pow2_rom:u_pow2|altsyncram:mem_rtl_0" with the following parameter:
+    Info (12134): Parameter "OPERATION_MODE" = "BIDIR_DUAL_PORT"
+    Info (12134): Parameter "WIDTH_A" = "18"
+    Info (12134): Parameter "WIDTH_B" = "18"
+    Info (12134): Parameter "WIDTHAD_A" = "11"
+    Info (12134): Parameter "WIDTHAD_B" = "11"
+    Info (12134): Parameter "NUMWORDS_A" = "2048"
+    Info (12134): Parameter "NUMWORDS_B" = "2048"
+    Info (12134): Parameter "OUTDATA_REG_A" = "UNREGISTERED"
+    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
+    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
+    Info (12134): Parameter "INDATA_REG_B" = "CLOCK0"
+    Info (12134): Parameter "WRCONTROL_WRADDRESS_REG_B" = "CLOCK0"
+    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
+    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
+    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
+    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
+    Info (12134): Parameter "INIT_FILE" = "db/heston_soc_c5g.ram0_pf_pow2_rom_3dc43b5d.hdl.mif"
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_c802.tdf
+    Info (12023): Found entity 1: altsyncram_c802 File: /home/vincent/heston-fpga/quartus/db/altsyncram_c802.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|ram_sdp:u_imp1|altsyncram:mem_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|ram_sdp:u_imp1|altsyncram:mem_rtl_0" with the following parameter:
+    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
+    Info (12134): Parameter "WIDTH_A" = "36"
+    Info (12134): Parameter "WIDTHAD_A" = "7"
+    Info (12134): Parameter "NUMWORDS_A" = "128"
+    Info (12134): Parameter "WIDTH_B" = "36"
+    Info (12134): Parameter "WIDTHAD_B" = "7"
+    Info (12134): Parameter "NUMWORDS_B" = "128"
+    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
+    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
+    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
+    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
+    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
+    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
+    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_m6n1.tdf
+    Info (12023): Found entity 1: altsyncram_m6n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_m6n1.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|ram_sdp:u_main1|altsyncram:mem_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|ram_sdp:u_main1|altsyncram:mem_rtl_0" with the following parameter:
+    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
+    Info (12134): Parameter "WIDTH_A" = "36"
+    Info (12134): Parameter "WIDTHAD_A" = "10"
+    Info (12134): Parameter "NUMWORDS_A" = "1024"
+    Info (12134): Parameter "WIDTH_B" = "36"
+    Info (12134): Parameter "WIDTHAD_B" = "10"
+    Info (12134): Parameter "NUMWORDS_B" = "1024"
+    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
+    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
+    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
+    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
+    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
+    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
+    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_2cn1.tdf
+    Info (12023): Found entity 1: altsyncram_2cn1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_2cn1.tdf Line: 28
 Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|altsyncram:sch_ctl_rtl_0"
 Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|altsyncram:sch_ctl_rtl_0" with the following parameter:
     Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
@@ -2199,8 +2273,8 @@ Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_c
     Info (12134): Parameter "INIT_FILE" = "db/heston_soc_c5g.ram0_pde_payoff_rom_a5a91072.hdl.mif"
 Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_uge1.tdf
     Info (12023): Found entity 1: altsyncram_uge1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_uge1.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|ram_sdp:u_ram_c|altsyncram:mem_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|ram_sdp:u_ram_c|altsyncram:mem_rtl_0" with the following parameter:
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|ram_sdp:u_ram_b|altsyncram:mem_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|ram_sdp:u_ram_b|altsyncram:mem_rtl_0" with the following parameter:
     Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
     Info (12134): Parameter "WIDTH_A" = "36"
     Info (12134): Parameter "WIDTHAD_A" = "13"
@@ -2218,89 +2292,15 @@ Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_c
     Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
 Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_2dn1.tdf
     Info (12023): Found entity 1: altsyncram_2dn1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_2dn1.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|pde_grid_rom:u_grom|altsyncram:mem_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|pde_grid_rom:u_grom|altsyncram:mem_rtl_0" with the following parameter:
-    Info (12134): Parameter "OPERATION_MODE" = "ROM"
-    Info (12134): Parameter "WIDTH_A" = "114"
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|ram_sdp:u_qm|altsyncram:mem_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|ram_sdp:u_qm|altsyncram:mem_rtl_0" with the following parameter:
+    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
+    Info (12134): Parameter "WIDTH_A" = "11"
     Info (12134): Parameter "WIDTHAD_A" = "8"
     Info (12134): Parameter "NUMWORDS_A" = "256"
-    Info (12134): Parameter "OUTDATA_REG_A" = "UNREGISTERED"
-    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
-    Info (12134): Parameter "OUTDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
-    Info (12134): Parameter "INIT_FILE" = "db/heston_soc_c5g.ram0_pde_grid_rom_1cf103.hdl.mif"
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_stencil:u_stencil|delay_line:u_vm|altshift_taps:g_sr.sr_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_stencil:u_stencil|delay_line:u_vm|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
-    Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
-    Info (12134): Parameter "TAP_DISTANCE" = "64"
-    Info (12134): Parameter "WIDTH" = "37"
-    Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
-Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_t0v.tdf
-    Info (12023): Found entity 1: shift_taps_t0v File: /home/vincent/heston-fpga/quartus/db/shift_taps_t0v.tdf Line: 27
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_fv91.tdf
-    Info (12023): Found entity 1: altsyncram_fv91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_fv91.tdf Line: 28
-Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_jjf.tdf
-    Info (12023): Found entity 1: cntr_jjf File: /home/vincent/heston-fpga/quartus/db/cntr_jjf.tdf Line: 26
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[4].u_lvl|delay_line:u_vc|altshift_taps:g_sr.sr_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[4].u_lvl|delay_line:u_vc|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
-    Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
-    Info (12134): Parameter "TAP_DISTANCE" = "14"
-    Info (12134): Parameter "WIDTH" = "4"
-    Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
-Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_fvu.tdf
-    Info (12023): Found entity 1: shift_taps_fvu File: /home/vincent/heston-fpga/quartus/db/shift_taps_fvu.tdf Line: 27
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_mr91.tdf
-    Info (12023): Found entity 1: altsyncram_mr91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_mr91.tdf Line: 28
-Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_sjf.tdf
-    Info (12023): Found entity 1: cntr_sjf File: /home/vincent/heston-fpga/quartus/db/cntr_sjf.tdf Line: 28
-Info (12021): Found 1 design units, including 1 entities, in source file db/cmpr_c9c.tdf
-    Info (12023): Found entity 1: cmpr_c9c File: /home/vincent/heston-fpga/quartus/db/cmpr_c9c.tdf Line: 23
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|altshift_taps:e2_l_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|altshift_taps:e2_l_rtl_0" with the following parameter:
-    Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
-    Info (12134): Parameter "TAP_DISTANCE" = "7"
-    Info (12134): Parameter "WIDTH" = "124"
-    Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
-Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_h0v.tdf
-    Info (12023): Found entity 1: shift_taps_h0v File: /home/vincent/heston-fpga/quartus/db/shift_taps_h0v.tdf Line: 27
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_tu91.tdf
-    Info (12023): Found entity 1: altsyncram_tu91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_tu91.tdf Line: 28
-Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_thf.tdf
-    Info (12023): Found entity 1: cntr_thf File: /home/vincent/heston-fpga/quartus/db/cntr_thf.tdf Line: 28
-Info (12021): Found 1 design units, including 1 entities, in source file db/cmpr_b9c.tdf
-    Info (12023): Found entity 1: cmpr_b9c File: /home/vincent/heston-fpga/quartus/db/cmpr_b9c.tdf Line: 23
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|pf_pow2_rom:u_pow2|altsyncram:mem_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|pf_pow2_rom:u_pow2|altsyncram:mem_rtl_0" with the following parameter:
-    Info (12134): Parameter "OPERATION_MODE" = "BIDIR_DUAL_PORT"
-    Info (12134): Parameter "WIDTH_A" = "18"
-    Info (12134): Parameter "WIDTH_B" = "18"
-    Info (12134): Parameter "WIDTHAD_A" = "11"
-    Info (12134): Parameter "WIDTHAD_B" = "11"
-    Info (12134): Parameter "NUMWORDS_A" = "2048"
-    Info (12134): Parameter "NUMWORDS_B" = "2048"
-    Info (12134): Parameter "OUTDATA_REG_A" = "UNREGISTERED"
-    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
-    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
-    Info (12134): Parameter "INDATA_REG_B" = "CLOCK0"
-    Info (12134): Parameter "WRCONTROL_WRADDRESS_REG_B" = "CLOCK0"
-    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
-    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
-    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
-    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
-    Info (12134): Parameter "INIT_FILE" = "db/heston_soc_c5g.ram0_pf_pow2_rom_3dc43b5d.hdl.mif"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_c802.tdf
-    Info (12023): Found entity 1: altsyncram_c802 File: /home/vincent/heston-fpga/quartus/db/altsyncram_c802.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|ram_sdp:u_imp1|altsyncram:mem_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|ram_sdp:u_imp1|altsyncram:mem_rtl_0" with the following parameter:
-    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
-    Info (12134): Parameter "WIDTH_A" = "36"
-    Info (12134): Parameter "WIDTHAD_A" = "7"
-    Info (12134): Parameter "NUMWORDS_A" = "128"
-    Info (12134): Parameter "WIDTH_B" = "36"
-    Info (12134): Parameter "WIDTHAD_B" = "7"
-    Info (12134): Parameter "NUMWORDS_B" = "128"
+    Info (12134): Parameter "WIDTH_B" = "11"
+    Info (12134): Parameter "WIDTHAD_B" = "8"
+    Info (12134): Parameter "NUMWORDS_B" = "256"
     Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
     Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
     Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
@@ -2309,15 +2309,41 @@ Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:p
     Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
     Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
     Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_m6n1.tdf
-    Info (12023): Found entity 1: altsyncram_m6n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_m6n1.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|ram_sdp:u_main1|altsyncram:mem_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|ram_sdp:u_main1|altsyncram:mem_rtl_0" with the following parameter:
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_e6n1.tdf
+    Info (12023): Found entity 1: altsyncram_e6n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_e6n1.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[5].u_lvl|delay_line:u_vf|altshift_taps:g_sr.sr_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[5].u_lvl|delay_line:u_vf|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
+    Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
+    Info (12134): Parameter "TAP_DISTANCE" = "26"
+    Info (12134): Parameter "WIDTH" = "4"
+    Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
+Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_evu.tdf
+    Info (12023): Found entity 1: shift_taps_evu File: /home/vincent/heston-fpga/quartus/db/shift_taps_evu.tdf Line: 27
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_8s91.tdf
+    Info (12023): Found entity 1: altsyncram_8s91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_8s91.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_gjf.tdf
+    Info (12023): Found entity 1: cntr_gjf File: /home/vincent/heston-fpga/quartus/db/cntr_gjf.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/cmpr_d9c.tdf
+    Info (12023): Found entity 1: cmpr_d9c File: /home/vincent/heston-fpga/quartus/db/cmpr_d9c.tdf Line: 23
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[5].u_lvl|delay_line:u_vc|altshift_taps:g_sr.sr_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[5].u_lvl|delay_line:u_vc|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
+    Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
+    Info (12134): Parameter "TAP_DISTANCE" = "22"
+    Info (12134): Parameter "WIDTH" = "4"
+    Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
+Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_rvu.tdf
+    Info (12023): Found entity 1: shift_taps_rvu File: /home/vincent/heston-fpga/quartus/db/shift_taps_rvu.tdf Line: 27
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_hs91.tdf
+    Info (12023): Found entity 1: altsyncram_hs91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_hs91.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_njf.tdf
+    Info (12023): Found entity 1: cntr_njf File: /home/vincent/heston-fpga/quartus/db/cntr_njf.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|ram_sdp:u_lw|altsyncram:mem_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|ram_sdp:u_lw|altsyncram:mem_rtl_0" with the following parameter:
     Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
-    Info (12134): Parameter "WIDTH_A" = "36"
+    Info (12134): Parameter "WIDTH_A" = "33"
     Info (12134): Parameter "WIDTHAD_A" = "10"
     Info (12134): Parameter "NUMWORDS_A" = "1024"
-    Info (12134): Parameter "WIDTH_B" = "36"
+    Info (12134): Parameter "WIDTH_B" = "33"
     Info (12134): Parameter "WIDTHAD_B" = "10"
     Info (12134): Parameter "NUMWORDS_B" = "1024"
     Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
@@ -2328,15 +2354,225 @@ Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:p
     Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
     Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
     Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_2cn1.tdf
-    Info (12023): Found entity 1: altsyncram_2cn1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_2cn1.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|ram_sdp:u_kr|altsyncram:mem_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|ram_sdp:u_kr|altsyncram:mem_rtl_0" with the following parameter:
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_sbn1.tdf
+    Info (12023): Found entity 1: altsyncram_sbn1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_sbn1.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|altshift_taps:e1_m_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|altshift_taps:e1_m_rtl_0" with the following parameter:
+    Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
+    Info (12134): Parameter "TAP_DISTANCE" = "9"
+    Info (12134): Parameter "WIDTH" = "48"
+    Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
+Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_qvu.tdf
+    Info (12023): Found entity 1: shift_taps_qvu File: /home/vincent/heston-fpga/quartus/db/shift_taps_qvu.tdf Line: 27
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_gs91.tdf
+    Info (12023): Found entity 1: altsyncram_gs91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_gs91.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_0if.tdf
+    Info (12023): Found entity 1: cntr_0if File: /home/vincent/heston-fpga/quartus/db/cntr_0if.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/cmpr_c9c.tdf
+    Info (12023): Found entity 1: cmpr_c9c File: /home/vincent/heston-fpga/quartus/db/cmpr_c9c.tdf Line: 23
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|altshift_taps:e2_n2_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|altshift_taps:e2_n2_rtl_0" with the following parameter:
+    Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
+    Info (12134): Parameter "TAP_DISTANCE" = "4"
+    Info (12134): Parameter "WIDTH" = "110"
+    Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
+Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_f0v.tdf
+    Info (12023): Found entity 1: shift_taps_f0v File: /home/vincent/heston-fpga/quartus/db/shift_taps_f0v.tdf Line: 27
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_bu91.tdf
+    Info (12023): Found entity 1: altsyncram_bu91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_bu91.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_phf.tdf
+    Info (12023): Found entity 1: cntr_phf File: /home/vincent/heston-fpga/quartus/db/cntr_phf.tdf Line: 26
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|altshift_taps:w1_v2_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|altshift_taps:w1_v2_rtl_0" with the following parameter:
+    Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
+    Info (12134): Parameter "TAP_DISTANCE" = "3"
+    Info (12134): Parameter "WIDTH" = "295"
+    Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
+Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_u0v.tdf
+    Info (12023): Found entity 1: shift_taps_u0v File: /home/vincent/heston-fpga/quartus/db/shift_taps_u0v.tdf Line: 27
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_bv91.tdf
+    Info (12023): Found entity 1: altsyncram_bv91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_bv91.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_ohf.tdf
+    Info (12023): Found entity 1: cntr_ohf File: /home/vincent/heston-fpga/quartus/db/cntr_ohf.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/cmpr_a9c.tdf
+    Info (12023): Found entity 1: cmpr_a9c File: /home/vincent/heston-fpga/quartus/db/cmpr_a9c.tdf Line: 23
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|soc:u_soc|scratch:u_scratch|altsyncram:b0_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|soc:u_soc|scratch:u_scratch|altsyncram:b0_rtl_0" with the following parameter:
     Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
-    Info (12134): Parameter "WIDTH_A" = "82"
+    Info (12134): Parameter "WIDTH_A" = "8"
+    Info (12134): Parameter "WIDTHAD_A" = "11"
+    Info (12134): Parameter "NUMWORDS_A" = "2048"
+    Info (12134): Parameter "WIDTH_B" = "8"
+    Info (12134): Parameter "WIDTHAD_B" = "11"
+    Info (12134): Parameter "NUMWORDS_B" = "2048"
+    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
+    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
+    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
+    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
+    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
+    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
+    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_g9n1.tdf
+    Info (12023): Found entity 1: altsyncram_g9n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_g9n1.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|soc:u_soc|sram_cache:u_cache|altsyncram:tags_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|soc:u_soc|sram_cache:u_cache|altsyncram:tags_rtl_0" with the following parameter:
+    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
+    Info (12134): Parameter "WIDTH_A" = "7"
+    Info (12134): Parameter "WIDTHAD_A" = "9"
+    Info (12134): Parameter "NUMWORDS_A" = "512"
+    Info (12134): Parameter "WIDTH_B" = "7"
+    Info (12134): Parameter "WIDTHAD_B" = "9"
+    Info (12134): Parameter "NUMWORDS_B" = "512"
+    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
+    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
+    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
+    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
+    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
+    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
+    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_g3n1.tdf
+    Info (12023): Found entity 1: altsyncram_g3n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_g3n1.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|soc:u_soc|sram_cache:u_cache|altsyncram:qa_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|soc:u_soc|sram_cache:u_cache|altsyncram:qa_rtl_0" with the following parameter:
+    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
+    Info (12134): Parameter "WIDTH_A" = "17"
+    Info (12134): Parameter "WIDTHAD_A" = "2"
+    Info (12134): Parameter "NUMWORDS_A" = "4"
+    Info (12134): Parameter "WIDTH_B" = "17"
+    Info (12134): Parameter "WIDTHAD_B" = "2"
+    Info (12134): Parameter "NUMWORDS_B" = "4"
+    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
+    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
+    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
+    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
+    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
+    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
+    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_svm1.tdf
+    Info (12023): Found entity 1: altsyncram_svm1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_svm1.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|soc:u_soc|sram_cache:u_cache|altsyncram:qd_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|soc:u_soc|sram_cache:u_cache|altsyncram:qd_rtl_0" with the following parameter:
+    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
+    Info (12134): Parameter "WIDTH_A" = "32"
+    Info (12134): Parameter "WIDTHAD_A" = "2"
+    Info (12134): Parameter "NUMWORDS_A" = "4"
+    Info (12134): Parameter "WIDTH_B" = "32"
+    Info (12134): Parameter "WIDTHAD_B" = "2"
+    Info (12134): Parameter "NUMWORDS_B" = "4"
+    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
+    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
+    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
+    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
+    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
+    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
+    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_mvm1.tdf
+    Info (12023): Found entity 1: altsyncram_mvm1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_mvm1.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|soc:u_soc|picorv32:u_cpu|altsyncram:cpuregs_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|soc:u_soc|picorv32:u_cpu|altsyncram:cpuregs_rtl_0" with the following parameter:
+    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
+    Info (12134): Parameter "WIDTH_A" = "32"
+    Info (12134): Parameter "WIDTHAD_A" = "5"
+    Info (12134): Parameter "NUMWORDS_A" = "32"
+    Info (12134): Parameter "WIDTH_B" = "32"
+    Info (12134): Parameter "WIDTHAD_B" = "5"
+    Info (12134): Parameter "NUMWORDS_B" = "32"
+    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
+    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
+    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
+    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
+    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
+    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_d2k1.tdf
+    Info (12023): Found entity 1: altsyncram_d2k1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_d2k1.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|ram_sdp:obs[3].u_ram|altsyncram:mem_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|ram_sdp:obs[3].u_ram|altsyncram:mem_rtl_0" with the following parameter:
+    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
+    Info (12134): Parameter "WIDTH_A" = "32"
+    Info (12134): Parameter "WIDTHAD_A" = "10"
+    Info (12134): Parameter "NUMWORDS_A" = "1024"
+    Info (12134): Parameter "WIDTH_B" = "32"
+    Info (12134): Parameter "WIDTHAD_B" = "10"
+    Info (12134): Parameter "NUMWORDS_B" = "1024"
+    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
+    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
+    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
+    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
+    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
+    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
+    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_qbn1.tdf
+    Info (12023): Found entity 1: altsyncram_qbn1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_qbn1.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|ram_sdp:obs[0].u_ram|altsyncram:mem_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|ram_sdp:obs[0].u_ram|altsyncram:mem_rtl_0" with the following parameter:
+    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
+    Info (12134): Parameter "WIDTH_A" = "31"
+    Info (12134): Parameter "WIDTHAD_A" = "10"
+    Info (12134): Parameter "NUMWORDS_A" = "1024"
+    Info (12134): Parameter "WIDTH_B" = "31"
+    Info (12134): Parameter "WIDTHAD_B" = "10"
+    Info (12134): Parameter "NUMWORDS_B" = "1024"
+    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
+    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
+    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
+    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
+    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
+    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
+    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_obn1.tdf
+    Info (12023): Found entity 1: altsyncram_obn1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_obn1.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|ram_sdp:u_qw3|altsyncram:mem_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|ram_sdp:u_qw3|altsyncram:mem_rtl_0" with the following parameter:
+    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
+    Info (12134): Parameter "WIDTH_A" = "27"
+    Info (12134): Parameter "WIDTHAD_A" = "8"
+    Info (12134): Parameter "NUMWORDS_A" = "256"
+    Info (12134): Parameter "WIDTH_B" = "27"
+    Info (12134): Parameter "WIDTHAD_B" = "8"
+    Info (12134): Parameter "NUMWORDS_B" = "256"
+    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
+    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
+    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
+    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
+    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
+    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
+    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_s6n1.tdf
+    Info (12023): Found entity 1: altsyncram_s6n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_s6n1.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|soc:u_soc|altsyncram:ring_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|soc:u_soc|altsyncram:ring_rtl_0" with the following parameter:
+    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
+    Info (12134): Parameter "WIDTH_A" = "32"
+    Info (12134): Parameter "WIDTHAD_A" = "9"
+    Info (12134): Parameter "NUMWORDS_A" = "512"
+    Info (12134): Parameter "WIDTH_B" = "32"
+    Info (12134): Parameter "WIDTHAD_B" = "9"
+    Info (12134): Parameter "NUMWORDS_B" = "512"
+    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
+    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
+    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
+    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
+    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
+    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
+    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_c6n1.tdf
+    Info (12023): Found entity 1: altsyncram_c6n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_c6n1.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[5].u_lvl|ram_sdp:u_kt|altsyncram:mem_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[5].u_lvl|ram_sdp:u_kt|altsyncram:mem_rtl_0" with the following parameter:
+    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
+    Info (12134): Parameter "WIDTH_A" = "51"
     Info (12134): Parameter "WIDTHAD_A" = "6"
     Info (12134): Parameter "NUMWORDS_A" = "64"
-    Info (12134): Parameter "WIDTH_B" = "82"
+    Info (12134): Parameter "WIDTH_B" = "51"
     Info (12134): Parameter "WIDTHAD_B" = "6"
     Info (12134): Parameter "NUMWORDS_B" = "64"
     Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
@@ -2347,8 +2583,22 @@ Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_b
     Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
     Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
     Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_k3n1.tdf
-    Info (12023): Found entity 1: altsyncram_k3n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_k3n1.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_c3n1.tdf
+    Info (12023): Found entity 1: altsyncram_c3n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_c3n1.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|div3_pipe:u_div|altshift_taps:of_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|div3_pipe:u_div|altshift_taps:of_rtl_0" with the following parameter:
+    Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
+    Info (12134): Parameter "TAP_DISTANCE" = "33"
+    Info (12134): Parameter "WIDTH" = "3"
+    Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
+Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_suu.tdf
+    Info (12023): Found entity 1: shift_taps_suu File: /home/vincent/heston-fpga/quartus/db/shift_taps_suu.tdf Line: 27
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_pr91.tdf
+    Info (12023): Found entity 1: altsyncram_pr91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_pr91.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_fjf.tdf
+    Info (12023): Found entity 1: cntr_fjf File: /home/vincent/heston-fpga/quartus/db/cntr_fjf.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/cmpr_e9c.tdf
+    Info (12023): Found entity 1: cmpr_e9c File: /home/vincent/heston-fpga/quartus/db/cmpr_e9c.tdf Line: 23
 Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|div3_pipe:u_div|altshift_taps:a3_rtl_0"
 Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|div3_pipe:u_div|altshift_taps:a3_rtl_0" with the following parameter:
     Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
@@ -2361,8 +2611,6 @@ Info (12021): Found 1 design units, including 1 entities, in source file db/alts
     Info (12023): Found entity 1: altsyncram_nr91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_nr91.tdf Line: 28
 Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_cjf.tdf
     Info (12023): Found entity 1: cntr_cjf File: /home/vincent/heston-fpga/quartus/db/cntr_cjf.tdf Line: 28
-Info (12021): Found 1 design units, including 1 entities, in source file db/cmpr_d9c.tdf
-    Info (12023): Found entity 1: cmpr_d9c File: /home/vincent/heston-fpga/quartus/db/cmpr_d9c.tdf Line: 23
 Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|div3_pipe:u_div|altshift_taps:a3_rtl_1"
 Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|div3_pipe:u_div|altshift_taps:a3_rtl_1" with the following parameter:
     Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
@@ -2519,6 +2767,18 @@ Info (12021): Found 1 design units, including 1 entities, in source file db/alts
     Info (12023): Found entity 1: altsyncram_fs91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_fs91.tdf Line: 28
 Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_vjf.tdf
     Info (12023): Found entity 1: cntr_vjf File: /home/vincent/heston-fpga/quartus/db/cntr_vjf.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[4].u_lvl|delay_line:u_vc|altshift_taps:g_sr.sr_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[4].u_lvl|delay_line:u_vc|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
+    Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
+    Info (12134): Parameter "TAP_DISTANCE" = "14"
+    Info (12134): Parameter "WIDTH" = "4"
+    Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
+Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_fvu.tdf
+    Info (12023): Found entity 1: shift_taps_fvu File: /home/vincent/heston-fpga/quartus/db/shift_taps_fvu.tdf Line: 27
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_mr91.tdf
+    Info (12023): Found entity 1: altsyncram_mr91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_mr91.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_sjf.tdf
+    Info (12023): Found entity 1: cntr_sjf File: /home/vincent/heston-fpga/quartus/db/cntr_sjf.tdf Line: 28
 Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|div3_pipe:u_div|altshift_taps:a1_rtl_0"
 Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|div3_pipe:u_div|altshift_taps:a1_rtl_0" with the following parameter:
     Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
@@ -2555,120 +2815,64 @@ Info (12021): Found 1 design units, including 1 entities, in source file db/alts
     Info (12023): Found entity 1: altsyncram_dr91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_dr91.tdf Line: 28
 Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_9jf.tdf
     Info (12023): Found entity 1: cntr_9jf File: /home/vincent/heston-fpga/quartus/db/cntr_9jf.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|pf_icdf_rom:u_icdf|altsyncram:mem_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|pf_icdf_rom:u_icdf|altsyncram:mem_rtl_0" with the following parameter:
-    Info (12134): Parameter "OPERATION_MODE" = "ROM"
-    Info (12134): Parameter "WIDTH_A" = "15"
-    Info (12134): Parameter "WIDTHAD_A" = "10"
-    Info (12134): Parameter "NUMWORDS_A" = "1024"
-    Info (12134): Parameter "OUTDATA_REG_A" = "UNREGISTERED"
-    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
-    Info (12134): Parameter "OUTDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
-    Info (12134): Parameter "INIT_FILE" = "db/heston_soc_c5g.ram0_pf_icdf_rom_574bb3fa.hdl.mif"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_0ce1.tdf
-    Info (12023): Found entity 1: altsyncram_0ce1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_0ce1.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|ram_sdp:u_lw|altsyncram:mem_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|ram_sdp:u_lw|altsyncram:mem_rtl_0" with the following parameter:
-    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
-    Info (12134): Parameter "WIDTH_A" = "33"
-    Info (12134): Parameter "WIDTHAD_A" = "10"
-    Info (12134): Parameter "NUMWORDS_A" = "1024"
-    Info (12134): Parameter "WIDTH_B" = "33"
-    Info (12134): Parameter "WIDTHAD_B" = "10"
-    Info (12134): Parameter "NUMWORDS_B" = "1024"
-    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
-    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
-    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
-    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
-    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
-    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
-    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_sbn1.tdf
-    Info (12023): Found entity 1: altsyncram_sbn1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_sbn1.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[5].u_lvl|delay_line:u_vf|altshift_taps:g_sr.sr_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[5].u_lvl|delay_line:u_vf|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
-    Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
-    Info (12134): Parameter "TAP_DISTANCE" = "26"
-    Info (12134): Parameter "WIDTH" = "4"
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[3].u_lvl|delay_line:u_d1|altshift_taps:g_sr.sr_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[3].u_lvl|delay_line:u_d1|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
+    Info (12134): Parameter "NUMBER_OF_TAPS" = "2"
+    Info (12134): Parameter "TAP_DISTANCE" = "8"
+    Info (12134): Parameter "WIDTH" = "36"
     Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
-Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_evu.tdf
-    Info (12023): Found entity 1: shift_taps_evu File: /home/vincent/heston-fpga/quartus/db/shift_taps_evu.tdf Line: 27
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_8s91.tdf
-    Info (12023): Found entity 1: altsyncram_8s91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_8s91.tdf Line: 28
-Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_gjf.tdf
-    Info (12023): Found entity 1: cntr_gjf File: /home/vincent/heston-fpga/quartus/db/cntr_gjf.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[5].u_lvl|delay_line:u_vc|altshift_taps:g_sr.sr_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[5].u_lvl|delay_line:u_vc|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
+Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_kvu.tdf
+    Info (12023): Found entity 1: shift_taps_kvu File: /home/vincent/heston-fpga/quartus/db/shift_taps_kvu.tdf Line: 27
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_cs91.tdf
+    Info (12023): Found entity 1: altsyncram_cs91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_cs91.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_uhf.tdf
+    Info (12023): Found entity 1: cntr_uhf File: /home/vincent/heston-fpga/quartus/db/cntr_uhf.tdf Line: 26
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[3].u_lvl|delay_line:u_vc|altshift_taps:g_sr.sr_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[3].u_lvl|delay_line:u_vc|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
     Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
-    Info (12134): Parameter "TAP_DISTANCE" = "22"
-    Info (12134): Parameter "WIDTH" = "4"
+    Info (12134): Parameter "TAP_DISTANCE" = "8"
+    Info (12134): Parameter "WIDTH" = "5"
     Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
-Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_rvu.tdf
-    Info (12023): Found entity 1: shift_taps_rvu File: /home/vincent/heston-fpga/quartus/db/shift_taps_rvu.tdf Line: 27
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_hs91.tdf
-    Info (12023): Found entity 1: altsyncram_hs91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_hs91.tdf Line: 28
-Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_njf.tdf
-    Info (12023): Found entity 1: cntr_njf File: /home/vincent/heston-fpga/quartus/db/cntr_njf.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|altshift_taps:e1_m_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|altshift_taps:e1_m_rtl_0" with the following parameter:
+Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_gtu.tdf
+    Info (12023): Found entity 1: shift_taps_gtu File: /home/vincent/heston-fpga/quartus/db/shift_taps_gtu.tdf Line: 27
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_ro91.tdf
+    Info (12023): Found entity 1: altsyncram_ro91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_ro91.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|altshift_taps:e2_l_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|altshift_taps:e2_l_rtl_0" with the following parameter:
     Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
-    Info (12134): Parameter "TAP_DISTANCE" = "9"
-    Info (12134): Parameter "WIDTH" = "48"
+    Info (12134): Parameter "TAP_DISTANCE" = "7"
+    Info (12134): Parameter "WIDTH" = "124"
     Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
-Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_qvu.tdf
-    Info (12023): Found entity 1: shift_taps_qvu File: /home/vincent/heston-fpga/quartus/db/shift_taps_qvu.tdf Line: 27
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_gs91.tdf
-    Info (12023): Found entity 1: altsyncram_gs91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_gs91.tdf Line: 28
-Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_0if.tdf
-    Info (12023): Found entity 1: cntr_0if File: /home/vincent/heston-fpga/quartus/db/cntr_0if.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|altshift_taps:e2_n2_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|altshift_taps:e2_n2_rtl_0" with the following parameter:
-    Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
+Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_h0v.tdf
+    Info (12023): Found entity 1: shift_taps_h0v File: /home/vincent/heston-fpga/quartus/db/shift_taps_h0v.tdf Line: 27
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_tu91.tdf
+    Info (12023): Found entity 1: altsyncram_tu91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_tu91.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_thf.tdf
+    Info (12023): Found entity 1: cntr_thf File: /home/vincent/heston-fpga/quartus/db/cntr_thf.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/cmpr_b9c.tdf
+    Info (12023): Found entity 1: cmpr_b9c File: /home/vincent/heston-fpga/quartus/db/cmpr_b9c.tdf Line: 23
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[2].u_lvl|delay_line:u_d1|altshift_taps:g_sr.sr_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[2].u_lvl|delay_line:u_d1|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
+    Info (12134): Parameter "NUMBER_OF_TAPS" = "2"
     Info (12134): Parameter "TAP_DISTANCE" = "4"
-    Info (12134): Parameter "WIDTH" = "110"
+    Info (12134): Parameter "WIDTH" = "38"
     Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
-Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_f0v.tdf
-    Info (12023): Found entity 1: shift_taps_f0v File: /home/vincent/heston-fpga/quartus/db/shift_taps_f0v.tdf Line: 27
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_bu91.tdf
-    Info (12023): Found entity 1: altsyncram_bu91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_bu91.tdf Line: 28
-Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_phf.tdf
-    Info (12023): Found entity 1: cntr_phf File: /home/vincent/heston-fpga/quartus/db/cntr_phf.tdf Line: 26
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|altshift_taps:w1_v2_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[3].u_pe|altshift_taps:w1_v2_rtl_0" with the following parameter:
+Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_mvu.tdf
+    Info (12023): Found entity 1: shift_taps_mvu File: /home/vincent/heston-fpga/quartus/db/shift_taps_mvu.tdf Line: 27
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_es91.tdf
+    Info (12023): Found entity 1: altsyncram_es91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_es91.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|altshift_taps:fw_v_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|altshift_taps:fw_v_rtl_0" with the following parameter:
     Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
-    Info (12134): Parameter "TAP_DISTANCE" = "3"
-    Info (12134): Parameter "WIDTH" = "295"
+    Info (12134): Parameter "TAP_DISTANCE" = "5"
+    Info (12134): Parameter "WIDTH" = "52"
     Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
-Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_u0v.tdf
-    Info (12023): Found entity 1: shift_taps_u0v File: /home/vincent/heston-fpga/quartus/db/shift_taps_u0v.tdf Line: 27
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_bv91.tdf
-    Info (12023): Found entity 1: altsyncram_bv91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_bv91.tdf Line: 28
-Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_ohf.tdf
-    Info (12023): Found entity 1: cntr_ohf File: /home/vincent/heston-fpga/quartus/db/cntr_ohf.tdf Line: 28
-Info (12021): Found 1 design units, including 1 entities, in source file db/cmpr_a9c.tdf
-    Info (12023): Found entity 1: cmpr_a9c File: /home/vincent/heston-fpga/quartus/db/cmpr_a9c.tdf Line: 23
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[4].u_lvl|ram_sdp:u_kt|altsyncram:mem_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[4].u_lvl|ram_sdp:u_kt|altsyncram:mem_rtl_0" with the following parameter:
-    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
-    Info (12134): Parameter "WIDTH_A" = "51"
-    Info (12134): Parameter "WIDTHAD_A" = "6"
-    Info (12134): Parameter "NUMWORDS_A" = "64"
-    Info (12134): Parameter "WIDTH_B" = "51"
-    Info (12134): Parameter "WIDTHAD_B" = "6"
-    Info (12134): Parameter "NUMWORDS_B" = "64"
-    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
-    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
-    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
-    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
-    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
-    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
-    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_c3n1.tdf
-    Info (12023): Found entity 1: altsyncram_c3n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_c3n1.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_svu.tdf
+    Info (12023): Found entity 1: shift_taps_svu File: /home/vincent/heston-fpga/quartus/db/shift_taps_svu.tdf Line: 27
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_is91.tdf
+    Info (12023): Found entity 1: altsyncram_is91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_is91.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_rhf.tdf
+    Info (12023): Found entity 1: cntr_rhf File: /home/vincent/heston-fpga/quartus/db/cntr_rhf.tdf Line: 28
 Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|ram_sdp:u_ag1|altsyncram:mem_rtl_0"
 Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|ram_sdp:u_ag1|altsyncram:mem_rtl_0" with the following parameter:
     Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
@@ -2688,6 +2892,37 @@ Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_b
     Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
 Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_l3n1.tdf
     Info (12023): Found entity 1: altsyncram_l3n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_l3n1.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|pde_grid_rom:u_grom|altsyncram:mem_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|pde_grid_rom:u_grom|altsyncram:mem_rtl_0" with the following parameter:
+    Info (12134): Parameter "OPERATION_MODE" = "ROM"
+    Info (12134): Parameter "WIDTH_A" = "114"
+    Info (12134): Parameter "WIDTHAD_A" = "8"
+    Info (12134): Parameter "NUMWORDS_A" = "256"
+    Info (12134): Parameter "OUTDATA_REG_A" = "UNREGISTERED"
+    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
+    Info (12134): Parameter "OUTDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
+    Info (12134): Parameter "INIT_FILE" = "db/heston_soc_c5g.ram0_pde_grid_rom_1cf103.hdl.mif"
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|ram_sdp:u_sv|altsyncram:mem_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|ram_sdp:u_sv|altsyncram:mem_rtl_0" with the following parameter:
+    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
+    Info (12134): Parameter "WIDTH_A" = "27"
+    Info (12134): Parameter "WIDTHAD_A" = "6"
+    Info (12134): Parameter "NUMWORDS_A" = "64"
+    Info (12134): Parameter "WIDTH_B" = "27"
+    Info (12134): Parameter "WIDTHAD_B" = "6"
+    Info (12134): Parameter "NUMWORDS_B" = "64"
+    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
+    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
+    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
+    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
+    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
+    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
+    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_i3n1.tdf
+    Info (12023): Found entity 1: altsyncram_i3n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_i3n1.tdf Line: 28
 Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|ram_sdp:u_vop|altsyncram:mem_rtl_0"
 Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|ram_sdp:u_vop|altsyncram:mem_rtl_0" with the following parameter:
     Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
@@ -2721,6 +2956,18 @@ Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_b
     Info (12134): Parameter "INIT_FILE" = "db/heston_soc_c5g.ram0_pde_vgrid_rom_518b1e40.hdl.mif"
 Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_gde1.tdf
     Info (12023): Found entity 1: altsyncram_gde1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_gde1.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_stencil:u_stencil|delay_line:u_lb2|altshift_taps:g_sr.sr_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_stencil:u_stencil|delay_line:u_lb2|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
+    Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
+    Info (12134): Parameter "TAP_DISTANCE" = "57"
+    Info (12134): Parameter "WIDTH" = "36"
+    Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
+Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_o0v.tdf
+    Info (12023): Found entity 1: shift_taps_o0v File: /home/vincent/heston-fpga/quartus/db/shift_taps_o0v.tdf Line: 27
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_hv91.tdf
+    Info (12023): Found entity 1: altsyncram_hv91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_hv91.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_0kf.tdf
+    Info (12023): Found entity 1: cntr_0kf File: /home/vincent/heston-fpga/quartus/db/cntr_0kf.tdf Line: 28
 Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[5].u_lvl|delay_line:u_d1|altshift_taps:g_sr.sr_rtl_0"
 Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[5].u_lvl|delay_line:u_d1|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
     Info (12134): Parameter "NUMBER_OF_TAPS" = "2"
@@ -2733,238 +2980,16 @@ Info (12021): Found 1 design units, including 1 entities, in source file db/alts
     Info (12023): Found entity 1: altsyncram_1v91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_1v91.tdf Line: 28
 Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_4kf.tdf
     Info (12023): Found entity 1: cntr_4kf File: /home/vincent/heston-fpga/quartus/db/cntr_4kf.tdf Line: 26
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|div3_pipe:u_div|altshift_taps:of_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|div3_pipe:u_div|altshift_taps:of_rtl_0" with the following parameter:
-    Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
-    Info (12134): Parameter "TAP_DISTANCE" = "33"
-    Info (12134): Parameter "WIDTH" = "3"
-    Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
-Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_suu.tdf
-    Info (12023): Found entity 1: shift_taps_suu File: /home/vincent/heston-fpga/quartus/db/shift_taps_suu.tdf Line: 27
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_pr91.tdf
-    Info (12023): Found entity 1: altsyncram_pr91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_pr91.tdf Line: 28
-Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_fjf.tdf
-    Info (12023): Found entity 1: cntr_fjf File: /home/vincent/heston-fpga/quartus/db/cntr_fjf.tdf Line: 28
-Info (12021): Found 1 design units, including 1 entities, in source file db/cmpr_e9c.tdf
-    Info (12023): Found entity 1: cmpr_e9c File: /home/vincent/heston-fpga/quartus/db/cmpr_e9c.tdf Line: 23
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|soc:u_soc|scratch:u_scratch|altsyncram:b0_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|soc:u_soc|scratch:u_scratch|altsyncram:b0_rtl_0" with the following parameter:
-    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
-    Info (12134): Parameter "WIDTH_A" = "8"
-    Info (12134): Parameter "WIDTHAD_A" = "11"
-    Info (12134): Parameter "NUMWORDS_A" = "2048"
-    Info (12134): Parameter "WIDTH_B" = "8"
-    Info (12134): Parameter "WIDTHAD_B" = "11"
-    Info (12134): Parameter "NUMWORDS_B" = "2048"
-    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
-    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
-    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
-    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
-    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
-    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
-    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_g9n1.tdf
-    Info (12023): Found entity 1: altsyncram_g9n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_g9n1.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|soc:u_soc|sram_cache:u_cache|altsyncram:tags_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|soc:u_soc|sram_cache:u_cache|altsyncram:tags_rtl_0" with the following parameter:
-    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
-    Info (12134): Parameter "WIDTH_A" = "7"
-    Info (12134): Parameter "WIDTHAD_A" = "9"
-    Info (12134): Parameter "NUMWORDS_A" = "512"
-    Info (12134): Parameter "WIDTH_B" = "7"
-    Info (12134): Parameter "WIDTHAD_B" = "9"
-    Info (12134): Parameter "NUMWORDS_B" = "512"
-    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
-    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
-    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
-    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
-    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
-    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
-    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_g3n1.tdf
-    Info (12023): Found entity 1: altsyncram_g3n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_g3n1.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|soc:u_soc|sram_cache:u_cache|altsyncram:qa_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|soc:u_soc|sram_cache:u_cache|altsyncram:qa_rtl_0" with the following parameter:
-    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
-    Info (12134): Parameter "WIDTH_A" = "17"
-    Info (12134): Parameter "WIDTHAD_A" = "2"
-    Info (12134): Parameter "NUMWORDS_A" = "4"
-    Info (12134): Parameter "WIDTH_B" = "17"
-    Info (12134): Parameter "WIDTHAD_B" = "2"
-    Info (12134): Parameter "NUMWORDS_B" = "4"
-    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
-    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
-    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
-    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
-    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
-    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
-    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_svm1.tdf
-    Info (12023): Found entity 1: altsyncram_svm1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_svm1.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|soc:u_soc|sram_cache:u_cache|altsyncram:qd_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|soc:u_soc|sram_cache:u_cache|altsyncram:qd_rtl_0" with the following parameter:
-    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
-    Info (12134): Parameter "WIDTH_A" = "32"
-    Info (12134): Parameter "WIDTHAD_A" = "2"
-    Info (12134): Parameter "NUMWORDS_A" = "4"
-    Info (12134): Parameter "WIDTH_B" = "32"
-    Info (12134): Parameter "WIDTHAD_B" = "2"
-    Info (12134): Parameter "NUMWORDS_B" = "4"
-    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
-    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
-    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
-    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
-    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
-    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
-    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_mvm1.tdf
-    Info (12023): Found entity 1: altsyncram_mvm1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_mvm1.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|soc:u_soc|picorv32:u_cpu|altsyncram:cpuregs_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|soc:u_soc|picorv32:u_cpu|altsyncram:cpuregs_rtl_0" with the following parameter:
-    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
-    Info (12134): Parameter "WIDTH_A" = "32"
-    Info (12134): Parameter "WIDTHAD_A" = "5"
-    Info (12134): Parameter "NUMWORDS_A" = "32"
-    Info (12134): Parameter "WIDTH_B" = "32"
-    Info (12134): Parameter "WIDTHAD_B" = "5"
-    Info (12134): Parameter "NUMWORDS_B" = "32"
-    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
-    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
-    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
-    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
-    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
-    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_d2k1.tdf
-    Info (12023): Found entity 1: altsyncram_d2k1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_d2k1.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|ram_sdp:obs[0].u_ram|altsyncram:mem_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|ram_sdp:obs[0].u_ram|altsyncram:mem_rtl_0" with the following parameter:
-    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
-    Info (12134): Parameter "WIDTH_A" = "31"
-    Info (12134): Parameter "WIDTHAD_A" = "10"
-    Info (12134): Parameter "NUMWORDS_A" = "1024"
-    Info (12134): Parameter "WIDTH_B" = "31"
-    Info (12134): Parameter "WIDTHAD_B" = "10"
-    Info (12134): Parameter "NUMWORDS_B" = "1024"
-    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
-    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
-    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
-    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
-    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
-    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
-    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_obn1.tdf
-    Info (12023): Found entity 1: altsyncram_obn1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_obn1.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[2].u_lvl|delay_line:u_d1|altshift_taps:g_sr.sr_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[2].u_lvl|delay_line:u_d1|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[4].u_lvl|delay_line:u_d1|altshift_taps:g_sr.sr_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[4].u_lvl|delay_line:u_d1|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
     Info (12134): Parameter "NUMBER_OF_TAPS" = "2"
-    Info (12134): Parameter "TAP_DISTANCE" = "4"
-    Info (12134): Parameter "WIDTH" = "38"
+    Info (12134): Parameter "TAP_DISTANCE" = "16"
+    Info (12134): Parameter "WIDTH" = "36"
     Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
-Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_mvu.tdf
-    Info (12023): Found entity 1: shift_taps_mvu File: /home/vincent/heston-fpga/quartus/db/shift_taps_mvu.tdf Line: 27
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_es91.tdf
-    Info (12023): Found entity 1: altsyncram_es91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_es91.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|ram_sdp:u_sv|altsyncram:mem_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|ram_sdp:u_sv|altsyncram:mem_rtl_0" with the following parameter:
-    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
-    Info (12134): Parameter "WIDTH_A" = "27"
-    Info (12134): Parameter "WIDTHAD_A" = "6"
-    Info (12134): Parameter "NUMWORDS_A" = "64"
-    Info (12134): Parameter "WIDTH_B" = "27"
-    Info (12134): Parameter "WIDTHAD_B" = "6"
-    Info (12134): Parameter "NUMWORDS_B" = "64"
-    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
-    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
-    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
-    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
-    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
-    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
-    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_i3n1.tdf
-    Info (12023): Found entity 1: altsyncram_i3n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_i3n1.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|ram_sdp:u_qw3|altsyncram:mem_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|ram_sdp:u_qw3|altsyncram:mem_rtl_0" with the following parameter:
-    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
-    Info (12134): Parameter "WIDTH_A" = "27"
-    Info (12134): Parameter "WIDTHAD_A" = "8"
-    Info (12134): Parameter "NUMWORDS_A" = "256"
-    Info (12134): Parameter "WIDTH_B" = "27"
-    Info (12134): Parameter "WIDTHAD_B" = "8"
-    Info (12134): Parameter "NUMWORDS_B" = "256"
-    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
-    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
-    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
-    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
-    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
-    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
-    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_s6n1.tdf
-    Info (12023): Found entity 1: altsyncram_s6n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_s6n1.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pf_engine:u_pf|ram_sdp:u_log1|altsyncram:mem_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pf_engine:u_pf|ram_sdp:u_log1|altsyncram:mem_rtl_0" with the following parameter:
-    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
-    Info (12134): Parameter "WIDTH_A" = "32"
-    Info (12134): Parameter "WIDTHAD_A" = "10"
-    Info (12134): Parameter "NUMWORDS_A" = "1024"
-    Info (12134): Parameter "WIDTH_B" = "32"
-    Info (12134): Parameter "WIDTHAD_B" = "10"
-    Info (12134): Parameter "NUMWORDS_B" = "1024"
-    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
-    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
-    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
-    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
-    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
-    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
-    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_qbn1.tdf
-    Info (12023): Found entity 1: altsyncram_qbn1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_qbn1.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|ram_sdp:u_res|altsyncram:mem_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|ram_sdp:u_res|altsyncram:mem_rtl_0" with the following parameter:
-    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
-    Info (12134): Parameter "WIDTH_A" = "32"
-    Info (12134): Parameter "WIDTHAD_A" = "9"
-    Info (12134): Parameter "NUMWORDS_A" = "512"
-    Info (12134): Parameter "WIDTH_B" = "32"
-    Info (12134): Parameter "WIDTHAD_B" = "9"
-    Info (12134): Parameter "NUMWORDS_B" = "512"
-    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
-    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
-    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
-    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
-    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
-    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
-    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_c6n1.tdf
-    Info (12023): Found entity 1: altsyncram_c6n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_c6n1.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|ram_sdp:u_qm|altsyncram:mem_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|ram_sdp:u_qm|altsyncram:mem_rtl_0" with the following parameter:
-    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
-    Info (12134): Parameter "WIDTH_A" = "11"
-    Info (12134): Parameter "WIDTHAD_A" = "8"
-    Info (12134): Parameter "NUMWORDS_A" = "256"
-    Info (12134): Parameter "WIDTH_B" = "11"
-    Info (12134): Parameter "WIDTHAD_B" = "8"
-    Info (12134): Parameter "NUMWORDS_B" = "256"
-    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
-    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
-    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
-    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
-    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
-    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
-    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
-    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_e6n1.tdf
-    Info (12023): Found entity 1: altsyncram_e6n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_e6n1.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_r0v.tdf
+    Info (12023): Found entity 1: shift_taps_r0v File: /home/vincent/heston-fpga/quartus/db/shift_taps_r0v.tdf Line: 27
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_4v91.tdf
+    Info (12023): Found entity 1: altsyncram_4v91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_4v91.tdf Line: 28
 Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|ram_sdp:u_xtab|altsyncram:mem_rtl_0"
 Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|ram_sdp:u_xtab|altsyncram:mem_rtl_0" with the following parameter:
     Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
@@ -2984,6 +3009,25 @@ Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_c
     Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
 Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_3dn1.tdf
     Info (12023): Found entity 1: altsyncram_3dn1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_3dn1.tdf Line: 28
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|ram_sdp:u_kr|altsyncram:mem_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|ram_sdp:u_kr|altsyncram:mem_rtl_0" with the following parameter:
+    Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
+    Info (12134): Parameter "WIDTH_A" = "82"
+    Info (12134): Parameter "WIDTHAD_A" = "6"
+    Info (12134): Parameter "NUMWORDS_A" = "64"
+    Info (12134): Parameter "WIDTH_B" = "82"
+    Info (12134): Parameter "WIDTHAD_B" = "6"
+    Info (12134): Parameter "NUMWORDS_B" = "64"
+    Info (12134): Parameter "ADDRESS_ACLR_A" = "NONE"
+    Info (12134): Parameter "OUTDATA_REG_B" = "UNREGISTERED"
+    Info (12134): Parameter "ADDRESS_ACLR_B" = "NONE"
+    Info (12134): Parameter "OUTDATA_ACLR_B" = "NONE"
+    Info (12134): Parameter "ADDRESS_REG_B" = "CLOCK0"
+    Info (12134): Parameter "INDATA_ACLR_A" = "NONE"
+    Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
+    Info (12134): Parameter "READ_DURING_WRITE_MODE_MIXED_PORTS" = "OLD_DATA"
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_k3n1.tdf
+    Info (12023): Found entity 1: altsyncram_k3n1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_k3n1.tdf Line: 28
 Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_fwd:u_fwd|delay_line:u_fb|altshift_taps:g_sr.sr_rtl_0"
 Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_fwd:u_fwd|delay_line:u_fb|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
     Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
@@ -3020,62 +3064,18 @@ Info (12021): Found 1 design units, including 1 entities, in source file db/alts
     Info (12023): Found entity 1: altsyncram_nu91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_nu91.tdf Line: 28
 Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_3kf.tdf
     Info (12023): Found entity 1: cntr_3kf File: /home/vincent/heston-fpga/quartus/db/cntr_3kf.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[4].u_lvl|delay_line:u_d1|altshift_taps:g_sr.sr_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[4].u_lvl|delay_line:u_d1|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
-    Info (12134): Parameter "NUMBER_OF_TAPS" = "2"
-    Info (12134): Parameter "TAP_DISTANCE" = "16"
-    Info (12134): Parameter "WIDTH" = "36"
-    Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
-Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_r0v.tdf
-    Info (12023): Found entity 1: shift_taps_r0v File: /home/vincent/heston-fpga/quartus/db/shift_taps_r0v.tdf Line: 27
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_4v91.tdf
-    Info (12023): Found entity 1: altsyncram_4v91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_4v91.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[3].u_lvl|delay_line:u_d1|altshift_taps:g_sr.sr_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[3].u_lvl|delay_line:u_d1|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
-    Info (12134): Parameter "NUMBER_OF_TAPS" = "2"
-    Info (12134): Parameter "TAP_DISTANCE" = "8"
-    Info (12134): Parameter "WIDTH" = "36"
-    Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
-Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_kvu.tdf
-    Info (12023): Found entity 1: shift_taps_kvu File: /home/vincent/heston-fpga/quartus/db/shift_taps_kvu.tdf Line: 27
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_cs91.tdf
-    Info (12023): Found entity 1: altsyncram_cs91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_cs91.tdf Line: 28
-Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_uhf.tdf
-    Info (12023): Found entity 1: cntr_uhf File: /home/vincent/heston-fpga/quartus/db/cntr_uhf.tdf Line: 26
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[3].u_lvl|delay_line:u_vc|altshift_taps:g_sr.sr_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_pcr:u_pcr|pde_pcr_level:lev[3].u_lvl|delay_line:u_vc|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
+Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_stencil:u_stencil|delay_line:u_vm|altshift_taps:g_sr.sr_rtl_0"
+Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_stencil:u_stencil|delay_line:u_vm|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
     Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
-    Info (12134): Parameter "TAP_DISTANCE" = "8"
-    Info (12134): Parameter "WIDTH" = "5"
+    Info (12134): Parameter "TAP_DISTANCE" = "64"
+    Info (12134): Parameter "WIDTH" = "37"
     Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
-Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_gtu.tdf
-    Info (12023): Found entity 1: shift_taps_gtu File: /home/vincent/heston-fpga/quartus/db/shift_taps_gtu.tdf Line: 27
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_ro91.tdf
-    Info (12023): Found entity 1: altsyncram_ro91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_ro91.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|altshift_taps:fw_v_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|altshift_taps:fw_v_rtl_0" with the following parameter:
-    Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
-    Info (12134): Parameter "TAP_DISTANCE" = "5"
-    Info (12134): Parameter "WIDTH" = "52"
-    Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
-Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_svu.tdf
-    Info (12023): Found entity 1: shift_taps_svu File: /home/vincent/heston-fpga/quartus/db/shift_taps_svu.tdf Line: 27
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_is91.tdf
-    Info (12023): Found entity 1: altsyncram_is91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_is91.tdf Line: 28
-Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_rhf.tdf
-    Info (12023): Found entity 1: cntr_rhf File: /home/vincent/heston-fpga/quartus/db/cntr_rhf.tdf Line: 28
-Info (12130): Elaborated megafunction instantiation "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_stencil:u_stencil|delay_line:u_lb2|altshift_taps:g_sr.sr_rtl_0"
-Info (12133): Instantiated megafunction "heston_top:u_top|pde_engine:u_pde|pde_core:u_core|pde_stencil:u_stencil|delay_line:u_lb2|altshift_taps:g_sr.sr_rtl_0" with the following parameter:
-    Info (12134): Parameter "NUMBER_OF_TAPS" = "1"
-    Info (12134): Parameter "TAP_DISTANCE" = "57"
-    Info (12134): Parameter "WIDTH" = "36"
-    Info (12134): Parameter "POWER_UP_STATE" = "DONT_CARE"
-Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_o0v.tdf
-    Info (12023): Found entity 1: shift_taps_o0v File: /home/vincent/heston-fpga/quartus/db/shift_taps_o0v.tdf Line: 27
-Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_hv91.tdf
-    Info (12023): Found entity 1: altsyncram_hv91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_hv91.tdf Line: 28
-Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_0kf.tdf
-    Info (12023): Found entity 1: cntr_0kf File: /home/vincent/heston-fpga/quartus/db/cntr_0kf.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/shift_taps_t0v.tdf
+    Info (12023): Found entity 1: shift_taps_t0v File: /home/vincent/heston-fpga/quartus/db/shift_taps_t0v.tdf Line: 27
+Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_fv91.tdf
+    Info (12023): Found entity 1: altsyncram_fv91 File: /home/vincent/heston-fpga/quartus/db/altsyncram_fv91.tdf Line: 28
+Info (12021): Found 1 design units, including 1 entities, in source file db/cntr_jjf.tdf
+    Info (12023): Found entity 1: cntr_jjf File: /home/vincent/heston-fpga/quartus/db/cntr_jjf.tdf Line: 26
 Info (12130): Elaborated megafunction instantiation "heston_top:u_top|soc:u_soc|sync_fifo:u_rxq|altsyncram:mem_rtl_0"
 Info (12133): Instantiated megafunction "heston_top:u_top|soc:u_soc|sync_fifo:u_rxq|altsyncram:mem_rtl_0" with the following parameter:
     Info (12134): Parameter "OPERATION_MODE" = "DUAL_PORT"
@@ -3112,6 +3112,7 @@ Info (12133): Instantiated megafunction "heston_top:u_top|sync_fifo:u_fifo|altsy
     Info (12134): Parameter "WRCONTROL_ACLR_A" = "NONE"
 Info (12021): Found 1 design units, including 1 entities, in source file db/altsyncram_qji1.tdf
     Info (12023): Found entity 1: altsyncram_qji1 File: /home/vincent/heston-fpga/quartus/db/altsyncram_qji1.tdf Line: 28
+Warning (12241): 1 hierarchies have connectivity warnings - see the Connectivity Checks report folder
 Warning (14284): Synthesized away the following node(s):
     Warning (14285): Synthesized away the following RAM node(s):
         Warning (14320): Synthesized away node "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|pde_grid_rom:u_grom|altsyncram:mem_rtl_0|altsyncram_08e1:auto_generated|ram_block1a0" File: /home/vincent/heston-fpga/quartus/db/altsyncram_08e1.tdf Line: 35
@@ -3172,37 +3173,37 @@ Warning (14284): Synthesized away the following node(s):
         Warning (14320): Synthesized away node "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|pde_grid_rom:u_grom|altsyncram:mem_rtl_0|altsyncram_08e1:auto_generated|ram_block1a58" File: /home/vincent/heston-fpga/quartus/db/altsyncram_08e1.tdf Line: 1253
         Warning (14320): Synthesized away node "heston_top:u_top|pde_engine:u_pde|pde_builder:u_builder|pde_grid_rom:u_grom|altsyncram:mem_rtl_0|altsyncram_08e1:auto_generated|ram_block1a59" File: /home/vincent/heston-fpga/quartus/db/altsyncram_08e1.tdf Line: 1274
 Warning (13024): Output pins are stuck at VCC or GND
-    Warning (13410): Pin "LEDR[9]" is stuck at GND File: /home/vincent/heston-fpga/rtl/top/c5g_top.v Line: 56
-    Warning (13410): Pin "LEDR[7]" is stuck at GND File: /home/vincent/heston-fpga/rtl/top/c5g_top.v Line: 56
-    Warning (13410): Pin "LEDR[8]" is stuck at GND File: /home/vincent/heston-fpga/rtl/top/c5g_top.v Line: 56
     Warning (13410): Pin "LEDG[4]" is stuck at GND File: /home/vincent/heston-fpga/rtl/top/c5g_top.v Line: 53
     Warning (13410): Pin "LEDR[2]" is stuck at GND File: /home/vincent/heston-fpga/rtl/top/c5g_top.v Line: 56
     Warning (13410): Pin "LEDR[3]" is stuck at GND File: /home/vincent/heston-fpga/rtl/top/c5g_top.v Line: 56
     Warning (13410): Pin "LEDR[4]" is stuck at GND File: /home/vincent/heston-fpga/rtl/top/c5g_top.v Line: 56
     Warning (13410): Pin "LEDR[5]" is stuck at GND File: /home/vincent/heston-fpga/rtl/top/c5g_top.v Line: 56
     Warning (13410): Pin "LEDR[6]" is stuck at GND File: /home/vincent/heston-fpga/rtl/top/c5g_top.v Line: 56
+    Warning (13410): Pin "LEDR[7]" is stuck at GND File: /home/vincent/heston-fpga/rtl/top/c5g_top.v Line: 56
+    Warning (13410): Pin "LEDR[8]" is stuck at GND File: /home/vincent/heston-fpga/rtl/top/c5g_top.v Line: 56
+    Warning (13410): Pin "LEDR[9]" is stuck at GND File: /home/vincent/heston-fpga/rtl/top/c5g_top.v Line: 56
 Info (17049): 5158 registers lost all their fanouts during netlist optimizations.
 Info (144001): Generated suppressed messages file /home/vincent/heston-fpga/quartus/output_files/heston_soc_c5g.map.smsg
 Info (16010): Generating hard_block partition "hard_block:auto_generated_inst"
     Info (16011): Adding 0 node(s), including 0 DDIO, 0 PLL, 0 transceiver and 0 LCELL
 Warning (21074): Design contains 1 input pin(s) that do not drive logic
     Warning (15610): No output dependent on input pin "SW[0]" File: /home/vincent/heston-fpga/rtl/top/c5g_top.v Line: 46
-Info (21057): Implemented 63163 device resources after synthesis - the final resource count might be different
+Info (21057): Implemented 60419 device resources after synthesis - the final resource count might be different
     Info (21058): Implemented 9 input pins
     Info (21059): Implemented 44 output pins
     Info (21060): Implemented 17 bidirectional pins
-    Info (21061): Implemented 58677 logic cells
+    Info (21061): Implemented 55933 logic cells
     Info (21064): Implemented 4271 RAM segments
     Info (21062): Implemented 145 DSP elements
-Info: Quartus Prime Analysis & Synthesis was successful. 0 errors, 308 warnings
-    Info: Peak virtual memory: 1250 megabytes
-    Info: Processing ended: Mon Nov 23 03:57:05 2026
-    Info: Elapsed time: 00:01:18
-    Info: Total CPU time (on all processors): 00:01:25
+Info: Quartus Prime Analysis & Synthesis was successful. 0 errors, 309 warnings
+    Info: Peak virtual memory: 1247 megabytes
+    Info: Processing ended: Mon Nov 23 04:47:32 2026
+    Info: Elapsed time: 00:01:12
+    Info: Total CPU time (on all processors): 00:01:18
 Info: *******************************************************************
 Info: Running Quartus Prime Fitter
     Info: Version 24.1std.0 Build 1077 03/04/2025 SC Lite Edition
-    Info: Processing started: Mon Nov 23 03:57:06 2026
+    Info: Processing started: Mon Nov 23 04:47:32 2026
 Info: Command: quartus_fit --read_settings_files=off --write_settings_files=off heston_c5g -c heston_soc_c5g
 Info: qfit2_default_script.tcl version: #1
 Info: Project  = heston_c5g
@@ -3220,7 +3221,7 @@ Warning (15714): Some pins have incomplete I/O assignments. Refer to the I/O Ass
 Info (176045): Design uses memory blocks. Violating setup or hold times of memory block address registers for either read or write operations could cause memory contents to be corrupted. Make sure that all memory block address registers meet the setup and hold time requirements.
 Info (184020): Starting Fitter periphery placement operations
 Info (11191): Automatically promoted 1 clock (1 global)
-    Info (11162): CLOCK_50_B5B~inputCLKENA0 with 38315 fanout uses global clock CLKCTRL_G9
+    Info (11162): CLOCK_50_B5B~inputCLKENA0 with 38350 fanout uses global clock CLKCTRL_G9
 Info (184021): Fitter periphery placement operations ending: elapsed time is 00:00:00
 Info (176233): Starting register packing
 Info (332104): Reading SDC File: 'heston_c5g.sdc'
@@ -3244,61 +3245,48 @@ Info (128002): Starting physical synthesis algorithm register retiming
 Info (128003): Physical synthesis algorithm register retiming complete: estimated slack improvement of 0 ps
 Info (128002): Starting physical synthesis algorithm combinational resynthesis using boolean division
 Info (128003): Physical synthesis algorithm combinational resynthesis using boolean division complete: estimated slack improvement of 0 ps
-Info (128001): Physical synthesis optimizations for speed complete: elapsed time is 00:00:30
+Info (128001): Physical synthesis optimizations for speed complete: elapsed time is 00:00:23
 Info (176233): Starting register packing
 Info (176235): Finished register packing
     Extra Info (176219): No registers were packed into other blocks
-Info (11798): Fitter preparation operations ending: elapsed time is 00:00:55
+Info (11798): Fitter preparation operations ending: elapsed time is 00:00:48
 Info (170189): Fitter placement preparation operations beginning
 Info (14951): The Fitter is using Advanced Physical Optimization.
-Info (170190): Fitter placement preparation operations ending: elapsed time is 00:02:06
+Info (170190): Fitter placement preparation operations ending: elapsed time is 00:01:59
 Info (170191): Fitter placement operations beginning
 Info (170137): Fitter placement was successful
-Info (170192): Fitter placement operations ending: elapsed time is 00:04:14
+Info (170192): Fitter placement operations ending: elapsed time is 00:04:19
 Info (170193): Fitter routing operations beginning
-Info (170195): Router estimated average interconnect usage is 34% of the available device resources
-    Info (170196): Router estimated peak interconnect usage is 43% of the available device resources in the region that extends from location X11_Y12 to location X22_Y23
-Info (170134): Cannot fit design in device -- retrying with increased optimization that can result in longer processing time
-    Info (170138): Failed to route the following 1 signal(s)
-        Info (170139): Signal "heston_top:u_top|pf_engine:u_pf|pf_pe:pe[1].u_pe|ram_sdp:u_imp1|altsyncram:mem_rtl_0|altsyncram_m6n1:auto_generated|ram_block1a29"
-    Info (170140): Cannot fit design in device -- following 1 routing resource(s) needed by more than one signal during the last fitting attempt
-        Info (170141): Routing resource LAB Input (X19_Y29, I28)
-Info (170194): Fitter routing operations ending: elapsed time is 00:02:17
-Info (170191): Fitter placement operations beginning
-Info (170137): Fitter placement was successful
-Info (170192): Fitter placement operations ending: elapsed time is 00:00:04
-Info (170193): Fitter routing operations beginning
-Info (170195): Router estimated average interconnect usage is 34% of the available device resources
-    Info (170196): Router estimated peak interconnect usage is 43% of the available device resources in the region that extends from location X11_Y12 to location X22_Y23
-Info (170194): Fitter routing operations ending: elapsed time is 00:02:53
-Info (11888): Total time spent on timing analysis during the Fitter is 118.17 seconds.
+Info (170195): Router estimated average interconnect usage is 33% of the available device resources
+    Info (170196): Router estimated peak interconnect usage is 49% of the available device resources in the region that extends from location X46_Y37 to location X56_Y48
+Info (170194): Fitter routing operations ending: elapsed time is 00:02:51
+Info (11888): Total time spent on timing analysis during the Fitter is 91.78 seconds.
 Info (334003): Started post-fitting delay annotation
 Info (334004): Delay annotation completed successfully
 Info (334003): Started post-fitting delay annotation
 Info (334004): Delay annotation completed successfully
-Info (11801): Fitter post-fit operations ending: elapsed time is 00:02:15
-Info (144001): Generated suppressed messages file /home/vincent/heston-fpga/quartus/output_files/heston_soc_c5g.fit.smsg
+Info (11801): Fitter post-fit operations ending: elapsed time is 00:02:10
 Info: Quartus Prime Fitter was successful. 0 errors, 4 warnings
-    Info: Peak virtual memory: 2455 megabytes
-    Info: Processing ended: Mon Nov 23 04:13:40 2026
-    Info: Elapsed time: 00:16:34
-    Info: Total CPU time (on all processors): 00:16:36
+    Info: Peak virtual memory: 2408 megabytes
+    Info: Processing ended: Mon Nov 23 05:01:18 2026
+    Info: Elapsed time: 00:13:46
+    Info: Total CPU time (on all processors): 00:13:46
 Info: *******************************************************************
 Info: Running Quartus Prime Assembler
     Info: Version 24.1std.0 Build 1077 03/04/2025 SC Lite Edition
-    Info: Processing started: Mon Nov 23 04:13:41 2026
+    Info: Processing started: Mon Nov 23 05:01:19 2026
 Info: Command: quartus_asm --read_settings_files=off --write_settings_files=off heston_c5g -c heston_soc_c5g
 Info (115030): Assembler is generating device programming files
 Info: Quartus Prime Assembler was successful. 0 errors, 0 warnings
-    Info: Peak virtual memory: 901 megabytes
-    Info: Processing ended: Mon Nov 23 04:13:50 2026
+    Info: Peak virtual memory: 889 megabytes
+    Info: Processing ended: Mon Nov 23 05:01:28 2026
     Info: Elapsed time: 00:00:09
-    Info: Total CPU time (on all processors): 00:00:09
+    Info: Total CPU time (on all processors): 00:00:10
 Info (293026): Skipped module Power Analyzer due to the assignment FLOW_ENABLE_POWER_ANALYZER
 Info: *******************************************************************
 Info: Running Quartus Prime Timing Analyzer
     Info: Version 24.1std.0 Build 1077 03/04/2025 SC Lite Edition
-    Info: Processing started: Mon Nov 23 04:13:51 2026
+    Info: Processing started: Mon Nov 23 05:01:29 2026
 Info: Command: quartus_sta heston_c5g -c heston_soc_c5g
 Info: qsta_default_script.tcl version: #1
 Warning (12473): User specified to use only one processors but 23 processors were detected which could be used to decrease run time.
@@ -3309,22 +3297,22 @@ Info (332151): Clock uncertainty is not calculated until you update the timing n
 Info (332123): Deriving Clock Uncertainty. Please refer to report_sdc in the Timing Analyzer to see clock uncertainties.
 Info: Found TIMING_ANALYZER_REPORT_SCRIPT_INCLUDE_DEFAULT_ANALYSIS = ON
 Info: Analyzing Slow 1100mV 85C Model
-Info (332146): Worst-case setup slack is 3.074
+Info (332146): Worst-case setup slack is 3.295
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     3.074               0.000 clk50 
-Info (332146): Worst-case hold slack is 0.204
+    Info (332119):     3.295               0.000 clk50 
+Info (332146): Worst-case hold slack is 0.239
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     0.204               0.000 clk50 
-Info (332146): Worst-case recovery slack is 15.453
+    Info (332119):     0.239               0.000 clk50 
+Info (332146): Worst-case recovery slack is 14.062
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):    15.453               0.000 clk50 
-Info (332146): Worst-case removal slack is 2.046
+    Info (332119):    14.062               0.000 clk50 
+Info (332146): Worst-case removal slack is 4.100
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     2.046               0.000 clk50 
+    Info (332119):     4.100               0.000 clk50 
 Info (332146): Worst-case minimum pulse width slack is 8.799
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
@@ -3334,57 +3322,57 @@ Info (332114): Report Metastability: Found 7 synchronizer chains.
     Info (332114): Number of Synchronizer Chains Found: 7
     Info (332114): Shortest Synchronizer Chain: 2 Registers
     Info (332114): Fraction of Chains for which MTBFs Could Not be Calculated: 1.000
-    Info (332114): Worst Case Available Settling Time: 33.826 ns
+    Info (332114): Worst Case Available Settling Time: 33.336 ns
 Info: Analyzing Slow 1100mV 0C Model
 Info (334003): Started post-fitting delay annotation
 Info (334004): Delay annotation completed successfully
 Info (332123): Deriving Clock Uncertainty. Please refer to report_sdc in the Timing Analyzer to see clock uncertainties.
-Info (332146): Worst-case setup slack is 3.034
+Info (332146): Worst-case setup slack is 2.953
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     3.034               0.000 clk50 
-Info (332146): Worst-case hold slack is 0.034
+    Info (332119):     2.953               0.000 clk50 
+Info (332146): Worst-case hold slack is 0.092
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     0.034               0.000 clk50 
-Info (332146): Worst-case recovery slack is 15.572
+    Info (332119):     0.092               0.000 clk50 
+Info (332146): Worst-case recovery slack is 14.376
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):    15.572               0.000 clk50 
-Info (332146): Worst-case removal slack is 1.930
+    Info (332119):    14.376               0.000 clk50 
+Info (332146): Worst-case removal slack is 3.755
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     1.930               0.000 clk50 
-Info (332146): Worst-case minimum pulse width slack is 8.747
+    Info (332119):     3.755               0.000 clk50 
+Info (332146): Worst-case minimum pulse width slack is 8.748
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     8.747               0.000 clk50 
+    Info (332119):     8.748               0.000 clk50 
 Info (332114): Report Metastability: Found 7 synchronizer chains.
     Info (332114): The design MTBF is not calculated because there are no specified synchronizers in the design.
     Info (332114): Number of Synchronizer Chains Found: 7
     Info (332114): Shortest Synchronizer Chain: 2 Registers
     Info (332114): Fraction of Chains for which MTBFs Could Not be Calculated: 1.000
-    Info (332114): Worst Case Available Settling Time: 34.003 ns
+    Info (332114): Worst Case Available Settling Time: 33.408 ns
 Info: Analyzing Fast 1100mV 85C Model
 Info (334003): Started post-fitting delay annotation
 Info (334004): Delay annotation completed successfully
 Info (332123): Deriving Clock Uncertainty. Please refer to report_sdc in the Timing Analyzer to see clock uncertainties.
-Info (332146): Worst-case setup slack is 11.114
+Info (332146): Worst-case setup slack is 11.709
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):    11.114               0.000 clk50 
-Info (332146): Worst-case hold slack is 0.125
+    Info (332119):    11.709               0.000 clk50 
+Info (332146): Worst-case hold slack is 0.126
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     0.125               0.000 clk50 
-Info (332146): Worst-case recovery slack is 17.498
+    Info (332119):     0.126               0.000 clk50 
+Info (332146): Worst-case recovery slack is 16.570
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):    17.498               0.000 clk50 
-Info (332146): Worst-case removal slack is 1.013
+    Info (332119):    16.570               0.000 clk50 
+Info (332146): Worst-case removal slack is 2.128
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     1.013               0.000 clk50 
+    Info (332119):     2.128               0.000 clk50 
 Info (332146): Worst-case minimum pulse width slack is 8.470
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
@@ -3394,25 +3382,25 @@ Info (332114): Report Metastability: Found 7 synchronizer chains.
     Info (332114): Number of Synchronizer Chains Found: 7
     Info (332114): Shortest Synchronizer Chain: 2 Registers
     Info (332114): Fraction of Chains for which MTBFs Could Not be Calculated: 1.000
-    Info (332114): Worst Case Available Settling Time: 36.526 ns
+    Info (332114): Worst Case Available Settling Time: 36.380 ns
 Info: Analyzing Fast 1100mV 0C Model
 Info (332123): Deriving Clock Uncertainty. Please refer to report_sdc in the Timing Analyzer to see clock uncertainties.
-Info (332146): Worst-case setup slack is 11.978
+Info (332146): Worst-case setup slack is 12.398
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):    11.978               0.000 clk50 
-Info (332146): Worst-case hold slack is 0.081
+    Info (332119):    12.398               0.000 clk50 
+Info (332146): Worst-case hold slack is 0.039
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     0.081               0.000 clk50 
-Info (332146): Worst-case recovery slack is 17.778
+    Info (332119):     0.039               0.000 clk50 
+Info (332146): Worst-case recovery slack is 16.998
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):    17.778               0.000 clk50 
-Info (332146): Worst-case removal slack is 0.915
+    Info (332119):    16.998               0.000 clk50 
+Info (332146): Worst-case removal slack is 1.813
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
-    Info (332119):     0.915               0.000 clk50 
+    Info (332119):     1.813               0.000 clk50 
 Info (332146): Worst-case minimum pulse width slack is 8.425
     Info (332119):     Slack       End Point TNS Clock 
     Info (332119): ========= =================== =====================
@@ -3422,18 +3410,18 @@ Info (332114): Report Metastability: Found 7 synchronizer chains.
     Info (332114): Number of Synchronizer Chains Found: 7
     Info (332114): Shortest Synchronizer Chain: 2 Registers
     Info (332114): Fraction of Chains for which MTBFs Could Not be Calculated: 1.000
-    Info (332114): Worst Case Available Settling Time: 36.894 ns
+    Info (332114): Worst Case Available Settling Time: 36.753 ns
 Info (332101): Design is fully constrained for setup requirements
 Info (332101): Design is fully constrained for hold requirements
 Info: Quartus Prime Timing Analyzer was successful. 0 errors, 1 warning
-    Info: Peak virtual memory: 1579 megabytes
-    Info: Processing ended: Mon Nov 23 04:15:56 2026
-    Info: Elapsed time: 00:02:05
-    Info: Total CPU time (on all processors): 00:02:05
-Info (293000): Quartus Prime Full Compilation was successful. 0 errors, 313 warnings
+    Info: Peak virtual memory: 1549 megabytes
+    Info: Processing ended: Mon Nov 23 05:03:29 2026
+    Info: Elapsed time: 00:02:00
+    Info: Total CPU time (on all processors): 00:02:00
+Info (293000): Quartus Prime Full Compilation was successful. 0 errors, 314 warnings
 Info (23030): Evaluation of Tcl script /home/vincent/intelFPGA_lite/24.1std/quartus/common/tcl/internal/qsh_flow.tcl was successful
-Info: Quartus Prime Shell was successful. 0 errors, 313 warnings
+Info: Quartus Prime Shell was successful. 0 errors, 314 warnings
     Info: Peak virtual memory: 554 megabytes
-    Info: Processing ended: Mon Nov 23 04:15:57 2026
-    Info: Elapsed time: 00:20:11
-    Info: Total CPU time (on all processors): 00:20:17
+    Info: Processing ended: Mon Nov 23 05:03:30 2026
+    Info: Elapsed time: 00:17:10
+    Info: Total CPU time (on all processors): 00:17:15

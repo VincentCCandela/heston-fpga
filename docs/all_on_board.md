@@ -153,5 +153,18 @@ the stack (rtl/soc/scratch.v).
   bits as the same source built for this computer, in 23.1 s on the board (carry 5.2, equivalents 5.3, surface
   12.6) against 3.7 ms here.
 
-Phase 2 begun: the PDE client (word for word the Python's), the carry and European equivalents (the Python's to
-rounding at the same tree steps), the SVI desk surface (sw/README.md).
+Phase 2, 23 November 2026: **the strategy's whole cycle runs on the board's processor, Heston on its PDE engine.**
+The computer feeds a recorded cycle (six Cboe chains, closes, the curve) into the module's receive buffer as the
+ESP-01S would send it; the processor fits the carry, the European equivalents and the SVI surface, fits Heston on
+the engine, prices the legs, makes the candidates, sizes them and places the orders. tools/run_cycle.py:
+
+| | the board's processor | the same C on this computer, the board's engine over USB |
+|---|---|---|
+| the cycle, six names | 270.5 s | 47.8 s |
+| per name: carry, equivalents, surface | 5-14 s, 5-14 s, 10-17 s | a few ms |
+| per name: Heston fitted and the legs priced on the engine | 5-17 s | 4-11 s |
+| records (86 candidates, 6 books, 2 orders, the equity line) | every number the same (tools/compare_cycles.py) | |
+
+The parts of the C checked against the Python: the PDE client word for word, the carry and the European equivalents
+to rounding at the same tree steps, the strategy's candidates and entries exactly (tools/check_strategy_c.py: the
+Python's books through the C). What differs is the lighter numerics' (sw/README.md).
