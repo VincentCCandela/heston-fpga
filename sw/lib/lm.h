@@ -6,7 +6,9 @@
 #define SW_LIB_LM_H
 
 #define LM_NMAX 12                /* the work arrays are static, sized for the board's 512 KB */
+#ifndef LM_MMAX
 #define LM_MMAX 640
+#endif
 
 typedef int (*lm_fn)(void *ctx, const double *x, double *r);                   /* r[m]; non-zero: refused */
 typedef int (*lm_jac_fn)(void *ctx, const double *x, const double *r, double *J); /* J[m][n]; non-zero: refused */

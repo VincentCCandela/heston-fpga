@@ -32,6 +32,7 @@ CURVE = {"1 Mo": "4.21", "1.5 Month": "4.18", "2 Mo": "4.15", "3 Mo": "4.10", "4
          "1 Yr": "3.80", "2 Yr": "3.60", "3 Yr": "3.55", "5 Yr": "3.62", "7 Yr": "3.78", "10 Yr": "4.01",
          "20 Yr": "4.55", "30 Yr": "4.62"}
 OUT = os.path.join(ROOT, "build", "cycle")
+SYMBOL_INPUTS = []                                 # inputs()'s, for tools/compare_split.py's Python market
 
 
 def inputs():
@@ -49,6 +50,7 @@ def inputs():
         now = max(now or ch.now, ch.now)
     day = now.astimezone(eq.NY).date()
     at = dt.datetime.combine(day, dt.time(11, 0), eq.NY).astimezone(eq.UTC)
+    SYMBOL_INPUTS[:] = syms
     return br.encode_cycle(at, True, day, CURVE, syms), at
 
 
@@ -114,6 +116,8 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     with open(os.path.join(OUT, f"{a.model}_{a.where}.json"), "w") as f:
         json.dump(recs, f, indent=1, default=str)
+    with open(os.path.join(OUT, f"{a.model}_{a.where}_seconds.txt"), "w") as f:
+        f.write(f"{secs:.1f}\n")
     books = [r for r in recs if r["type"] == "book"]
     cands = [r for r in recs if r["type"] == "candidate"]
     orders = [r for r in recs if r["type"] == "order"]

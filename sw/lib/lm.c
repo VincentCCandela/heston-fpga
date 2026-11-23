@@ -2,7 +2,9 @@
 #include "lm.h"
 #include "mlib.h"
 
+#ifndef J_MAX
 #define J_MAX 2048                /* m n at most: the SVI fits (178 x 5), the PDE fits (256 x 8) */
+#endif
 static double J[J_MAX], r0[LM_MMAX], r1[LM_MMAX], rt[LM_MMAX];
 
 static double half_sq(const double *r, int m) {
