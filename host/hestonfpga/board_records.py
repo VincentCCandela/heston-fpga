@@ -25,7 +25,7 @@ REC_NONE = -(1 << 31)
 REC_STREAMED = 0xFFFFFFFF                      # REC_CHAIN's nquotes: the quotes follow until REC_CHAIN_END
 TENOR_NAMES = list(eq.TENORS)                  # the board's REC_TENORS, in this order
 EPOCH = dt.date(1970, 1, 1)
-QUOTE = struct.Struct("<iiBBiiIIIIii")         # rec_quote: 34 bytes, packed
+QUOTE = struct.Struct("<iiBBiiIIIIii")         # rec_quote: 42 bytes, packed
 
 
 def fixed(x, scale: int) -> int:
