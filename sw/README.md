@@ -19,8 +19,23 @@ inputs; the engines' clients write exactly the words the Python's clients write.
 | `sw/lib/mlib.h`, `sw/lib/m/` | exp, log, expm1, log1p, erf, erfc, pow; rint (numpy's), the normal distribution | glibc to 1 ulp |
 | `sw/lib/pde.c` | the PDE engine (Heston, Bates): `host/hestonfpga/pde.py`'s PdeClient, on the calendar clock, one jump law | `tools/check_pde_c.py`: every device word, the prices to 1e-16 |
 | `sw/lib/gen/` | constant tables generated from the Python (`tools/gen_sw_tables.py`): the PDE grids | |
+| `sw/lib/tm.c` | UTC and New York time (its daylight saving), expiries at 16:00, ex-dates at 09:30 | `tools/check_sw_numerics.py`: zoneinfo, 2024-2031 |
+| `sw/lib/black.c` | Black's formula, implied variance (safeguarded Newton) | the same, against equity.black and implied_w |
+| `sw/lib/carry.c` | the Treasury curve, projected dividends, the forwards the options imply (Carry.fit) | the same: forwards to 1e-15 on recorded chains |
+| `sw/lib/american.c` | the binomial tree with discrete dividends, the early-exercise premiums | the same: premiums to 1e-11 USD at the same steps |
+| `sw/lib/marks.c` | select_expiries, thin, european_rows | the same: every row, prices to 1e-12 USD |
+| `sw/lib/surface.c`, `lm.c` | the desk surface: an SVI smile per expiry; least squares in a box | `tools/check_sw_surface.py` (quotes inside the bid-ask) |
+| `sw/lib/desk.c` | the desk's marks: vols, American prices, deltas, chances, ATM variances, realized vol, events | |
+| `sw/lib/model_pde.c` | Heston and Bates on the PDE engine: the calibration set, the fit, the legs' prices | `sw/host/test_pde_fit.c` on the board's engine (AMC: as the Python's fit without the clock) |
+| `sw/lib/strategy.h` | the strategy's structures (strategy.c: next) | |
+
+The board's program and this computer's builds: `sw/test_marks.c` (carry, equivalents, surface) gives the same hash
+on both (23.1 s on the board, 3.7 ms here, for AMC's chain).
 
 Lighter than the computer's (decided 23 November: "it is ok if the model is slightly less strong"): no
 business-time clock and one jump law for Heston and Bates, the early-exercise premiums from a tree of 50 steps
-instead of 300, implied vols by Newton's method, a desk surface of one SVI smile per expiry, fits with fewer
-evaluations. The strategy's own logic as it is.
+instead of 300 (the desk's American marks 50 instead of 600), implied vols by Newton's method, a desk surface of
+one SVI smile per expiry, fits with fewer evaluations. The strategy's own logic as it is. What that costs, measured
+so far: the European equivalents move by up to a third of a cent on the strategy's names; the SVI surface puts 90-93
+% of their quotes inside the bid-ask (the computer's surface 96-100 %); Heston on AMC fits to 16 vol points rms
+without the clock (the computer's fit: 12 with it, 16 without).
