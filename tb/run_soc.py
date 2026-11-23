@@ -19,12 +19,19 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tb"))
 sys.path.insert(0, os.path.join(ROOT, "host"))
+sys.path.insert(0, os.path.join(ROOT, "tb", "soc"))
 from run_top import RTL  # noqa: E402
 from hestonfpga import cpu as cp  # noqa: E402
 from hestonfpga import link as lk  # noqa: E402
 
-SOC = ["rtl/third_party/picorv32/picorv32.v", "rtl/soc/soc.v", "rtl/soc/sram_ctrl.v", "rtl/soc/bus_arb.v",
-       "tb/soc/sram_model.v", "tb/soc/tb_soc.v"]
+HARDFLOAT = ["rtl/third_party/hardfloat/" + f for f in (
+    "HardFloat_primitives.v", "HardFloat_rawFN.v", "isSigNaNRecFN.v", "RISCV/HardFloat_specialize.v", "addRecFN.v",
+    "mulRecFN.v", "divSqrtRecFN_small.v", "compareRecFN.v", "fNToRecFN.v", "recFNToFN.v", "iNToRecFN.v",
+    "recFNToIN.v", "recFNToRecFN.v")]
+FPU = HARDFLOAT + ["rtl/soc/fpu.v"]
+SOC = ["rtl/third_party/picorv32/picorv32.v"] + FPU + ["rtl/soc/soc.v", "rtl/soc/sram_ctrl.v", "rtl/soc/sram_cache.v",
+       "rtl/soc/scratch.v", "rtl/soc/bus_arb.v", "tb/soc/sram_model.v", "tb/soc/tb_soc.v"]
+HF_INC = [f"-I{ROOT}/rtl/third_party/hardfloat", f"-I{ROOT}/rtl/third_party/hardfloat/RISCV"]
 BUILD = os.path.join(ROOT, "build", "soc")
 
 
@@ -38,7 +45,7 @@ _built = {}
 
 def simulate(sim, plusargs):
     srcs = [os.path.join(ROOT, s) for s in RTL + SOC]
-    incs = [f"-I{ROOT}/rtl/pde/gen", f"-I{ROOT}/rtl/pf/gen"]
+    incs = [f"-I{ROOT}/rtl/pde/gen", f"-I{ROOT}/rtl/pf/gen"] + HF_INC
     defs = ["-DWITH_SOC"]
     os.makedirs(BUILD, exist_ok=True)
     if sim == "iverilog":
@@ -167,6 +174,34 @@ def loader(a):
     return ok
 
 
+def fpu(a):
+    """The floating-point unit alone (tb/soc/tb_fpu.v), every vector of tb/soc/fpu_vectors.py against this
+    computer's IEEE arithmetic."""
+    os.makedirs(BUILD, exist_ok=True)
+    vec = os.path.join(BUILD, "fpu_vectors.txt")
+    subprocess.run([sys.executable, os.path.join(ROOT, "tb", "soc", "fpu_vectors.py"), "--out", vec, "--n",
+                    str(a.fpu_n)], check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
+    mdir = os.path.join(BUILD, "obj_fpu")
+    srcs = [os.path.join(ROOT, f) for f in FPU + ["tb/soc/tb_fpu.v"]]
+    subprocess.run(["verilator", "--binary", "--timing", "-Wno-fatal", "-Wno-WIDTH", "-Wno-TIMESCALEMOD",
+                    "-Wno-STMTDLY", "-Wno-INITIALDLY", "-O3", "--top-module", "tb_fpu", "--Mdir", mdir, "-o",
+                    "tb_fpu"] + HF_INC + srcs, check=True, cwd=ROOT, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
+    log = subprocess.run([os.path.join(mdir, "tb_fpu"), f"+vec={vec}"], capture_output=True, text=True,
+                         cwd=ROOT).stdout
+    import fpu_vectors as fv
+    rows = re.findall(r"^OP (\d+) vectors (\d+) differ (\d+) clocks (-?\d+)$", log, re.M)
+    tot = re.search(r"^TOTAL (\d+) (\d+)$", log, re.M)
+    ok = bool(tot) and tot.group(2) == "0" and len(rows) == 16
+    print(f"[{'ok  ' if ok else 'FAIL'}] fpu: the floating-point unit against this computer's IEEE 754 arithmetic, "
+          f"{tot.group(1) if tot else '?'} vectors, {tot.group(2) if tot else '?'} different:")
+    for op, nv, nb, clk in rows:
+        print(f"         {fv.NAMES[int(op)]:18s} {int(nv):6d} vectors, {int(nb):3d} different, at most {clk:>3s} clocks")
+    if not ok:
+        print("\n".join(l for l in log.splitlines() if l.startswith("DIFF"))[:3000])
+    return ok
+
+
 BENCH = {1: "double add", 2: "double multiply", 3: "double divide", 4: "sqrt", 5: "exp", 6: "log", 7: "erfc",
          8: "a Black-Scholes call", 9: "float add", 10: "float multiply", 11: "expf", 12: "an engine register read"}
 
@@ -190,10 +225,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sim", choices=["iverilog", "verilator"], default="verilator")
     ap.add_argument("--cycles", type=int, default=2_000_000)
-    ap.add_argument("--test", choices=["smoke", "replay", "loader", "bench", "all"], default="all")
+    ap.add_argument("--test", choices=["fpu", "smoke", "replay", "loader", "bench", "all"], default="all")
+    ap.add_argument("--fpu-n", type=int, default=4000, help="random vectors per operation (fpu)")
     a = ap.parse_args()
     ok = True
-    for name, fn in (("smoke", smoke), ("replay", replay), ("loader", loader)):
+    for name, fn in (("fpu", fpu), ("smoke", smoke), ("replay", replay), ("loader", loader)):
         if a.test in (name, "all"):
             ok &= fn(a)
     if a.test == "bench":

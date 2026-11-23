@@ -53,6 +53,18 @@ ALMs (62 %), 420 M10K and 141 DSP blocks, timing met in all four corners
 the cycle counts of the simulation (python3 tb/run_soc.py).  bates_soc_c5g
 has not been compiled.
 
+2026-11-23, later: heston_soc_c5g with the processor's floating-point unit
+(rtl/soc/fpu.v: Berkeley HardFloat), an 8 KB cache in front of the SRAM and an
+8 KB fast RAM: 22,942 ALMs (79 %), 439 M10K, 145 DSP blocks; timing met in all
+four corners (worst setup slack 3.03 ns, worst hold slack 0.034 ns), no DSP
+input chain; 17 minutes.  The unit's results are taken on a multicycle path
+(heston_c5g.sdc); with register retiming on (HIGH PERFORMANCE EFFORT) the
+fitter moved its registers, the retimed ones escaped the constraint, and setup
+missed by 11 ns.  ADV_NETLIST_OPT_ALLOWED "NEVER ALLOW" on the unit (its
+revisions' processor block) keeps them where they are.  On the board:
+board_check word for word, and the processor's programs bit for bit as the
+simulation and as the same C built for the computer (docs/all_on_board.md).
+
 Two things Quartus 24.1 got wrong on this design
 ------------------------------------------------
 1. The fitter crashed twice with all processors ("Segment Violation" in

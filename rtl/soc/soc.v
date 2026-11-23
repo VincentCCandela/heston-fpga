@@ -1,9 +1,12 @@
-// The board's own processor (docs/all_on_board.md): PicoRV32 (RV32IM) running from the board's SRAM, a second
-// master on the engines' register bus, a UART to the ESP-01S, and a window of registers for the USB link's
-// interpreter (bus_bridge.v): load the program, start and stop the processor, read its orders.
+// The board's own processor (docs/all_on_board.md): PicoRV32 (RV32IM) running from the board's SRAM through a
+// cache (sram_cache.v), a fast RAM for its stack (scratch.v), a double-precision floating-point unit on its
+// coprocessor port (fpu.v), a second master on the engines' register bus, a UART to the ESP-01S, and a window of
+// registers for the USB link's interpreter (bus_bridge.v): load the program, start and stop the processor, read
+// its orders.
 //
 // The processor's address map (bytes):
-//   0x0000_0000 .. 0x0007_FFFF   SRAM, 512 KB: program, data, stack (sram_ctrl.v)
+//   0x0000_0000 .. 0x0007_FFFF   SRAM, 512 KB: program and data (sram_ctrl.v), through the cache
+//   0x4000_0000 + 4 << SCRATCH_AW  the fast RAM (the stack)
 //   0x1000_0000                  UART to the ESP-01S: +0 send a byte (write); +4 the next byte received,
 //                                bit 8 set if there was one (read, takes it); +8 status (bit 0 a byte waiting,
 //                                bit 1 the sender busy, bit 2 a received byte was lost)
@@ -28,7 +31,9 @@ module soc #(
     parameter CLK_HZ  = 50000000,
     parameter BAUD    = 1000000,
     parameter [31:0] ID = 32'h0,
-    parameter RING_AW = 9
+    parameter RING_AW = 9,
+    parameter CACHE_LINES_LOG2 = 9,             // the cache: 2^n lines of 16 bytes (9: 8 KB)
+    parameter SCRATCH_AW = 11                   // the fast RAM: 2^n words (11: 8 KB)
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -60,30 +65,64 @@ module soc #(
 );
     localparam DIV = CLK_HZ / BAUD;
 
-    // ---- control -----------------------------------------------------------------------------------------
-    reg run, run_q;
-    wire cpu_resetn = run & ~rst;
-    wire starting = run & ~run_q;               // a run's first clock: the ring and progress start afresh
-    always @(posedge clk) run_q <= rst ? 1'b0 : run;
+    // ---- control: a start waits for the cache to be empty (it empties itself while the processor is stopped) --
+    reg run, cpu_go, cpu_go_q;
+    wire cache_busy, cache_sram_busy;
+    wire cpu_resetn = cpu_go & ~rst;
+    wire starting = cpu_go & ~cpu_go_q;         // a run's first clock: the ring and progress start afresh
+    always @(posedge clk) begin
+        cpu_go   <= (rst || !run) ? 1'b0 : (cpu_go || !cache_busy);
+        cpu_go_q <= rst ? 1'b0 : cpu_go;
+    end
 
     // ---- the processor --------------------------------------------------------------------------------------
     wire        mem_valid, mem_instr, trap;
-    reg         mem_ready;
+    reg         mem_ready_r;
+    wire        mem_ready;
     wire [31:0] mem_addr, mem_wdata;
     wire [3:0]  mem_wstrb;
-    reg  [31:0] mem_rdata;
+    reg  [31:0] mem_rdata_r;
+    wire [31:0] mem_rdata;
+    wire        pcpi_valid, pcpi_wr, pcpi_wait, pcpi_ready;
+    wire [31:0] pcpi_insn, pcpi_rs1, pcpi_rs2, pcpi_rd;
     picorv32 #(
         .ENABLE_COUNTERS(1), .ENABLE_REGS_16_31(1), .ENABLE_REGS_DUALPORT(1), .BARREL_SHIFTER(1),
         .TWO_CYCLE_COMPARE(0), .TWO_CYCLE_ALU(0), .COMPRESSED_ISA(0), .CATCH_MISALIGN(1), .CATCH_ILLINSN(1),
-        .ENABLE_PCPI(0), .ENABLE_MUL(1), .ENABLE_FAST_MUL(0), .ENABLE_DIV(1), .ENABLE_IRQ(0), .ENABLE_TRACE(0),
-        .PROGADDR_RESET(32'h0000_0000), .STACKADDR(32'h0008_0000)
+        .ENABLE_PCPI(1), .ENABLE_MUL(1), .ENABLE_FAST_MUL(0), .ENABLE_DIV(1), .ENABLE_IRQ(0), .ENABLE_TRACE(0),
+        .PROGADDR_RESET(32'h0000_0000), .STACKADDR(32'h4000_0000 + (32'd4 << SCRATCH_AW))
     ) u_cpu (
         .clk(clk), .resetn(cpu_resetn), .trap(trap),
         .mem_valid(mem_valid), .mem_instr(mem_instr), .mem_ready(mem_ready), .mem_addr(mem_addr),
         .mem_wdata(mem_wdata), .mem_wstrb(mem_wstrb), .mem_rdata(mem_rdata),
         .mem_la_read(), .mem_la_write(), .mem_la_addr(), .mem_la_wdata(), .mem_la_wstrb(),
-        .pcpi_valid(), .pcpi_insn(), .pcpi_rs1(), .pcpi_rs2(), .pcpi_wr(1'b0), .pcpi_rd(32'd0),
-        .pcpi_wait(1'b0), .pcpi_ready(1'b0), .irq(32'd0), .eoi(), .trace_valid(), .trace_data());
+        .pcpi_valid(pcpi_valid), .pcpi_insn(pcpi_insn), .pcpi_rs1(pcpi_rs1), .pcpi_rs2(pcpi_rs2),
+        .pcpi_wr(pcpi_wr), .pcpi_rd(pcpi_rd), .pcpi_wait(pcpi_wait), .pcpi_ready(pcpi_ready),
+        .irq(32'd0), .eoi(), .trace_valid(), .trace_data());
+    fpu u_fpu (.clk(clk), .resetn(cpu_resetn), .pcpi_valid(pcpi_valid), .pcpi_insn(pcpi_insn),
+               .pcpi_rs1(pcpi_rs1), .pcpi_rs2(pcpi_rs2), .pcpi_wr(pcpi_wr), .pcpi_rd(pcpi_rd),
+               .pcpi_wait(pcpi_wait), .pcpi_ready(pcpi_ready));
+
+    // ---- the SRAM through the cache, and the fast RAM: answered in the clock after the request on a hit ----------
+    wire [3:0] region = mem_addr[31:28];
+    wire        c_valid = mem_valid && region == 4'h0 && cpu_resetn;
+    wire        c_ready, s_ready;
+    wire [31:0] c_rdata, s_rdata;
+    wire        cm_req, cm_we;
+    wire [16:0] cm_addr;
+    wire [31:0] cm_wdata;
+    wire [3:0]  cm_wstrb;
+    sram_cache #(.LINES_LOG2(CACHE_LINES_LOG2)) u_cache (
+        .clk(clk), .rst(rst), .inval(!run), .busy(cache_busy), .sram_busy(cache_sram_busy),
+        .c_valid(c_valid), .c_we(|mem_wstrb), .c_addr(mem_addr[18:2]), .c_wdata(mem_wdata), .c_wstrb(mem_wstrb),
+        .c_ready(c_ready), .c_rdata(c_rdata),
+        .m_req(cm_req), .m_we(cm_we), .m_addr(cm_addr), .m_wdata(cm_wdata), .m_wstrb(cm_wstrb),
+        .m_rdata(ram_rdata), .m_ready(ram_ready & ~host_ram));
+    wire        s_valid = mem_valid && region == 4'h4 && cpu_resetn;
+    scratch #(.AW(SCRATCH_AW)) u_scratch (
+        .clk(clk), .s_valid(s_valid), .s_we(|mem_wstrb), .s_addr(mem_addr[SCRATCH_AW+1:2]), .s_wdata(mem_wdata),
+        .s_wstrb(mem_wstrb), .s_ready(s_ready), .s_rdata(s_rdata));
+    assign mem_ready = mem_ready_r | (c_valid & c_ready) | (s_valid & s_ready);
+    assign mem_rdata = (region == 4'h0) ? c_rdata : (region == 4'h4) ? s_rdata : mem_rdata_r;
 
     // ---- UART to the ESP-01S ---------------------------------------------------------------------------
     wire [7:0] u_rx_byte, u_fifo_q;
@@ -118,11 +157,11 @@ module soc #(
         else cycles <= cycles + 64'd1;
     end
 
-    // ---- the processor's accesses ----------------------------------------------------------------------
-    localparam [2:0] M_IDLE = 3'd0, M_RAM = 3'd1, M_ENG = 3'd2, M_ENGR = 3'd3, M_DONE = 3'd4;
+    // ---- the processor's other accesses ----------------------------------------------------------------
+    localparam [2:0] M_IDLE = 3'd0, M_ENG = 3'd2, M_ENGR = 3'd3, M_DONE = 3'd4;
     reg [2:0] mstate;
-    wire [3:0] region = mem_addr[31:28];
-    wire host_ram = ~run;                       // the loader owns the SRAM while the processor is stopped
+    // the loader owns the SRAM while the processor is stopped and the cache has nothing left for the SRAM
+    wire host_ram = ~run & ~cache_sram_busy;
     reg        load_req, load_we;
     reg [16:0] load_addr;
     reg [31:0] load_wdata;
@@ -130,7 +169,7 @@ module soc #(
     always @(posedge clk) begin
         u_fifo_rd  <= 1'b0;
         u_tx_valid <= 1'b0;
-        mem_ready  <= 1'b0;
+        mem_ready_r <= 1'b0;
         eng_we     <= 1'b0;
         eng_re     <= 1'b0;
         ring_we    <= 1'b0;
@@ -149,24 +188,24 @@ module soc #(
         end else begin
             if (u_fifo_ovf) u_lost <= 1'b1;
             case (mstate)
-            M_IDLE: if (mem_valid && !mem_ready) begin
+            M_IDLE: if (mem_valid && !mem_ready_r) begin
                 case (region)
-                4'h0: mstate <= M_RAM;
+                4'h0, 4'h4: ;                       // the cache and the fast RAM answer
                 4'h1: begin
                     case (mem_addr[3:2])
                         2'd0: if (|mem_wstrb) begin
                                   if (u_tx_ready) begin
-                                      u_tx_byte <= mem_wdata[7:0]; u_tx_valid <= 1'b1; mem_ready <= 1'b1;
+                                      u_tx_byte <= mem_wdata[7:0]; u_tx_valid <= 1'b1; mem_ready_r <= 1'b1;
                                   end
-                              end else begin mem_rdata <= 32'd0; mem_ready <= 1'b1; end
+                              end else begin mem_rdata_r <= 32'd0; mem_ready_r <= 1'b1; end
                         2'd1: begin
-                                  mem_rdata <= {23'd0, ~u_fifo_empty, u_fifo_empty ? 8'd0 : u_fifo_q};
+                                  mem_rdata_r <= {23'd0, ~u_fifo_empty, u_fifo_empty ? 8'd0 : u_fifo_q};
                                   if (!u_fifo_empty) u_fifo_rd <= 1'b1;
-                                  mem_ready <= 1'b1;
+                                  mem_ready_r <= 1'b1;
                               end
-                        default: begin mem_rdata <= {29'd0, u_lost, ~u_tx_ready, ~u_fifo_empty}; mem_ready <= 1'b1; end
+                        default: begin mem_rdata_r <= {29'd0, u_lost, ~u_tx_ready, ~u_fifo_empty}; mem_ready_r <= 1'b1; end
                     endcase
-                    if (mem_ready) mstate <= M_IDLE;
+                    if (mem_ready_r) mstate <= M_IDLE;
                 end
                 4'h2: begin
                     eng_addr  <= mem_addr[17:2];
@@ -178,50 +217,48 @@ module soc #(
                 4'h3: begin
                     if (mem_addr[12]) begin
                         ring_we <= |mem_wstrb; ring_wa <= mem_addr[RING_AW+1:2]; ring_wd <= mem_wdata;
-                        mem_rdata <= 32'd0;
+                        mem_rdata_r <= 32'd0;
                     end else case (mem_addr[4:2])
-                        3'd0: mem_rdata <= {24'd0, eng_busy};
-                        3'd1: mem_rdata <= cycles[31:0];
-                        3'd2: mem_rdata <= cycles[63:32];
+                        3'd0: mem_rdata_r <= {24'd0, eng_busy};
+                        3'd1: mem_rdata_r <= cycles[31:0];
+                        3'd2: mem_rdata_r <= cycles[63:32];
                         3'd3: begin
                                   if (|mem_wstrb) ring_w <= mem_wdata[RING_AW-1:0];
-                                  mem_rdata <= {{(32-RING_AW){1'b0}}, ring_w};
+                                  mem_rdata_r <= {{(32-RING_AW){1'b0}}, ring_w};
                               end
-                        3'd4: mem_rdata <= {{(32-RING_AW){1'b0}}, ring_r};
+                        3'd4: mem_rdata_r <= {{(32-RING_AW){1'b0}}, ring_r};
                         3'd5: begin
                                   if (|mem_wstrb) progress <= mem_wdata;
-                                  mem_rdata <= progress;
+                                  mem_rdata_r <= progress;
                               end
-                        3'd6: mem_rdata <= ID;
-                        default: mem_rdata <= 32'd0;
+                        3'd6: mem_rdata_r <= ID;
+                        default: mem_rdata_r <= 32'd0;
                     endcase
-                    mem_ready <= 1'b1;
+                    mem_ready_r <= 1'b1;
                     mstate    <= M_DONE;
                 end
-                default: begin mem_rdata <= 32'd0; mem_ready <= 1'b1; mstate <= M_DONE; end
+                default: begin mem_rdata_r <= 32'd0; mem_ready_r <= 1'b1; mstate <= M_DONE; end
                 endcase
             end
-            M_RAM: if (ram_ready) begin mem_rdata <= ram_rdata; mem_ready <= 1'b1; mstate <= M_DONE; end
             M_ENG: if (eng_gnt) begin
-                       if (eng_we) begin mem_ready <= 1'b1; mstate <= M_DONE; end
+                       if (eng_we) begin mem_ready_r <= 1'b1; mstate <= M_DONE; end
                        else mstate <= M_ENGR;
                    end else begin
                        eng_we <= eng_we; eng_re <= eng_re;       // ask again: the host's interpreter went first
                    end
-            M_ENGR: begin mem_rdata <= eng_rdata; mem_ready <= 1'b1; mstate <= M_DONE; end
+            M_ENGR: begin mem_rdata_r <= eng_rdata; mem_ready_r <= 1'b1; mstate <= M_DONE; end
             M_DONE: mstate <= M_IDLE;
             default: mstate <= M_IDLE;
             endcase
         end
     end
 
-    // the SRAM: the processor's accesses, or the loader's while it is stopped
+    // the SRAM: the cache's accesses, or the loader's while the processor is stopped
     always @(*) begin
         if (host_ram) begin
             ram_req = load_req; ram_we = load_we; ram_addr = load_addr; ram_wdata = load_wdata; ram_wstrb = 4'hF;
         end else begin
-            ram_req = (mstate == M_RAM); ram_we = |mem_wstrb; ram_addr = mem_addr[18:2]; ram_wdata = mem_wdata;
-            ram_wstrb = mem_wstrb;
+            ram_req = cm_req; ram_we = cm_we; ram_addr = cm_addr; ram_wdata = cm_wdata; ram_wstrb = cm_wstrb;
         end
     end
 
@@ -232,7 +269,7 @@ module soc #(
         if (rst) begin
             run <= 1'b0; ring_r <= {RING_AW{1'b0}}; load_base <= 17'd0; load_req <= 1'b0; load_pending <= 1'b0;
         end else begin
-            if (load_req && ram_ready) begin
+            if (load_req && ram_ready && host_ram) begin
                 load_req <= 1'b0;
                 if (!load_we) load_q <= ram_rdata;
             end

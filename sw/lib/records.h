@@ -1,0 +1,39 @@
+/* The pipeline's inputs as records: what the ESP-01S streams to the board's processor, and what the computer
+   records for a replay (tools/record_inputs.py writes the same bytes from the sources the Python reads).
+   Little-endian.  A record: u8 type, u8 0, u16 payload length, the payload.
+
+   Prices are integers in ten-thousandths of a dollar (dividends in millionths), strikes in thousandths (the OCC
+   symbol's), yields in ten-thousandths of a per cent: decimal text becomes an exact integer on the module, and the
+   board's double n / 10000.0 (a correctly rounded division) is the double Python's float() makes of the text. */
+#ifndef SW_LIB_RECORDS_H
+#define SW_LIB_RECORDS_H
+#include <stdint.h>
+
+enum {
+    REC_CYCLE = 1,      /* i64 now (UTC seconds) */
+    REC_CHAIN = 2,      /* char sym[8], i64 chain_now, i64 spot, i64 stock_bid, i64 stock_ask (0: none), u32 nquotes */
+    REC_QUOTES = 3,     /* rec_quote[] of the chain begun */
+    REC_STOCK = 5,      /* char sym[8], i64 price (0: none), i64 time */
+    REC_CLOSES = 6,     /* char sym[8], u16 n, then n x (i32 day, i64 close) */
+    REC_DIVS = 7,       /* char sym[8], u16 n, then n x (i32 ex_day, i64 amount in millionths) */
+    REC_CURVE = 8,      /* i32 day, u16 n, then n x (u16 tenor in days of a 365-day year x 1, i32 yield, or
+                           INT32_MIN: none) */
+    REC_CLOCK = 9,      /* u8 is_open, i64 next_open, i64 next_close */
+    REC_EVENT = 10,     /* char sym[8], i32 day, char note[24] */
+    REC_END = 15        /* the cycle's inputs are complete */
+};
+
+#define REC_NONE INT32_MIN
+
+typedef struct __attribute__((packed)) {
+    int32_t day;                /* the expiry date, days since 1970 */
+    int32_t strike_milli;
+    uint8_t call, root;         /* root 0: the underlying's own; else an adjusted option's */
+    int32_t bid, ask;           /* ten-thousandths of a dollar; 0: none */
+    uint32_t bid_size, ask_size, oi, volume;
+    int32_t last;               /* REC_NONE: none */
+    int32_t last_dt;            /* the last trade's time less chain_now, seconds; REC_NONE: none */
+} rec_quote;
+
+typedef struct __attribute__((packed)) { uint8_t type, zero; uint16_t len; } rec_head;
+#endif

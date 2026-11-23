@@ -61,15 +61,25 @@ The same chains through both versions:
 
 ## Phases
 
-0. **Foundations**: the processor in simulation (PicoRV32, an SRAM model, the bus master, a UART), a C
-   program driving an engine's solve and checked against the Python model; the SRAM's pins; one build
-   compiled with the processor (fit, timing).
-1. **The ESP-01S fetcher**: HTTPS on the module, measured (memory, time per chain). Flashing it needs SW1
-   up and KEY0 (`esp01s/README.md`).
-2. **The pipeline in C**: forwards and carry, European equivalents, the surface, the fits, the strategy's
-   logic; each function checked against its Python original on the same inputs.
-3. **The four builds** with the processor, stripped where needed; on the board.
-4. **The comparison**, and a report.
+0. **Foundations** (done): the processor in simulation and on the board, driving an engine as the host does.
+1. **A faster processor**: a double-precision floating-point unit beside PicoRV32 (custom instructions on its
+   coprocessor port, behind the compiler's own soft-float calls, so the C code stays plain C), a cache in front
+   of the SRAM and a fast on-chip RAM for the stack. The benchmark again.
+2. **The pipeline in C**, one code for two targets: built for this computer, it reads recorded inputs and drives
+   the board's engines over USB (fast to develop and to check against the Python, word for word); built for the
+   board's processor, the same code drives them on the register bus. Both use the same math library (exp, log,
+   erfc, ...), so the two builds compute the same bits. Lighter where the computer uses brute force (decided
+   23 November: "it is ok if the model is slightly less strong"): the early-exercise premiums by a closed-form
+   approximation instead of the 300-step trees, implied vols by Newton's method instead of bisection, a desk
+   surface of one SVI smile per expiry, fits with fewer evaluations. The strategy's own logic (candidates,
+   filters, caps, sizes, exits, orders, dry fills) as it is.
+3. **The ESP-01S fetcher**: HTTPS on the module (Cboe's chains, Alpaca's stock price, closes and dividends, the
+   Treasury's curve), the fields streamed to the processor as compact records. Flashing it needs SW1 up and
+   KEY0 (`esp01s/README.md`).
+4. **The four builds**, each with the processor, its floating-point unit and caches, stripped where needed;
+   all four models run on the board, one bitstream at a time.
+5. **The comparison**: the same recorded inputs through the computer's version and the board's; quality,
+   the strategy's numbers and orders, and time per cycle and per stage. A report.
 
 ## The processor's speed, measured
 
@@ -120,4 +130,28 @@ As the computer does it, that is many hours per cycle on this processor, against
   2.00 ms median, as without the processor); `host/cpu.py run` with the smoke test, the replay (22 words, none
   different, 370,107 cycles) and the benchmark gives exactly the RTL's results and cycle counts.
 
-Next: what to do about the processor's speed (above), then phase 1.
+**Phase 1 done, 23 November 2026**: the floating-point unit (rtl/soc/fpu.v, Berkeley HardFloat behind PicoRV32's
+coprocessor port; sw/fpu.c), an 8 KB cache in front of the SRAM (rtl/soc/sram_cache.v) and an 8 KB fast RAM for
+the stack (rtl/soc/scratch.v).
+
+- The unit against this computer's IEEE arithmetic: 70,154 vectors, every bit the same (`tb/run_soc.py --test fpu`:
+  every operation, the special cases, subnormals, infinities and NaNs).
+- The benchmark (cycles, from the RTL and the board alike):
+
+  | | soft float | with the unit and the caches |
+  |---|---|---|
+  | double add, multiply | 1,229, 2,865 | 55, 51 |
+  | divide, sqrt | 3,193, 12,921 | 106, 106 |
+  | exp, log, erfc | 48,931, 45,460, 54,689 | 2,341, 2,084, 1,915 |
+  | a Black-Scholes call | 232,501 (4.65 ms) | 8,760 (175 us) |
+
+- The build: 22,942 ALMs (79 %), 439 of 446 RAM blocks (98 %), 145 DSP blocks (97 %); timing met in all four
+  corners (worst setup slack 3.03 ns, hold 0.034 ns) once the unit was kept out of register retiming (the retimed
+  registers escaped its multicycle constraint).
+- On the board: board_check word for word; the processor's programs with exactly the RTL's cycle counts; and the
+  pipeline's carry, European equivalents and desk surface on a recorded AMC chain (sw/test_marks.c) give the same
+  bits as the same source built for this computer, in 23.1 s on the board (carry 5.2, equivalents 5.3, surface
+  12.6) against 3.7 ms here.
+
+Phase 2 begun: the PDE client (word for word the Python's), the carry and European equivalents (the Python's to
+rounding at the same tree steps), the SVI desk surface (sw/README.md).

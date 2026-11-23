@@ -163,10 +163,31 @@ set_instance_assignment -name SLEW_RATE 0 -to ESP_RST_n
 
 # >>> soc: the board's own processor (rtl/soc/, docs/all_on_board.md)
 set_global_assignment -name VERILOG_MACRO "WITH_SOC=1"
+set_global_assignment -name SEARCH_PATH ../rtl/third_party/hardfloat
+set_global_assignment -name SEARCH_PATH ../rtl/third_party/hardfloat/RISCV
 set_global_assignment -name VERILOG_FILE ../rtl/third_party/picorv32/picorv32.v
+set_global_assignment -name VERILOG_FILE ../rtl/third_party/hardfloat/HardFloat_primitives.v
+set_global_assignment -name VERILOG_FILE ../rtl/third_party/hardfloat/HardFloat_rawFN.v
+set_global_assignment -name VERILOG_FILE ../rtl/third_party/hardfloat/isSigNaNRecFN.v
+set_global_assignment -name VERILOG_FILE ../rtl/third_party/hardfloat/RISCV/HardFloat_specialize.v
+set_global_assignment -name VERILOG_FILE ../rtl/third_party/hardfloat/addRecFN.v
+set_global_assignment -name VERILOG_FILE ../rtl/third_party/hardfloat/mulRecFN.v
+set_global_assignment -name VERILOG_FILE ../rtl/third_party/hardfloat/divSqrtRecFN_small.v
+set_global_assignment -name VERILOG_FILE ../rtl/third_party/hardfloat/compareRecFN.v
+set_global_assignment -name VERILOG_FILE ../rtl/third_party/hardfloat/fNToRecFN.v
+set_global_assignment -name VERILOG_FILE ../rtl/third_party/hardfloat/recFNToFN.v
+set_global_assignment -name VERILOG_FILE ../rtl/third_party/hardfloat/iNToRecFN.v
+set_global_assignment -name VERILOG_FILE ../rtl/third_party/hardfloat/recFNToIN.v
+set_global_assignment -name VERILOG_FILE ../rtl/third_party/hardfloat/recFNToRecFN.v
+set_global_assignment -name VERILOG_FILE ../rtl/soc/fpu.v
 set_global_assignment -name VERILOG_FILE ../rtl/soc/soc.v
 set_global_assignment -name VERILOG_FILE ../rtl/soc/sram_ctrl.v
+set_global_assignment -name VERILOG_FILE ../rtl/soc/sram_cache.v
+set_global_assignment -name VERILOG_FILE ../rtl/soc/scratch.v
 set_global_assignment -name VERILOG_FILE ../rtl/soc/bus_arb.v
+# the floating-point unit's registers stay where they are: its results are taken on a multicycle path
+# (quartus/heston_c5g.sdc), which register retiming would move them off
+set_instance_assignment -name ADV_NETLIST_OPT_ALLOWED "NEVER ALLOW" -to "heston_top:u_top|soc:u_soc|fpu:u_fpu"
 # its SRAM, IS61WV25616BLL-10 (Terasic's C5G user manual, table 3-10: every pin 3.3 V)
 set_location_assignment PIN_B25  -to SRAM_A[0]
 set_location_assignment PIN_B26  -to SRAM_A[1]

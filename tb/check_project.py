@@ -148,8 +148,11 @@ def main():
         std = {m.group(1) for m in (re.fullmatch(r'set_instance_assignment -name IO_STANDARD "3\.3-V LVTTL" -to (\S+)', l)
                                     for l in soc) if m}
         check(std == set(SRAM_PINS), f"quartus/{rev}.qsf: not every SRAM pin is 3.3-V LVTTL")
-        others = [l for l in soc if not re.match(r"set_(global_assignment -name (VERILOG_FILE|VERILOG_MACRO)|"
-                                                 r"location_assignment|instance_assignment -name IO_STANDARD)", l)]
+        for m in re.findall(r"^set_global_assignment -name SEARCH_PATH (\S+)$", "\n".join(soc), re.M):
+            check(os.path.isdir(os.path.join(ROOT, "quartus", m)), f"quartus/{rev}.qsf: no directory {m}")
+        others = [l for l in soc if not re.match(r"set_(global_assignment -name (VERILOG_FILE|VERILOG_MACRO|SEARCH_PATH)|"
+                                                 r"location_assignment|instance_assignment -name (IO_STANDARD|"
+                                                 r"ADV_NETLIST_OPT_ALLOWED))", l)]
         check(not others, f"quartus/{rev}.qsf: unexpected lines in the processor's block: {others}")
 
     # defaults of the board wrapper = the Heston build
@@ -173,11 +176,16 @@ def main():
 
     # includes
     gen = {os.path.basename(p) for d in ("rtl/pde/gen", "rtl/pf/gen") for p in glob.glob(os.path.join(ROOT, d, "*"))}
+    hf = {os.path.basename(p) for d in ("rtl/third_party/hardfloat", "rtl/third_party/hardfloat/RISCV")
+          for p in glob.glob(os.path.join(ROOT, d, "*.vi"))}     # HardFloat's own (the processor's revisions only)
     n_inc = 0
     for f in sorted(rtl):
         for inc in re.findall(r'^\s*`include\s+"([^"]+)"', read(f), re.M):
             n_inc += 1
-            check(inc in gen, f"{f} includes {inc}, which model/gen_rtl.py does not write")
+            if f in soc_rtl:
+                check(inc in hf, f"{f} includes {inc}, which is not one of HardFloat's include files")
+            else:
+                check(inc in gen, f"{f} includes {inc}, which model/gen_rtl.py does not write")
     hexes = sorted(p for p in gen if p.endswith(".hex"))
     for h in hexes:
         check(h[:-4] + ".vh" in gen, f"{h} has no .vh twin")

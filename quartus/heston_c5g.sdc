@@ -32,3 +32,14 @@ if {[get_collection_size [get_ports -nowarn {SRAM_*}]] > 0} {
     set_false_path -to [get_ports {SRAM_*}]
     set_false_path -from [get_ports {SRAM_D[*]}]
 }
+
+# The board's own processor's floating-point unit (rtl/soc/fpu.v, only in the revisions with WITH_SOC): a result
+# is taken LAT + 1 = 4 clocks after the inputs and the operation are registered (and 4 after the divider's result
+# is), so those paths have 4 clocks; the hold check is the clock before.  The unit is kept out of register
+# retiming (its revisions' ADV_NETLIST_OPT_ALLOWED), so these are its own registers.
+if {[get_collection_size [get_registers -nowarn {*u_fpu|r_r[*]}]] > 0} {
+    set fpu_from [get_registers {*u_fpu|a_r* *u_fpu|b_r* *u_fpu|op_r* *u_fpu|ds_r*}]
+    set fpu_to [get_registers {*u_fpu|r_r* *u_fpu|pcpi_rd*}]
+    set_multicycle_path -setup -end -from $fpu_from -to $fpu_to 4
+    set_multicycle_path -hold -end -from $fpu_from -to $fpu_to 3
+}
