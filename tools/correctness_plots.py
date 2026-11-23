@@ -36,10 +36,10 @@ DOT = 8 * PX                # marker diameter, points
 
 THEMES = {
     "light": dict(surface="#fcfcfb", ink="#0b0b0b", ink2="#52514e", muted="#898781", grid="#e1e0d9",
-                  axis="#c3c2b7", s1="#2a78d6", s2="#eb6834", band="#e9e8e2",
+                  axis="#c3c2b7", s1="#2a78d6", s2="#eb6834", s3="#1baf7a", band="#e9e8e2",
                   ramp=["#86b6ef", "#5598e7", "#2a78d6", "#1c5cab", "#104281", "#0d366b"]),
     "dark": dict(surface="#1a1a19", ink="#f0efec", ink2="#c3c2b7", muted="#898781", grid="#2c2c2a",
-                 axis="#383835", s1="#3987e5", s2="#d95926", band="#2e2e2c",
+                 axis="#383835", s1="#3987e5", s2="#d95926", s3="#199e70", band="#2e2e2c",
                  ramp=["#184f95", "#1c5cab", "#2a78d6", "#5598e7", "#86b6ef", "#cde2fb"]),
 }
 
@@ -519,7 +519,8 @@ FIGURES = {
 
 
 def main(only=None):
-    for name, fn in FIGURES.items():
+    import correctness_plots_more
+    for name, fn in {**FIGURES, **correctness_plots_more.FIGURES}.items():
         if only and name not in only:
             continue
         for theme, th in THEMES.items():

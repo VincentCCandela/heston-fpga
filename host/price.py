@@ -140,6 +140,9 @@ def one_round(args, cl, info, model, start, round_no, out=print):
         if d.size:
             out(f"  {model.capitalize()} against the desk's marks: rms {np.sqrt(np.mean(d * d)):.2f} vol points over the "
                 f"same options")
+    chk = pricing.reference_free(table)
+    out("  reference-free (no closed form, no market): " + chk.summary()
+        + ("" if chk.clean() else "\n  WARNING: " + "; ".join(chk.problems())))
     if table.clamped or res.clamped:
         out("  WARNING: the engine reported a fixed-point limit; these prices are not to be trusted")
     if not args.quiet:

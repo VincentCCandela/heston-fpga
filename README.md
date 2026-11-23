@@ -338,6 +338,87 @@ to the last bit and its forward to 8.4e-7, the chain's 433 prices break no
 static-arbitrage bound, and rough Bergomi's forward averages to 1 within 2.3
 standard errors at every expiry.
 
+**More checks, most of them needing no reference at all** (23 November, each
+on its build: `tools/correctness.py pde-more`, `lsv-more` and `rb-more` write
+`docs/correctness/*_more.json` and `lsv_hedging.json.gz`, and `plot` draws the
+figures below):
+
+| what | checked against | result |
+|---|---|---|
+| every engine's prices, computed twice | themselves at twice the time steps; the PDE engine's on its other grid | PDE: the two grids differ by about the worse one's error (1.5 vol points at one day, where it is 1.9); twice the steps moves the short grid's one-day prices by 0.35 and halves their error (0.63 to 0.29). LSV: at most 0.03 vol points. Rough Bergomi at H 0.01: 0.64 at the median, beyond the Monte Carlo noise for 236 of 255 quotes, so there the time step is the main error |
+| the PDE engine's prices | the same prices from the mirrored solve (put-call symmetry) | within 0.04 vol points to a month out, at most 0.37 |
+| the PDE engine's smiles | the models' expected variance, a one-line formula | 0.06 to 0.64 % above it (closed-form prices on the same strikes: within 0.04 %) |
+| Heston and Bates chains fitted on the board | static arbitrage, which `host/price.py` and `host/live.py` now check for every chain they price | no violation in BTC's 866 and ETH's 720 prices under either model |
+| greeks | vega from the engine against two solves; gamma's finite differences on the board against float64; LSV's at three bumps | vega within 1e-3 (9e-5 at the median); the fixed point's rounding shows in gamma only below bumps of 1e-3, the host's smallest; LSV's gamma the same at every bump narrower than the expiry's own spread |
+| LSV's American prices | bounds that hold in any model | 168 SPY options under four carries: no premium below -4e-11 and no price more than 4e-8 below the exercise value; where the premium must be 0 (calls without dividends, anything at zero rates), at most 0.07 basis points |
+| LSV's final marginals | the desk surface's expected variance over the strikes its quotes cover | within 0.05 % (further out the surface's extrapolated wings add up to 4 % a year out) |
+| rough Bergomi | what the model fixes: the standard error's fall with paths, the skew's power law, the expected variance, the random draws, the rough driver | slope -0.545 against -0.5; skew slopes -0.44, -0.40, -0.20 against H - 1/2 = -0.45, -0.40, -0.20; the expected variance within 0.2 % at vol of vol 1.0 (1.2 % short at 1.9, the heavy tail); draws with variance 1.0012 and kurtosis 2.998, no correlation beyond 2 standard errors; the driver's variance as t^2H, exponents within 0.003 |
+| the particle filter | its own predictive distribution, on the 4 October bars | it fails, under the default model and a calmer one: PIT not uniform and squared returns correlated (p < 0.01); most returns smaller than it expects, a few far larger. No degenerate step |
+| the models, not the arithmetic | data they were not fitted to | delta hedging over 5 minutes across 93 recorded cycles: Black-Scholes at Deribit's mark leaves 1.58 % of the P&L variance, LSV 1.63 % (sticky strike) to 2.61 % (its own dynamics). Fits carried forward up to 18 hours: up to 0.7 (Heston) and 1.1 (Bates) vol points worse than fits made there |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/correctness/refinement-dark.png">
+  <img alt="Error bars without a reference: each engine's prices computed twice" src="docs/correctness/refinement.png">
+</picture>
+
+Each price computed twice, at two resolutions: the gap is an error bar that
+needs no closed form. On the PDE engine it tracks the closed form's verdict;
+on rough Bergomi at H 0.01 it shows the time step, not the paths, limiting
+the accuracy.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/correctness/pde_identities-dark.png">
+  <img alt="The PDE engine against identities of its models: put-call symmetry, expected variance, static arbitrage" src="docs/correctness/pde_identities.png">
+</picture>
+
+Identities that hold whatever the price: two solves that must give the same
+price, smiles that must integrate to the model's expected variance, and fitted
+chains free of static arbitrage.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/correctness/greeks-dark.png">
+  <img alt="Greeks two ways: vega against two solves, gamma against the bump, LSV's gamma at three bumps" src="docs/correctness/greeks.png">
+</picture>
+
+The greeks two ways: the engine's vega against bumped solves, and where the
+fixed point starts to show in a finite-difference gamma.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/correctness/american_bounds-dark.png">
+  <img alt="American options: early-exercise premiums under four carries" src="docs/correctness/american_bounds.png">
+</picture>
+
+American prices against bounds no model can break: positive premiums where
+theory allows them, zero within 0.07 basis points where it does not.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/correctness/filter_calibration-dark.png">
+  <img alt="The particle filter's calibration: PIT histogram, standardised returns, autocorrelation of their squares" src="docs/correctness/filter_calibration.png">
+</picture>
+
+The particle filter scored by its own forecasts: on the recorded morning it is
+not calibrated. Its arithmetic is the simulator's, bit for bit, so the fault is
+most likely the model it is given: no jumps, and volatility that moves too
+slowly for those minutes.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/correctness/monte_carlo-dark.png">
+  <img alt="Monte Carlo health: standard error against paths, the skew's power law, the rough driver, the random draws, the expected variance" src="docs/correctness/monte_carlo.png">
+</picture>
+
+Rough Bergomi against what its model fixes: the noise falls as one over the
+square root of the paths, the skew carries the roughness H, the draws are
+normal and independent, and the prices integrate to the forward variance curve.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/correctness/model_quality-dark.png">
+  <img alt="The models on data they were not fitted to: delta hedging, fits carried forward in time" src="docs/correctness/model_quality.png">
+</picture>
+
+How good the models are, not the arithmetic: on these two days LSV's deltas
+hedge no better than Black-Scholes at Deribit's marks (valued at those same
+marks), and a fit carried forward a few hours costs up to a vol point.
+
 ## Getting started on Ubuntu 24.04
 
     ./host/setup_ubuntu.sh --check     # what is installed, what is missing; changes nothing
@@ -1110,7 +1191,8 @@ a free shape per expiry, which the computer fits next to the engines
     tools/      spread.py: runs a long job with its busy threads moved from core to core
                 jitter.py: the engines' timing stability, on the board and on the computer;
                 cjobs.c, cjobs.py: its jobs in C
-                correctness.py, correctness_plots.py: the figures of Correctness, their data from the board
+                correctness.py, correctness_plots.py: the figures of Correctness, their data from the board;
+                correctness_more.py, correctness_plots_more.py: the further checks (pde-more, lsv-more, rb-more)
     docs/       design.md: how everything works, register maps, what the tests cover;
                 test_report.txt: the last full regression; size_estimates.txt: the Yosys numbers;
                 pin_layouts.html: the ESP-01S's wiring to the board's header JP9;

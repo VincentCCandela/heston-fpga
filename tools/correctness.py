@@ -244,18 +244,23 @@ def cmd_rb(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("pde", "lsv", "rb"):
-        s = sub.add_parser(name)
+    for name in ("pde", "lsv", "rb", "pde-more", "lsv-more", "rb-more"):
+        s = sub.add_parser(name, help="tools/correctness_more.py" if name.endswith("-more") else None)
         s.add_argument("--port", default="auto", help="auto, a serial port, tcp:HOST[:PORT], or sim")
         if name == "rb":
             s.add_argument("--paths", type=int, default=0, help="paths per solve (default 262 144 on the board)")
             s.add_argument("--replicates", type=int, default=6)
+        if name in ("pde-more", "rb-more"):
+            s.add_argument("--only", default="", help="variance: redo only that part, into the saved JSON")
     s = sub.add_parser("plot")
     s.add_argument("--only", default="", help="comma-separated figure names")
     a = ap.parse_args()
     if a.cmd == "plot":
         import correctness_plots
         return correctness_plots.main(a.only.split(",") if a.only else None)
+    if a.cmd.endswith("-more"):
+        import correctness_more
+        return getattr(correctness_more, "cmd_" + a.cmd.replace("-more", "_more"))(a)
     {"pde": cmd_pde, "lsv": cmd_lsv, "rb": cmd_rb}[a.cmd](a)
 
 

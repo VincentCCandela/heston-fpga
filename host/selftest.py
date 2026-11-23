@@ -1525,6 +1525,18 @@ def test_greeks(link_b):
           f"{len(d_err)} options in {te.solves} solve: delta within {d_err.max():.4f}, gamma within {np.median(g_rel) * 100:.2f} % "
           f"at the median and {g_rel.max() * 100:.1f} % at worst")
 
+    # the static-arbitrage checks price.py and live.py print (pricing.reference_free): clean on the engine's prices
+    # and the closed form's, and a price pushed up by 0.002 of the forward caught
+    ce, cc = pricing.reference_free(te), pricing.reference_free(tc)
+    spiked = copy.deepcopy(te)
+    first = [o for o in spiked.options if abs(o.days - spiked.options[0].days) < 1e-9]
+    first.sort(key=lambda o: o.x)
+    first[len(first) // 2].model += 0.002
+    cb = pricing.reference_free(spiked)
+    check("greeks: static arbitrage of the engine's priced chain (pricing.reference_free): none, and a spike is caught",
+          ce.clean() and cc.clean() and not cb.clean() and ce.quotes == len(te.options),
+          f"engine: {ce.summary()}; with the spike: {'; '.join(cb.problems())}")
+
     errs = []
     for F, K, T, sg, call in ((85000.0, 80000.0, 0.05, 0.6, True), (85000.0, 92000.0, 0.5, 0.45, False),
                               (85000.0, 85000.0, 2 / 365, 0.35, True)):

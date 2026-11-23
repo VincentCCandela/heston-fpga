@@ -230,6 +230,21 @@ def price_rows(cl, rows: Sequence[OptionRow], now: dt.datetime, params: dict, ex
     return PriceTable(now=now, options=out, solves=solves, cycles=cycles, clamped=clamped, skipped=len(rows) - len(sel))
 
 
+def reference_free(table: PriceTable, tol: float = 1e-6):
+    """The engine's prices checked against nothing but themselves (hestonfpga/reference_free.py): static arbitrage
+    expiry by expiry (price bounds, call spreads, butterflies, put-call parity) and across expiries (calendar
+    spreads), in units of the forward, beyond tol.  A ChainChecks: .clean(), .summary(), .problems()."""
+    from . import reference_free as rfree
+    by: dict = {}
+    for o in table.options:
+        if math.isfinite(o.model):
+            by.setdefault(round(o.days, 9), []).append(o)
+    days = sorted(by)
+    return rfree.chain([d / 365.0 for d in days], [np.array([-o.x for o in by[d]]) for d in days],
+                       [np.array([o.model for o in by[d]]) for d in days],
+                       [np.array([o.is_call for o in by[d]]) for d in days], tol=tol)
+
+
 def black_greeks(F: float, K: float, T: float, sigma: float, is_call: bool):
     """Black-76 on the forward, per one unit of the underlying, in USD: delta, gamma (per USD), vega (per unit of
     vol) and theta (per year of calendar time, the vol held)."""

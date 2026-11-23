@@ -156,9 +156,11 @@ class Runner:
                 f"snapshot {now.isoformat(timespec='seconds')}, model {self.args.model}: "
                 + ", ".join(f"{k} {pricing.fmt_param(v)}" for k, v in res.params.items())])
             self.n_priced = len(table.options)
+            chk = pricing.reference_free(table)
             print(f"             {len(table.options)} options priced in {table.solves} more "
                   f"solve{'s' if table.solves != 1 else ''}: model IV against market IV rms {table.rms_vol():.2f} "
-                  f"vol points -> {self.args.prices}")
+                  f"vol points -> {self.args.prices}; "
+                  + ("no static arbitrage" if chk.clean() else "WARNING, static arbitrage: " + "; ".join(chk.problems())))
         if self.args.history:
             self.saver.append(self.args.history, pricing.history_line(now, res, len(cs), table),
                               header=pricing.HISTORY_HEADER)
