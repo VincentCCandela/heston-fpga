@@ -301,6 +301,29 @@ build: it reads only the top registers):
 The USB path is checked with SW0 down and the same board checks without
 `--port`.
 
+## The board's fetcher (branch all-on-board)
+
+In the board-only experiment (`docs/all_on_board.md`) the board's own processor runs the strategy and the module
+fetches what it needs: written with
+
+    python3 esp01s/scripts/flash.py --ssid "YourNetwork" --fetch SOFI,F,AMC,INTC,PFE,T [--every 15]
+
+the module reads, every 15 minutes while Alpaca's clock says the market is open, the clock, the Treasury's par
+yield curve and, per symbol, the stock's snapshot, its daily bars, its cash dividends and its option chain - the
+sources the computer's strategy reads (Cboe's free feed refused requests from here on 23 November) - and sends
+them to the board's processor as the records `sw/lib/records.h` describes, no faster than the processor asks for
+them (it sends `K` and a count when its 1 KB receive buffer has room; `sw/plat_board.c`). The chain streams as it
+arrives: the module never holds more of it than a record. The Alpaca keys come from `~/.config/lsv/alpaca.env`
+(or `ALPACA_KEY_ID`, `ALPACA_SECRET_KEY`) and go only into the settings partition and the requests' headers;
+neither `flash.py` nor the module prints them. Every server's certificate is checked against ISRG's roots
+(`main/isrg_roots.h`). A TCP client still takes the link over: the fetcher pauses until it leaves.
+
+What has been checked: the parsers and the records on the PC (`esp01s/test/test_feeds.py`: a 752-option chain
+fed in chunks of 1, 7 and 4096 bytes gives the Python's quotes byte for byte; the stock, the clock, the bars, the
+dividends, the curve; 939 decimal roundings); the settings (`run_tests.py`, and a round trip of `--fetch`'s); the
+firmware builds. Not yet: the module flashed and fetching live (SW1 up and KEY0 to flash it, *Flashing the
+module*), and the board's processor reading from it.
+
 ## How it works
 
 - **The byte stream is untouched.** The module does not look at the
