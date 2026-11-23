@@ -285,6 +285,7 @@ int cycle_run(strategy_t *s, st_price_fn price, void *pctx) {
             int64_t cnow, spot, sb, sa;
             if (h.len != 40 || rd(sym, 8) || rd(&cnow, 8) || rd(&spot, 8) || rd(&sb, 8) || rd(&sa, 8)) return -1;
             if (!have_chain || !streamed) break;
+            if (!spot) { have_chain = 0; streamed = 0; break; }     /* the module could not finish it: no book */
             if (cnow) ch.now = cnow;
             if (spot) ch.spot = spot / 10000.0;
             ch.stock_bid = sb ? sb / 10000.0 : M_NAN;

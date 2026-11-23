@@ -196,7 +196,12 @@ static void clock_scalar(void *ctx, struct jstream *js, const char *t, int len, 
     if (js->depth != 1) return;
     const char *f = js_key(js, 0);
     if (eq(f, "is_open")) c->is_open = kind == JS_LITERAL && t[0] == 't';
-    else if (eq(f, "timestamp")) parse_iso(t, len, &c->now);
+    else if (eq(f, "timestamp")) {
+        if (!parse_iso(t, len, &c->now) && len >= 6 && (t[len - 6] == '+' || t[len - 6] == '-') && t[len - 3] == ':') {
+            int32_t off = ((t[len - 5] - '0') * 10 + (t[len - 4] - '0')) * 3600 + ((t[len - 2] - '0') * 10 + (t[len - 1] - '0')) * 60;
+            c->utc_offset = t[len - 6] == '-' ? -off : off;
+        }
+    }
     else if (eq(f, "next_open")) parse_iso(t, len, &c->next_open);
     else if (eq(f, "next_close")) parse_iso(t, len, &c->next_close);
 }

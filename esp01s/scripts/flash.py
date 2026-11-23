@@ -52,9 +52,34 @@ SETTINGS_SIZE = 4096
 DEFAULT_HOST, DEFAULT_PORT = "hft-c5g", 8266
 
 
-def settings_image(ssid: str, psk: str, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> bytes:
+ALPACA_ENV = os.path.expanduser("~/.config/lsv/alpaca.env")
+
+
+def alpaca_keys():
+    """The Alpaca keys as lsv/host/lsvfpga/alpaca.py reads them: the file's KEY=VALUE lines, then the
+    environment's over them.  Never printed."""
+    cfg = {}
+    if os.path.exists(ALPACA_ENV):
+        if os.stat(ALPACA_ENV).st_mode & 0o077:
+            sys.exit(f"{ALPACA_ENV} can be read by others: chmod 600 {ALPACA_ENV}")
+        with open(ALPACA_ENV) as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, v = line.split("=", 1)
+                    cfg[k.strip()] = v.strip()
+    for k in ("ALPACA_KEY_ID", "ALPACA_SECRET_KEY"):
+        if os.environ.get(k):
+            cfg[k] = os.environ[k]
+    if not cfg.get("ALPACA_KEY_ID") or not cfg.get("ALPACA_SECRET_KEY"):
+        sys.exit(f"--fetch needs the Alpaca keys: ALPACA_KEY_ID and ALPACA_SECRET_KEY in {ALPACA_ENV} or the "
+                 "environment")
+    return cfg["ALPACA_KEY_ID"], cfg["ALPACA_SECRET_KEY"]
+
+
+def settings_image(ssid: str, psk: str, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, fetch=None) -> bytes:
     """The settings partition (esp01s/main/config.h); raises ValueError for
-    values the module would refuse."""
+    values the module would refuse.  fetch: (symbols, minutes, key, secret) for the board's fetcher."""
     s = ssid.encode("utf-8")
     if not 1 <= len(s) <= 32 or b"\n" in s or b"\0" in s:
         raise ValueError("the network name must be 1 to 32 bytes, without a newline")
@@ -66,8 +91,20 @@ def settings_image(ssid: str, psk: str, host: str = DEFAULT_HOST, port: int = DE
         raise ValueError("the name must be 1 to 31 of a-z, 0-9 and '-', not starting or ending with '-'")
     if not 1 <= port <= 65535 or port == 80:
         raise ValueError("the link port must be 1 to 65535, and not 80 (the status page)")
+    extra = b""
+    if fetch is not None:
+        syms, every, key, secret = fetch
+        if not 1 <= len(syms) <= 6 or not all(re.fullmatch(r"[A-Z.]{1,7}", x) for x in syms):
+            raise ValueError("--fetch: 1 to 6 symbols of 1 to 7 capital letters, comma-separated")
+        if not 1 <= every <= 240:
+            raise ValueError("--every: 1 to 240 minutes")
+        for name, v, n in (("key", key, 64), ("secret", secret, 96)):
+            if not 1 <= len(v) <= n or not all(32 < ord(c) < 127 for c in v):
+                raise ValueError(f"the Alpaca {name} is not 1 to {n} printable characters")
+        extra = (b"fetch=1\nevery=" + str(every).encode() + b"\nsymbols=" + ",".join(syms).encode() + b"\napca_key="
+                 + key.encode() + b"\napca_secret=" + secret.encode() + b"\n")
     text = b"HFTCFG 1\nssid=" + s + b"\npsk=" + psk.encode("ascii") + b"\nhost=" + host.encode() \
-        + b"\nport=" + str(port).encode() + b"\nend\n\0"
+        + b"\nport=" + str(port).encode() + b"\n" + extra + b"end\n\0"
     return text + b"\xff" * (SETTINGS_SIZE - len(text))
 
 
@@ -152,6 +189,10 @@ def main():
     ap.add_argument("--open-network", action="store_true", help="the network has no password")
     ap.add_argument("--host", default=DEFAULT_HOST, help=f"the module's name: <name>.local (default {DEFAULT_HOST})")
     ap.add_argument("--link-port", type=int, default=DEFAULT_PORT, help=f"TCP port of the link (default {DEFAULT_PORT})")
+    ap.add_argument("--fetch", metavar="SYMBOLS", help="the board's fetcher (docs/all_on_board.md): these underlyings, "
+                    "comma-separated (SOFI,F,AMC,INTC,PFE,T), every --every minutes while the market is open; the "
+                    f"Alpaca keys from {ALPACA_ENV} or the environment (never shown)")
+    ap.add_argument("--every", type=int, default=15, help="the fetcher's minutes between cycles (default 15)")
     what = ap.add_mutually_exclusive_group()
     what.add_argument("--settings-only", action="store_true", help="write only the settings")
     what.add_argument("--firmware-only", action="store_true", help="write only the firmware, keep the settings")
@@ -180,8 +221,12 @@ def main():
                 psk = args.password if args.password is not None else os.environ.get("HFT_WIFI_PASSWORD")
                 if psk is None:
                     psk = "" if args.dry_run else getpass.getpass(f"password of {args.ssid!r} (not shown): ")
+            fetch = None
+            if args.fetch:
+                key, secret = alpaca_keys()
+                fetch = ([x.strip().upper() for x in args.fetch.split(",") if x.strip()], args.every, key, secret)
             try:
-                img = settings_image(args.ssid, psk, args.host, args.link_port)
+                img = settings_image(args.ssid, psk, args.host, args.link_port, fetch)
             except ValueError as e:
                 sys.exit(f"settings: {e}")
             off, size = parts["hftcfg"]
@@ -189,7 +234,9 @@ def main():
             temps.append(tmp)
             with os.fdopen(fd, "wb") as f:
                 f.write(img)
-            writes.append((off, tmp, f"settings: network {args.ssid!r}, name {args.host}, port {args.link_port}"))
+            writes.append((off, tmp, f"settings: network {args.ssid!r}, name {args.host}, port {args.link_port}"
+                           + (f"; fetching {','.join(fetch[0])} every {fetch[1]} min (the Alpaca keys: not shown)"
+                              if fetch else "")))
         if not args.settings_only and not args.firmware_only:
             # a fresh nvs, so that nothing a previous firmware left there (an AT firmware, say) gets read
             off, size = parts["nvs"]

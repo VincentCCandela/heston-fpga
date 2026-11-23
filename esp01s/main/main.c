@@ -214,6 +214,7 @@ void app_main(void)
     ESP_LOGI(TAG, "settings: network \"%s\", name %s, link port %u", g_ssid, g_host, g_port);
     start_wifi();                         /* also starts the TCP/IP stack, which the relay's sockets need */
     relay_start(g_port);
+    fetch_start(&cfg);                    /* with fetch=1: the board's inputs, while no client has the link */
     status_start();
     xTaskCreate(indicator_task, "led", 1536, NULL, 2, NULL);
 }

@@ -31,6 +31,7 @@ int hft_config_parse(const char *buf, size_t len, struct hft_config *out, const 
     memset(out, 0, sizeof *out);
     strcpy(out->host, "hft-c5g");
     out->port = 8266;
+    out->every = 15;
 
     if (len >= 1 && (unsigned char)buf[0] == 0xFF) {
         *why = "the settings partition is empty (esp01s/scripts/flash.py --ssid writes it)";
@@ -60,7 +61,57 @@ int hft_config_parse(const char *buf, size_t len, struct hft_config *out, const 
         if (eq != NULL) {
             size_t klen = (size_t)(eq - p), vlen = n - klen - 1;
             const char *v = eq + 1;
-            if (klen == 4 && memcmp(p, "ssid", 4) == 0) {
+            if (klen == 5 && memcmp(p, "fetch", 5) == 0) {
+                out->fetch = vlen == 1 && v[0] == '1';
+            } else if (klen == 5 && memcmp(p, "every", 5) == 0) {
+                unsigned m = 0;
+                for (size_t i = 0; i < vlen; i++) {
+                    if (v[i] < '0' || v[i] > '9' || m > 1000) { m = 0; break; }
+                    m = m * 10 + (unsigned)(v[i] - '0');
+                }
+                if (m < 1 || m > 240) {
+                    *why = "every must be 1 to 240 minutes";
+                    return -1;
+                }
+                out->every = (uint16_t)m;
+            } else if (klen == 7 && memcmp(p, "symbols", 7) == 0) {
+                out->nsym = 0;
+                size_t a = 0;
+                while (a <= vlen) {
+                    size_t b = a;
+                    while (b < vlen && v[b] != ',') b++;
+                    size_t sl = b - a;
+                    if (sl < 1 || sl > 7 || out->nsym == HFT_SYMBOLS) {
+                        *why = "symbols: 1 to 6 of 1 to 7 letters, comma-separated";
+                        return -1;
+                    }
+                    for (size_t i = 0; i < sl; i++) {
+                        char c = v[a + i];
+                        if (!((c >= 'A' && c <= 'Z') || c == '.')) {
+                            *why = "symbols: capital letters";
+                            return -1;
+                        }
+                    }
+                    memcpy(out->sym[out->nsym], v + a, sl);
+                    out->sym[out->nsym][sl] = '\0';
+                    out->nsym++;
+                    a = b + 1;
+                }
+            } else if (klen == 8 && memcmp(p, "apca_key", 8) == 0) {
+                if (vlen < 1 || vlen > 64) {
+                    *why = "apca_key must be 1 to 64 characters";
+                    return -1;
+                }
+                memcpy(out->apca_key, v, vlen);
+                out->apca_key[vlen] = '\0';
+            } else if (klen == 11 && memcmp(p, "apca_secret", 11) == 0) {
+                if (vlen < 1 || vlen > 96) {
+                    *why = "apca_secret must be 1 to 96 characters";
+                    return -1;
+                }
+                memcpy(out->apca_secret, v, vlen);
+                out->apca_secret[vlen] = '\0';
+            } else if (klen == 4 && memcmp(p, "ssid", 4) == 0) {
                 if (vlen < 1 || vlen > 32) {
                     *why = "ssid must be 1 to 32 bytes";
                     return -1;

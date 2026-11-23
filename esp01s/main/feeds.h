@@ -87,6 +87,7 @@ struct clock_rd {
     struct jstream js;
     int is_open;
     int64_t now, next_open, next_close;     /* UTC seconds; 0: none */
+    int32_t utc_offset;                     /* New York's, from the timestamp's offset (-14400 or -18000 s) */
 };
 void clock_rd_init(struct clock_rd *c);
 int  clock_rd_feed(struct clock_rd *c, const char *p, int n);

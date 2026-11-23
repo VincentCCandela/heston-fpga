@@ -15,7 +15,8 @@ enum {
     REC_QUOTES = 3,     /* rec_quote[] of the chain begun */
     REC_CHAIN_END = 4,  /* char sym[8], i64 chain_now, i64 spot, i64 stock_bid, i64 stock_ask (0: none): a chain sent
                            with nquotes REC_STREAMED ends here, with its moment and stock as they turned out (the
-                           ESP-01S streams the quotes as they arrive: esp01s/main/fetch.c) */
+                           ESP-01S streams the quotes as they arrive: esp01s/main/fetch.c); spot 0:
+                           the module could not finish the chain, and the symbol has no book this cycle */
     REC_STOCK = 5,      /* char sym[8], i64 price (0: none), i64 time */
     REC_CLOSES = 6,     /* char sym[8], u16 n, then n x (i32 day, i64 close) */
     REC_DIVS = 7,       /* char sym[8], u16 n, then n x (i32 ex_day, i64 amount in millionths) */

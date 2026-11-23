@@ -73,6 +73,15 @@ void   logring_init(void);
 size_t logring_copy(char *dst, size_t cap);     /* the log so far, oldest line first */
 void   logring_pump(void);                      /* send what the console has not had yet, if it may */
 
+/* ---- fetch.c: the board's fetcher (fetch=1 in the settings; docs/all_on_board.md) ------------- */
+struct hft_config;
+void fetch_start(const struct hft_config *cfg);
+struct fetch_state {
+    uint32_t cycles, errors, bytes;             /* cycles sent, requests that failed, bytes to the board */
+    uint32_t last_start;                        /* the last cycle's moment (UTC seconds) */
+};
+extern struct fetch_state g_fetch;
+
 /* ---- main.c ---------------------------------------------------------------------------------- */
 enum wifi_state { WIFI_NO_CONFIG, WIFI_JOINING, WIFI_REFUSED, WIFI_UP };
 extern volatile enum wifi_state g_wifi;
