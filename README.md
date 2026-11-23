@@ -237,6 +237,22 @@ condition, with medians, percentiles and the slowest runs:
 the report: [docs/jitter_report.txt](docs/jitter_report.txt); the samples:
 `jitter_runs/`.
 
+## Correctness: how the results are checked
+
+Every engine is checked against a bit-accurate integer model of itself, on the
+board and, down to every bit of the RTL, in simulation; the models in turn
+against float64, the closed forms, Monte Carlo and the market:
+
+| what | against | result | the record |
+|---|---|---|---|
+| the board, every build | the bit-accurate simulator: `host/board_check.py`, `rbergomi/host/board_check_rb.py`, `lsv/host/board_check_lsv.py` | every price, status word and clock count identical: Heston and Bates solves on both grids, 600 filter observations, both engines at once; 17 rough Bergomi solves; 33 LSV marches and 16 backward (American) ones | [docs/board_report.txt](docs/board_report.txt), [rbergomi/docs/board_report.txt](rbergomi/docs/board_report.txt), [lsv/docs/board_report.txt](lsv/docs/board_report.txt) |
+| the RTL | the integer models: `tb/run_all.py`, `rbergomi/tb/run_all.py`, `lsv/tb/run_all.py` | bit for bit: every table word, the field after every segment, every particle and histogram word, every reply byte at the serial pins, the clock counters | [docs/test_report.txt](docs/test_report.txt), [rbergomi/docs/test_report.txt](rbergomi/docs/test_report.txt), [lsv/docs/test_report.txt](lsv/docs/test_report.txt) |
+| the integer models | float64 | the PDE engine within 2e-6 in price, LSV within 2e-7; rough Bergomi against float64, an exact (Cholesky) simulation and Black-Scholes | `docs/design.md`, `lsv/README.md`, `rbergomi/README.md` |
+| the PDE engine | the closed-form Heston and Bates prices | at worst 0.1 to 0.7 vol points on the short grid, up to 2.4 on the wide grid a day out (*Numbers*) | `docs/design.md` |
+| LSV | a Monte Carlo of the same model; the desk's marks | knock-outs within 0.0002 of the forward, no-touch probabilities within 0.001 to 0.003; the desk's marks repriced to 0.021 to 0.027 vol points rms | `lsv/docs/products_validation.txt`, `lsv/README.md` |
+| LSV and rough Bergomi prices | nothing: no model, no market (`host/hestonfpga/reference_free.py`) | no static arbitrage; LSV's marginals exact in mass and E[e^x] = 1; rough Bergomi's E[F_T/F_0] = 1 within its standard errors | *Checks that need no reference* (*Status*) |
+| the computer's C jobs (*Timing*) | the float64 models: `tools/cjobs.py` | within 1e-15 | [docs/jitter_report.txt](docs/jitter_report.txt) |
+
 ## Getting started on Ubuntu 24.04
 
     ./host/setup_ubuntu.sh --check     # what is installed, what is missing; changes nothing

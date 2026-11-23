@@ -1,0 +1,57 @@
+python3 host/board_check.py --port tcp:hft-c5g.local
+2026-11-23 00:42 UTC, the Terasic C5G through its ESP-01S over Wi-Fi (tcp:hft-c5g.local), programmed with quartus/output_files/bates_c5g.sof (checksum 0x0B4A15C6)
+
+board on tcp:hft-c5g.local (Wi-Fi, through the ESP-01S), Bates build: clock 50 MHz, PDE grid 128 x 64 (2 x profiles), jump unit with 32 lanes, particle filter 2 x 1024 particles with jumps (exchange 128, bursts of up to 1024 observations)
+  ok   Heston solve 1, wide grid: prices: 43 values identical
+  ok   Heston solve 1, wide grid: v0-derivatives: 43 values identical
+  ok   Heston solve 1, wide grid: status, cycles: 2 values identical
+  ok   Heston solve 2, wide grid: prices: 43 values identical
+  ok   Heston solve 2, wide grid: v0-derivatives: 43 values identical
+  ok   Heston solve 2, wide grid: status, cycles: 2 values identical
+  ok   Heston solve 3, wide grid: prices: 43 values identical
+  ok   Heston solve 3, wide grid: v0-derivatives: 43 values identical
+  ok   Heston solve 3, wide grid: status, cycles: 2 values identical
+  ok   Heston solve 1, short grid: prices: 55 values identical
+  ok   Heston solve 1, short grid: v0-derivatives: 55 values identical
+  ok   Heston solve 1, short grid: status, cycles: 2 values identical
+  ok   Heston solve 2, short grid: prices: 55 values identical
+  ok   Heston solve 2, short grid: v0-derivatives: 55 values identical
+  ok   Heston solve 2, short grid: status, cycles: 2 values identical
+  ok   Bates solve 1, short grid: prices: 55 values identical
+  ok   Bates solve 1, short grid: v0-derivatives: 55 values identical
+  ok   Bates solve 1, short grid: status, cycles: 2 values identical
+  ok   Bates solve 2, short grid: prices: 55 values identical
+  ok   Bates solve 2, short grid: v0-derivatives: 55 values identical
+  ok   Bates solve 2, short grid: status, cycles: 2 values identical
+  ok   Bates solve 3, short grid: prices: 55 values identical
+  ok   Bates solve 3, short grid: v0-derivatives: 55 values identical
+  ok   Bates solve 3, short grid: status, cycles: 2 values identical
+  ok   Bates solve, an intensity per expiry interval, short grid: prices: 55 values identical
+  ok   Bates solve, an intensity per expiry interval, short grid: v0-derivatives: 55 values identical
+  ok   Bates solve, an intensity per expiry interval, short grid: status, cycles: 2 values identical
+  ok   Bates solve, a jump law per expiry interval, short grid: prices: 55 values identical
+  ok   Bates solve, a jump law per expiry interval, short grid: v0-derivatives: 55 values identical
+  ok   Bates solve, a jump law per expiry interval, short grid: status, cycles: 2 values identical
+  ok   Bates solve, one law after it, short grid: prices: 55 values identical
+  ok   Bates solve, one law after it, short grid: v0-derivatives: 55 values identical
+  ok   Bates solve, one law after it, short grid: status, cycles: 2 values identical
+  ok   Heston solve after Bates, short grid: prices: 55 values identical
+  ok   Heston solve after Bates, short grid: v0-derivatives: 55 values identical
+  ok   Heston solve after Bates, short grid: status, cycles: 2 values identical
+  ok   filter: variance estimates: 300 values identical
+  ok   filter: posterior spread: 300 values identical
+  ok   filter: cycles, degenerate steps: 2 values identical
+  ok   filter with jumps: variance estimates: 300 values identical
+  ok   filter with jumps: posterior spread: 300 values identical
+  ok   filter with jumps: cycles, degenerate steps: 2 values identical
+  ok   both at once: variance estimates, one observation at a time: 120 values identical
+  ok   both at once: solve 1, prices and v0-derivatives: 86 values identical
+  ok   both at once: solve 1, status, cycles: 2 values identical
+  ok   both at once: solve 2, prices and v0-derivatives: 86 values identical
+  ok   both at once: solve 2, status, cycles: 2 values identical
+  ok   both at once: solve 3, prices and v0-derivatives: 86 values identical
+  ok   both at once: solve 3, status, cycles: 2 values identical
+  session on the device took 2.96 s (41933 bytes sent, 13113 received)
+the board and the simulator agree word for word
+fast path, one observation there and back: median 8.38 ms, 99 % within 60.70 ms, longest 89.70 ms (300 round trips; the filter itself takes 0.083 ms of that)
+  over Wi-Fi most of that is the network's own round trip (compare: ping the module); the module, the UART and the filter add about 1 ms (esp01s/README.md)

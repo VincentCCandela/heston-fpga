@@ -1,0 +1,55 @@
+python3 tools/spread.py -- python3 -s lsv/host/board_check_lsv.py --port tcp:hft-c5g.local --surfaces surface_btc_2026-10-09.json,surface_btc_2026-10-11.json,surface_btc_2026-10-12.json,surface_eth_2026-10-11.json,surface_spy_2026-10-16.json
+2026-11-22 23:24 UTC, the Terasic C5G through its ESP-01S over Wi-Fi (tcp:hft-c5g.local), programmed with lsv/quartus/output_files/lsv_c5g.sof (checksum 0x0CB4F6E6)
+
+LSV engine on tcp:hft-c5g.local:8266: ID 0x4c535633, 50 MHz
+the model's 29 marches and 4 with backward ones: 232 s in parallel
+surface_btc_2026-10-09.json fine: 192/192 prices, 256/256 rows equal the model's; flags none (as the model); 121 steps, 4698927 clocks = 94 ms; link 0.28 s (2384 words), model 28 s  PASS
+surface_btc_2026-10-09.json coarse: 249/249 prices, 256/256 rows equal the model's; flags none (as the model); 200 steps, 7846493 clocks = 157 ms; link 0.45 s (3729 words), model 52 s  PASS
+surface_btc_2026-10-09.json fine, second density from F (1 + 0.01): 192/192 prices, 256/256 rows equal the model's; flags none (as the model); 129 steps, 8932357 clocks = 179 ms; link 0.41 s (2393 words), model 46 s  PASS
+surface_btc_2026-10-09.json coarse, second density from F (1 - 0.01): 249/249 prices, 256/256 rows equal the model's; flags none (as the model); 200 steps, 14406629 clocks = 288 ms; link 0.61 s (3738 words), model 79 s  PASS
+surface_btc_2026-10-09.json 28 d barrier option, vanilla march: 3/3 prices, 256/256 rows equal the model's; flags none (as the model); 122 steps, 4736837 clocks = 95 ms; link 0.22 s (1673 words), model 27 s  PASS
+surface_btc_2026-10-09.json 28 d barrier option, ko march rows 74..73, 178..177: 4/4 prices, 256/256 rows equal the model's; flags none (as the model); 122 steps, 8679555 clocks = 174 ms; link 0.30 s (1687 words), model 44 s  PASS
+surface_btc_2026-10-09.json 28 d barrier option, ko march rows 74..73, 179..178: 4/4 prices, 256/256 rows equal the model's; flags none (as the model); 122 steps, 8679555 clocks = 174 ms; link 0.30 s (1687 words), model 42 s  PASS
+surface_btc_2026-10-09.json 28 d barrier option, cv march rows 74..73, 178..177: 4/4 prices, 256/256 rows equal the model's; flags none (as the model); 122 steps, 7972946 clocks = 159 ms; link 0.20 s (150 words), model 39 s  PASS
+surface_btc_2026-10-09.json 20 d barrier, daily fixings, ko march (12 segments, 11 absorbing): 3/3 prices, 256/256 rows equal the model's; flags none (as the model); 136 steps, 9776541 clocks = 196 ms; link 0.31 s (1513 words), model 46 s  PASS
+surface_btc_2026-10-09.json fine, the surface moved by 1 % in k: 192/192 prices, 256/256 rows equal the model's; flags none (as the model); 122 steps, 4720772 clocks = 94 ms; link 0.28 s (2384 words), model 27 s  PASS
+surface_btc_2026-10-09.json fine, expiry 7.04 d's vols up 1 point: 192/192 prices, 256/256 rows equal the model's; flags none (as the model); 121 steps, 4698927 clocks = 94 ms; link 0.27 s (2384 words), model 30 s  PASS
+surface_btc_2026-10-11.json fine: 184/184 prices, 256/256 rows equal the model's; flags none (as the model); 120 steps, 4677002 clocks = 94 ms; link 0.36 s (2344 words), model 28 s  PASS
+surface_btc_2026-10-11.json coarse: 249/249 prices, 256/256 rows equal the model's; flags none (as the model); 200 steps, 7846493 clocks = 157 ms; link 0.43 s (3729 words), model 51 s  PASS
+surface_btc_2026-10-11.json fine, second density from F (1 + 0.01): 184/184 prices, 256/256 rows equal the model's; flags none (as the model); 124 steps, 8740222 clocks = 175 ms; link 0.40 s (2353 words), model 43 s  PASS
+surface_btc_2026-10-11.json coarse, second density from F (1 - 0.01): 249/249 prices, 256/256 rows equal the model's; flags none (as the model); 200 steps, 14406629 clocks = 288 ms; link 0.61 s (3738 words), model 80 s  PASS
+surface_btc_2026-10-12.json short: 29/29 prices, 256/256 rows equal the model's; flags none (as the model); 17 steps, 621382 clocks = 12 ms; link 0.07 s (409 words), model 3 s  PASS
+surface_btc_2026-10-12.json fine: 183/183 prices, 256/256 rows equal the model's; flags none (as the model); 120 steps, 4676983 clocks = 94 ms; link 0.35 s (2334 words), model 27 s  PASS
+surface_btc_2026-10-12.json coarse: 250/250 prices, 256/256 rows equal the model's; flags none (as the model); 200 steps, 7846476 clocks = 157 ms; link 0.43 s (3719 words), model 52 s  PASS
+surface_btc_2026-10-12.json short, second density from F (1 + 0.002684): 29/29 prices, 256/256 rows equal the model's; flags none (as the model); 17 steps, 1118362 clocks = 22 ms; link 0.08 s (418 words), model 6 s  PASS
+surface_btc_2026-10-12.json fine, second density from F (1 + 0.01): 183/183 prices, 256/256 rows equal the model's; flags none (as the model); 126 steps, 8817025 clocks = 176 ms; link 0.42 s (2343 words), model 46 s  PASS
+surface_btc_2026-10-12.json coarse, second density from F (1 - 0.01): 250/250 prices, 256/256 rows equal the model's; flags none (as the model); 200 steps, 14406612 clocks = 288 ms; link 0.61 s (3728 words), model 81 s  PASS
+surface_eth_2026-10-11.json fine: 168/168 prices, 256/256 rows equal the model's; flags none (as the model); 122 steps, 4720505 clocks = 94 ms; link 0.27 s (2249 words), model 28 s  PASS
+surface_eth_2026-10-11.json coarse: 192/192 prices, 256/256 rows equal the model's; flags none (as the model); 200 steps, 7845833 clocks = 157 ms; link 0.45 s (3394 words), model 52 s  PASS
+surface_eth_2026-10-11.json fine, second density from F (1 + 0.01): 168/168 prices, 256/256 rows equal the model's; flags none (as the model); 129 steps, 8932090 clocks = 179 ms; link 0.42 s (2258 words), model 42 s  PASS
+surface_eth_2026-10-11.json coarse, second density from F (1 - 0.01): 192/192 prices, 256/256 rows equal the model's; flags none (as the model); 200 steps, 14405969 clocks = 288 ms; link 0.52 s (3403 words), model 79 s  PASS
+surface_spy_2026-10-16.json fine: 433/433 prices, 256/256 rows equal the model's; flags leverage at its bounds (as the model); 120 steps, 4738163 clocks = 95 ms; link 0.42 s (4301 words), model 25 s  PASS
+surface_spy_2026-10-16.json coarse: 324/324 prices, 256/256 rows equal the model's; flags leverage at its bounds (as the model); 200 steps, 7944380 clocks = 159 ms; link 0.59 s (5374 words), model 45 s  PASS
+surface_spy_2026-10-16.json fine, second density from F (1 + 0.01): 433/433 prices, 256/256 rows equal the model's; flags leverage at its bounds (as the model); 121 steps, 8686150 clocks = 174 ms; link 0.51 s (4310 words), model 40 s  PASS
+surface_spy_2026-10-16.json coarse, second density from F (1 - 0.01): 324/324 prices, 256/256 rows equal the model's; flags datapath saturated, leverage at its bounds (as the model); 200 steps, 14504516 clocks = 290 ms; link 0.65 s (5383 words), model 67 s  PASS
+surface_btc_2026-10-11.json fine with its snapshots: 184/184 prices; 30 snapshots (model 30); 4677002 clocks = the formula; link 0.28 s (model, with its backward marches, 198 s)  PASS
+  then American put at z +0.0, 19.33 d: 8192/8192 nodes equal the model's, price 0.03031510; status 0x02 (as the model); 202 steps, 7829290 clocks = 157 ms (= the formula); link 0.93 s  PASS
+  then American put at z +0.8, 19.33 d: 8192/8192 nodes equal the model's, price 0.07200886; status 0x02 (as the model); 202 steps, 7829290 clocks = 157 ms (= the formula); link 0.96 s  PASS
+  then European put at z -1.2, 19.33 d: 8192/8192 nodes equal the model's, price 0.00669364; status 0x02 (as the model); 202 steps, 7687688 clocks = 154 ms (= the formula); link 0.95 s  PASS
+  then American call at z -0.5, 19.33 d: 8192/8192 nodes equal the model's, price 0.05321575; status 0x02 (as the model); 202 steps, 7829290 clocks = 157 ms (= the formula); link 0.94 s  PASS
+surface_btc_2026-10-11.json coarse with its snapshots: 249/249 prices; 29 snapshots (model 29); 7846493 clocks = the formula; link 0.48 s (model, with its backward marches, 231 s)  PASS
+  then American put at z +0.0, 348.33 d: 8192/8192 nodes equal the model's, price 0.15574853; status 0x02 (as the model); 200 steps, 7841770 clocks = 157 ms (= the formula); link 0.98 s  PASS
+  then American put at z +0.8, 348.33 d: 8192/8192 nodes equal the model's, price 0.42899915; status 0x02 (as the model); 200 steps, 7841770 clocks = 157 ms (= the formula); link 1.00 s  PASS
+  then European put at z -1.2, 348.33 d: 8192/8192 nodes equal the model's, price 0.02545820; status 0x02 (as the model); 200 steps, 7701570 clocks = 154 ms (= the formula); link 0.99 s  PASS
+  then American call at z -0.5, 348.33 d: 8192/8192 nodes equal the model's, price 0.24639175; status 0x02 (as the model); 200 steps, 7841770 clocks = 157 ms (= the formula); link 1.03 s  PASS
+surface_spy_2026-10-16.json fine with its snapshots: 433/433 prices; 30 snapshots (model 30); 4738163 clocks = the formula; link 0.43 s (model, with its backward marches, 188 s)  PASS
+  then American put at z +0.0, 28.04 d: 8192/8192 nodes equal the model's, price 0.01591208; status 0x02 (as the model); 202 steps, 7887163 clocks = 158 ms (= the formula); link 0.98 s  PASS
+  then American put at z +0.8, 28.04 d: 8192/8192 nodes equal the model's, price 0.03577484; status 0x02 (as the model); 202 steps, 7887163 clocks = 158 ms (= the formula); link 0.98 s  PASS
+  then European put at z -1.2, 28.04 d: 8192/8192 nodes equal the model's, price 0.00587922; status 0x02 (as the model); 202 steps, 7745561 clocks = 155 ms (= the formula); link 0.96 s  PASS
+  then American call at z -0.5, 28.04 d: 8192/8192 nodes equal the model's, price 0.02960070; status 0x02 (as the model); 202 steps, 7887163 clocks = 158 ms (= the formula); link 0.97 s  PASS
+surface_spy_2026-10-16.json coarse with its snapshots: 324/324 prices; 29 snapshots (model 29); 7944380 clocks = the formula; link 0.49 s (model, with its backward marches, 215 s)  PASS
+  then American put at z +0.0, 349.00 d: 8192/8192 nodes equal the model's, price 0.06686739; status 0x02 (as the model); 203 steps, 8049471 clocks = 161 ms (= the formula); link 1.08 s  PASS
+  then American put at z +0.8, 349.00 d: 8192/8192 nodes equal the model's, price 0.17567482; status 0x02 (as the model); 203 steps, 8049471 clocks = 161 ms (= the formula); link 1.08 s  PASS
+  then European put at z -1.2, 349.00 d: 8192/8192 nodes equal the model's, price 0.02212451; status 0x02 (as the model); 203 steps, 7907168 clocks = 158 ms (= the formula); link 1.05 s  PASS
+  then American call at z -0.5, 349.00 d: 8192/8192 nodes equal the model's, price 0.11589328; status 0x02 (as the model); 203 steps, 8049471 clocks = 161 ms (= the formula); link 1.08 s  PASS
+PASS
