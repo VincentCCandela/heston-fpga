@@ -1,13 +1,13 @@
 # ---------------------------------------------------------------------------
-# PDE engine + particle filter + the board's own processor, Terasic Cyclone V GX Starter Kit (C5G)
+# PDE engine (with its jump unit) + the board's own processor, Terasic Cyclone V GX Starter Kit (C5G)
 # Revision bates_soc_c5g: the Bates build with the board's processor (branch all-on-board, docs/all_on_board.md)
 #
-# The settings of bates_c5g and, between the "soc" marks at the end, the processor: the WITH_SOC
-# macro, its sources and its SRAM's pins; tb/check_project.py verifies that.
+# The settings of bates_c5g but no particle filter (PF_P 0: the strategy doesn't use it) and, between the "soc" marks
+# at the end, the processor: the WITH_SOC macro, its sources and its SRAM's pins; tb/check_project.py verifies that.
 # ---------------------------------------------------------------------------
 # >>> build: parameters of the top-level entity (rtl/top/c5g_top.v)
 set_parameter -name JUMP_LNL 5
-set_parameter -name PF_P 2
+set_parameter -name PF_P 0
 set_parameter -name PF_JUMPS 1
 set_global_assignment -name SEED 2
 # <<< build
@@ -268,3 +268,5 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to SRAM_WE_n
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to SRAM_LB_n
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to SRAM_UB_n
 # <<< soc
+
+set_global_assignment -name LAST_QUARTUS_VERSION "24.1std.0 Lite Edition"

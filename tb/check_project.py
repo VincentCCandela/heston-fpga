@@ -129,7 +129,9 @@ def main():
         check(f'PROJECT_REVISION = "{rev}"' in qpf, f"revision {rev} is not in quartus/heston_c5g.qpf")
         params, soc, body = split_qsf(read(f"quartus/{rev}.qsf"))
         base_params, _, _ = split_qsf(read(f"quartus/{REVISIONS[build]}.qsf"))
-        check(params == base_params, f"quartus/{rev}.qsf sets {params}, {REVISIONS[build]} {base_params}")
+        # the same build, or without the particle filter (PF_P 0: room for the processor; the strategy doesn't use it)
+        check(params == base_params or params == dict(base_params, PF_P=0),
+              f"quartus/{rev}.qsf sets {params}, {REVISIONS[build]} {base_params}")
         check(body == bodies[build], f"quartus/{rev}.qsf differs from {REVISIONS[build]}.qsf outside the processor's block")
         if soc is None:
             check(False, f"quartus/{rev}.qsf has no processor block")

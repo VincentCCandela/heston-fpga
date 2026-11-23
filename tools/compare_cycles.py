@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """The records of one cycle from the board's processor against the same program's on this computer
-(tools/run_cycle.py writes build/cycle/board.json and host.json): every record and every number the same, the
-timings apart.
+(tools/run_cycle.py writes build/cycle/<model>_board.json and <model>_host.json): every record and every number
+the same, the timings apart.
 
-    python3 -s tools/compare_cycles.py
+    python3 -s tools/compare_cycles.py [heston|bates]
 """
 import json
 import math
@@ -21,8 +21,9 @@ def same(a, b):
 
 
 def main():
-    host = json.load(open(os.path.join(OUT, "host.json")))
-    board = json.load(open(os.path.join(OUT, "board.json")))
+    model = sys.argv[1] if len(sys.argv) > 1 else "heston"
+    host = json.load(open(os.path.join(OUT, f"{model}_host.json")))
+    board = json.load(open(os.path.join(OUT, f"{model}_board.json")))
     diffs = []
     if len(host) != len(board):
         diffs.append(f"{len(host)} records on this computer, {len(board)} on the board")
@@ -36,7 +37,7 @@ def main():
     for r in board:
         kinds[r["type"]] = kinds.get(r["type"], 0) + 1
     ok = not diffs
-    print(f"[{'ok  ' if ok else 'FAIL'}] the board's cycle against this computer's: {len(board)} records "
+    print(f"[{'ok  ' if ok else 'FAIL'}] {model}: the board's cycle against this computer's: {len(board)} records "
           f"({', '.join(f'{v} {k}' for k, v in kinds.items())}), {'every number the same' if ok else f'{len(diffs)} differences'}")
     for d in diffs[:10]:
         print("  ", d)

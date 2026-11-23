@@ -5,7 +5,8 @@
 //              unit out and the engine prices Heston only.  With the unit the
 //              engine prices Bates and, jumps switched off, Heston - the same
 //              bits either way.
-//   PF_P       processing elements of the particle filter (1024 particles each)
+//   PF_P       processing elements of the particle filter (1024 particles each); 0 leaves the filter
+//              out (the board-only builds, docs/all_on_board.md: the strategy doesn't use it)
 //   PF_JUMPS   1: the filter can weigh a jump component (Bates); with jumps
 //              switched off it is the Heston filter
 //
@@ -132,10 +133,15 @@ module heston_top #(
         .bus_we(bus_we & sel_pde), .bus_re(bus_re & sel_pde), .bus_addr(bus_addr), .bus_wdata(bus_wdata),
         .bus_rdata(pde_rdata), .bus_rvalid(), .busy(pde_busy), .done_pulse());
 
-    pf_engine #(.P(PF_P), .LNP(PF_LNP), .LNM(PF_LNM), .LNB(PF_LNB), .JUMPS(PF_JUMPS)) u_pf (
-        .clk(clk), .rst(rst),
-        .bus_we(bus_we & sel_pf), .bus_re(bus_re & sel_pf), .bus_addr(bus_addr[13:0]), .bus_wdata(bus_wdata),
-        .bus_rdata(pf_rdata), .bus_rvalid(), .busy(pf_busy), .done_pulse());
+    generate if (PF_P > 0) begin : g_pf
+        pf_engine #(.P(PF_P), .LNP(PF_LNP), .LNM(PF_LNM), .LNB(PF_LNB), .JUMPS(PF_JUMPS)) u_pf (
+            .clk(clk), .rst(rst),
+            .bus_we(bus_we & sel_pf), .bus_re(bus_re & sel_pf), .bus_addr(bus_addr[13:0]), .bus_wdata(bus_wdata),
+            .bus_rdata(pf_rdata), .bus_rvalid(), .busy(pf_busy), .done_pulse());
+    end else begin : g_no_pf
+        assign pf_rdata = 32'd0;
+        assign pf_busy  = 1'b0;
+    end endgenerate
 
     reg [1:0]  rsel;
     reg [31:0] top_rdata;

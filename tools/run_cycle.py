@@ -4,10 +4,11 @@ board's own processor:
 
     python3 -s tools/run_cycle.py --where host     # build/sw_host/strategy, the engine on the board over USB
     python3 -s tools/run_cycle.py --where board    # the board's processor (load, feed the records, read the ring)
+    ... --model bates                              # build/sw_host/strategy_bates, build/soc/strategy_bates.words
 
 The inputs: recorded Cboe chains (~/lsv_runs/equities), closes from a fixed random walk, a Treasury row, at
 11:00 New York on the chains' day, the market open.  Prints each book (its stages' times, its fit), the
-candidates passing and the orders, and writes the records to build/cycle/<where>.json.
+candidates passing and the orders, and writes the records to build/cycle/<model>_<where>.json.
 """
 import argparse
 import datetime as dt
@@ -50,8 +51,8 @@ def inputs():
     return br.encode_cycle(at, True, day, CURVE, syms), at
 
 
-def run_host(data):
-    exe = os.path.join(ROOT, "build", "sw_host", "strategy")
+def run_host(data, model):
+    exe = os.path.join(ROOT, "build", "sw_host", "strategy" if model == "heston" else f"strategy_{model}")
     os.makedirs(OUT, exist_ok=True)
     fin, fout = os.path.join(OUT, "in.bin"), os.path.join(OUT, "host_out.bin")
     with open(fin, "wb") as f:
@@ -100,19 +101,21 @@ def run_board(data, program):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--where", choices=["host", "board"], default="host")
-    ap.add_argument("--program", default=os.path.join(ROOT, "build", "soc", "strategy_heston.words"))
+    ap.add_argument("--model", choices=["heston", "bates"], default="heston")
+    ap.add_argument("--program", help="the board's program (default build/soc/strategy_<model>.words)")
     a = ap.parse_args()
+    a.program = a.program or os.path.join(ROOT, "build", "soc", f"strategy_{a.model}.words")
     data, at = inputs()
     print(f"{len(data)} bytes of input records: {len(SYMBOLS)} chains, at {at.astimezone(eq.NY):%Y-%m-%d %H:%M} New York")
-    words, secs = run_host(data) if a.where == "host" else run_board(data, a.program)
+    words, secs = run_host(data, a.model) if a.where == "host" else run_board(data, a.program)
     recs, rest = br.decode_out(words)
     os.makedirs(OUT, exist_ok=True)
-    with open(os.path.join(OUT, f"{a.where}.json"), "w") as f:
+    with open(os.path.join(OUT, f"{a.model}_{a.where}.json"), "w") as f:
         json.dump(recs, f, indent=1, default=str)
     books = [r for r in recs if r["type"] == "book"]
     cands = [r for r in recs if r["type"] == "candidate"]
     orders = [r for r in recs if r["type"] == "order"]
-    print(f"the cycle on the {a.where}: {secs:.1f} s, {len(recs)} records")
+    print(f"{a.model}, the cycle on the {a.where}: {secs:.1f} s, {len(recs)} records")
     for b in books:
         ms = b["ms"]
         print(f"  {b['symbol']:5s} {b['legs']:3d} legs, {b['window']} expiries traded; fit {b['fit_rms'] * 100:5.2f} vol "
