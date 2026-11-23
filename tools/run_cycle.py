@@ -6,6 +6,8 @@ board's own processor:
     python3 -s tools/run_cycle.py --where board    # the board's processor (load, feed the records, read the ring)
     ... --model bates                              # build/sw_host/strategy_bates, build/soc/strategy_bates.words
     ... --model lsv                                # the LSV build (2 Mbaud): build/sw_host/strategy_lsv, ...
+    ... --model rb                                 # rough Bergomi: build/sw_host/strategy_rb, ... (BUS=sim:rb: the
+                                                   #   simulator instead of the board)
 
 The inputs: recorded Cboe chains (~/lsv_runs/equities), closes from a fixed random walk, a Treasury row, at
 11:00 New York on the chains' day, the market open.  Prints each book (its stages' times, its fit), the
@@ -105,7 +107,7 @@ def run_board(data, program, model):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--where", choices=["host", "board"], default="host")
-    ap.add_argument("--model", choices=["heston", "bates", "lsv"], default="heston")
+    ap.add_argument("--model", choices=["heston", "bates", "lsv", "rb"], default="heston")
     ap.add_argument("--program", help="the board's program (default build/soc/strategy_<model>.words)")
     a = ap.parse_args()
     a.program = a.program or os.path.join(ROOT, "build", "soc", f"strategy_{a.model}.words")
