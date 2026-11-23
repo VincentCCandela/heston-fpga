@@ -6,7 +6,9 @@
 #include "carry.h"
 #include "chain.h"
 
-#define ROW_MAX 384              /* the strategy's chains: 100 to 300 rows */
+#ifndef ROW_MAX
+#define ROW_MAX 384              /* the strategy's chains: 100 to 300 rows (the checks on this computer: 2048) */
+#endif
 #define SEL_MAX 16
 
 typedef struct {

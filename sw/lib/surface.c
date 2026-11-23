@@ -131,8 +131,8 @@ int surface_fit(surface_t *sf, const row_t *rows, int nrows, const int64_t *exps
         for (int j = 0; j < NGRID; j++) c->grid[j] = (kmin - 0.25) + (kmax - kmin + 0.5) * j / (NGRID - 1);
         c->prev = sf->n ? &sf->s[sf->n - 1] : 0;
         /* the start: the best of a small grid in (rho, m, sig), a and b by linear least squares */
-        static const double rhos[] = {-0.7, -0.4, -0.1, 0.2, 0.5}, ms[] = {-0.15, -0.05, 0.0, 0.05, 0.15},
-                            sigs[] = {0.03, 0.08, 0.2, 0.5};
+        static const double rhos[] = {-0.7, -0.4, -0.1, 0.2, 0.5}, ms[] = {-0.3, -0.15, -0.05, 0.0, 0.05, 0.15, 0.3},
+                            sigs[] = {0.03, 0.08, 0.2, 0.5, 1.0, 1.6};
         double best = M_INF, x0[5] = {0, 0, 0, 0, 0.1};
         for (unsigned i = 0; i < sizeof rhos / sizeof *rhos; i++)
             for (unsigned j = 0; j < sizeof ms / sizeof *ms; j++)
@@ -141,7 +141,9 @@ int surface_fit(surface_t *sf, const row_t *rows, int nrows, const int64_t *exps
                     if (cst < best) { best = cst; x0[0] = a; x0[1] = b; x0[2] = rhos[i]; x0[3] = ms[j]; x0[4] = sigs[l]; }
                 }
         double wscale = x0[0] + x0[1] * x0[4] > 1e-6 ? x0[0] + x0[1] * x0[4] : 1e-6;
-        double lo[5] = {-4.0 * wscale, 0.0, -0.999, -1.0, 1e-3}, hi[5] = {4.0 * wscale + 1.0, 4.0, 0.999, 1.0, 2.0};
+        /* a: only the smile's minimum a + b sig sqrt(1 - rho^2) must be >= 0 (a penalty); a wide, flat-bottomed smile
+           (sig near 1, nearly a parabola over the quotes) has a well below zero */
+        double lo[5] = {-8.0, 0.0, -0.999, -1.0, 1e-3}, hi[5] = {4.0 * wscale + 1.0, 4.0, 0.999, 1.0, 2.0};
         double scale[5] = {wscale, wscale > 1e-3 ? wscale : 1e-3, 0.1, 0.05, 0.05};
         lm_opts o = {60, 1e-10, 1e-8, 1e-6};
         lm_info info;

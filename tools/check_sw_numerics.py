@@ -42,7 +42,7 @@ def build():
                         os.path.join(ROOT, "sw", "lib", "m"), "-c", f, "-o", o], check=True)
         objs.append(o)
     srcs = [os.path.join(ROOT, "sw", "host", "testlib.c")] + [os.path.join(ROOT, "sw", "lib", f) for f in LIB_SRC]
-    subprocess.run(["gcc", "-O2", "-fPIC", "-shared", "-ffp-contract=off", "-fno-fast-math", "-DTREE_MAX=400", "-Wall", "-Wextra",
+    subprocess.run(["gcc", "-O2", "-fPIC", "-shared", "-ffp-contract=off", "-fno-fast-math", "-DTREE_MAX=400", "-DROW_MAX=2048", "-DPAIR_MAX=512", "-Wall", "-Wextra",
                     "-Wno-unused-parameter", "-I", os.path.join(ROOT, "sw"), "-I", os.path.join(ROOT, "sw", "lib"),
                     "-o", so] + srcs + objs + ["-lm"], check=True)
     lib = C.CDLL(so)

@@ -36,6 +36,7 @@ Lighter than the computer's (decided 23 November: "it is ok if the model is slig
 business-time clock and one jump law for Heston and Bates, the early-exercise premiums from a tree of 50 steps
 instead of 300 (the desk's American marks 50 instead of 600), implied vols by Newton's method, a desk surface of
 one SVI smile per expiry, fits with fewer evaluations. The strategy's own logic as it is. What that costs, measured
-so far: the European equivalents move by up to a third of a cent on the strategy's names; the SVI surface puts 90-93
-% of their quotes inside the bid-ask (the computer's surface 96-100 %); Heston on AMC fits to 16 vol points rms
-without the clock (the computer's fit: 12 with it, 16 without).
+so far: the European equivalents move by up to a third of a cent on the strategy's names; the SVI surface puts 95 %
+of their quotes inside the bid-ask (89-99 % by name; the computer's surface 99 %, 96-100 % by name), and of a liquid,
+dear name's like NVDA 76 % (the computer's 99 %: one SVI smile per expiry can't follow its tight short-dated
+quotes); Heston on AMC fits to 16 vol points rms without the clock (the computer's fit: 12 with it, 16 without).
