@@ -26,7 +26,10 @@ inputs; the engines' clients write exactly the words the Python's clients write.
 | `sw/lib/marks.c` | select_expiries, thin, european_rows | the same: every row, prices to 1e-12 USD |
 | `sw/lib/surface.c`, `lm.c` | the desk surface: an SVI smile per expiry; least squares in a box | `tools/check_sw_surface.py` (quotes inside the bid-ask) |
 | `sw/lib/desk.c` | the desk's marks: vols, American prices, deltas, chances, ATM variances, realized vol, events | |
-| `sw/lib/model_pde.c` | Heston and Bates on the PDE engine: the calibration set, the fit, the legs' prices | `sw/host/test_pde_fit.c` on the board's engine (AMC: as the Python's fit without the clock) |
+| `sw/lib/model_pde.c` | Heston and Bates on the PDE engine: the calibration set, the fit, the legs' prices, the strategy's pricer | `sw/host/test_pde_fit.c` on the board's engine (AMC: as the Python's fit without the clock) |
+| `sw/lib/lsv.c` | the LSV engine's forward marches: plan, schedule, damping cap, words, a run (the board-only build's engine: no backward march) | `tools/check_lsv_c.py`: every march's segments and words the Python's |
+| `sw/lib/model_lsv.c` | LSV for the strategy: the stochastic part's fit on the engine, the surface priced, the legs (European plus the desk's premium), deltas, chances | `tools/run_cycle.py --model lsv`: the board's cycle the computer's |
+| `sw/intdiv.c` | 64-bit integer division for the LSV build's processor, which has no divider (`sw/build.py --lite`) | |
 | `sw/lib/strategy.h` | the strategy's structures (strategy.c: next) | |
 
 The board's program and this computer's builds: `sw/test_marks.c` (carry, equivalents, surface) gives the same hash

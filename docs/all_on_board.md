@@ -172,6 +172,25 @@ Per name the fit takes 37 to 70 s on either (the engine's solves: 178 to 298 of 
 stages 26 to 43 s. Bates fits these chains closer than Heston (AMC 10.4 vol points rms against 16.1, INTC 5.7
 against 7.1); 16 candidates pass (Heston: 18), the same two orders.
 
+LSV, 23 November 2026 (lsv/quartus/lsv_soc_c5g: 28,698 ALMs, 99 %; setup slack 0.21 ns). The LSV build had no room
+for the processor as it was: its engine is now forward-only (lsv/rtl/lsv_engine.v FWD_ONLY: no backward march,
+no second density, no M2 array; bit for bit the model's on its forward marches, lsv/tb/run_engine.py --fwd-only),
+the processor's floating-point unit narrow and without an integer divider (sw/build.py --lite), the synthesis
+balanced. Without the backward march a leg's American price is the LSV's European price plus the desk's
+early-exercise premium, as on the PDE engine, and its delta comes from European prices with the stock either side.
+The same cycle in 332.1 s on the board's processor, 41.7 s for the same C on this computer with the board's engine;
+91 records, every number the same. The LSV reprices the board's SVI surface to 0.04-0.16 vol points rms on INTC,
+PFE and T and 0.6-1.2 on SOFI, F and AMC, whose far wings (strikes past twice the forward) it misses with the
+leverage at its bounds; at the strategy's legs it is within 0.3 vol points for 248 of the 250 candidates' legs (the
+other 2 take the desk's price). 14 candidates pass, one order (SOFI's put spread). The C's marches are the
+Python's word for word (tools/check_lsv_c.py).
+
+| six names, one cycle | the board's processor | the same C on this computer, the engine on the board |
+|---|---|---|
+| Heston | 278.3 s | 47.8 s |
+| Bates | 549.4 s | 330.4 s |
+| LSV | 332.1 s | 41.7 s |
+
 The parts of the C checked against the Python: the PDE client word for word, the carry and the European equivalents
 to rounding at the same tree steps, the strategy's candidates and entries exactly (tools/check_strategy_c.py: the
 Python's books through the C). What differs is the lighter numerics' (sw/README.md).
