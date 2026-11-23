@@ -32,30 +32,36 @@ def read_words(path: str) -> List[int]:
         return [int(line, 16) for line in f if line.strip()]
 
 
-def load_batch(words: Sequence[int], verify: bool = True) -> Batch:
-    """Stop the processor and write the program from SRAM word 0; with verify, read every word back (the window
-    answers one read behind, so each chunk is read again from its first word and the reply shifted: one word
-    more than the chunk, the first one dropped).  Replies: one list per chunk, of len(chunk) + 1 words."""
+def load_batches(words: Sequence[int], verify: bool = True) -> List[Batch]:
+    """Stop the processor and write the program from SRAM word 0, one batch per window of 4096 words: its base,
+    its words and - verify - their read-back.  Each batch must go after the replies of the one before: the
+    interpreter takes no bytes while it sends a read's reply, and the next window's words would overflow its
+    512-byte receive buffer.  The window answers one read behind, so a window is read once from its first word
+    and once more: one word more than the window, the first dropped (check_load)."""
     if len(words) > SRAM_WORDS:
         raise ValueError(f"{len(words)} words do not fit the SRAM's {SRAM_WORDS}")
-    b = Batch()
-    b.write(CTRL, [0])
+    out = []
     for base in range(0, len(words), WINDOW_WORDS):
         chunk = list(words[base:base + WINDOW_WORDS])
+        b = Batch()
+        if base == 0:
+            b.write(CTRL, [0])
         b.write(BASE, [base])
         b.write(WINDOW, chunk)
         if verify:
             b.read(WINDOW, len(chunk))
             b.read(WINDOW, 1)
-    return b
+        out.append(b)
+    return out
 
 
-def check_load(words: Sequence[int], replies: List[List[int]]) -> List[int]:
-    """The SRAM word addresses whose read-back differs from the program (replies of load_batch with verify)."""
+def check_load(words: Sequence[int], replies: List[List[List[int]]]) -> List[int]:
+    """The SRAM word addresses whose read-back differs from the program (the replies of load_batches' batches
+    with verify, one list per batch)."""
     bad = []
-    for k, base in enumerate(range(0, len(words), WINDOW_WORDS)):
+    for r, base in zip(replies, range(0, len(words), WINDOW_WORDS)):
         chunk = list(words[base:base + WINDOW_WORDS])
-        got = replies[2 * k][1:] + replies[2 * k + 1]
+        got = r[0][1:] + r[1]
         bad += [base + i for i, (a, b) in enumerate(zip(chunk, got)) if a != b]
     return bad
 
@@ -80,7 +86,7 @@ class Cpu:
         self.link.write(CTRL, [0])
 
     def load(self, words: Sequence[int], verify: bool = True):
-        replies = self.link.run(load_batch(words, verify))
+        replies = [self.link.run(b) for b in load_batches(words, verify)]
         if verify:
             bad = check_load(words, replies)
             if bad:

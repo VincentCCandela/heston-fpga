@@ -40,6 +40,19 @@ board for the first time, host/board_check.py over USB passes word for word
 (2.03 ms median).  The bitstream before the link is kept as
 output_files/bates_c5g_before_esp.sof.
 
+2026-11-23, branch all-on-board (docs/all_on_board.md): heston_soc_c5g, the
+Heston build with the board's own processor (rtl/soc/: PicoRV32 running from
+the board's SRAM, a second master on the register bus).  With the default
+fitter seed it missed hold by 0.007 ns in the slow 0 C corner, on a path in
+the PDE engine (pde_pcr level 4 into a multiplier's input register in a DSP
+block), not in the processor.  With SEED 2, now in its build block: 17,920
+ALMs (62 %), 420 M10K and 141 DSP blocks, timing met in all four corners
+(worst setup slack 7.83 ns, worst hold slack 0.058 ns), no DSP input chain;
+13 minutes.  On the board, host/board_check.py passes word for word over USB
+(2.00 ms median), and host/cpu.py runs the processor's programs with exactly
+the cycle counts of the simulation (python3 tb/run_soc.py).  bates_soc_c5g
+has not been compiled.
+
 Two things Quartus 24.1 got wrong on this design
 ------------------------------------------------
 1. The fitter crashed twice with all processors ("Segment Violation" in
@@ -78,6 +91,8 @@ Two revisions, one bitstream each
   heston_c5g   PDE engine for Heston, particle filter 4 x 1024 particles
   bates_c5g    PDE engine with the jump unit (prices Bates and Heston), jump-aware
                particle filter 2 x 1024
+  heston_soc_c5g, bates_soc_c5g   (branch all-on-board) the same two with the
+               board's own processor and its SRAM (WITH_SOC, rtl/soc/)
 
 The two settings files differ only in three parameters of the top-level
 entity (JUMP_LNL, PF_P, PF_JUMPS); python3 tb/check_project.py verifies that

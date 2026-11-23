@@ -9,6 +9,7 @@
 set_parameter -name JUMP_LNL 0
 set_parameter -name PF_P 4
 set_parameter -name PF_JUMPS 0
+set_global_assignment -name SEED 2
 # <<< build
 set_global_assignment -name FAMILY "Cyclone V"
 set_global_assignment -name DEVICE 5CGXFC5C6F27C7

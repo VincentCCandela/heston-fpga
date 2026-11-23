@@ -102,4 +102,22 @@ As the computer does it, that is many hours per cycle on this processor, against
 
 ## Status
 
-Phase 0 begun, 23 November 2026.
+**Phase 0 done, 23 November 2026**, on the Heston build (`quartus/heston_soc_c5g.qsf`):
+
+- In simulation (`python3 tb/run_soc.py`): the processor boots from the SRAM model and checks its address map,
+  the M extension, soft float, the ring and the module's line both ways (looped back); it replays a Heston solve
+  recorded on the simulator on the PDE engine's RTL, every word read identical; and a program loaded over the
+  USB pins by the host's own code (`host/hestonfpga/cpu.py`), in two windows, is read back identical, started
+  and read out.
+- The SRAM's pins: Terasic's C5G user manual, table 3-10, which agrees with every pin the board already uses
+  (`tb/check_project.py` holds the table).
+- The fit: 17,920 ALMs (62 %), 420 of 446 RAM blocks and 141 DSP blocks, against 17,874, 415 and 141 without
+  the processor; the processor and its parts take about 2,300 ALUTs and 1,700 registers in synthesis. Timing
+  met in all four corners with fitter seed 2 (worst setup slack 7.83 ns, worst hold slack 0.058 ns; no DSP
+  input chain). With the default seed hold missed by 0.007 ns in the slow 0 C corner, inside the PDE engine
+  (`pde_pcr` level 4 into a DSP block's input register), as `bates_c5g` once did.
+- On the board: `host/board_check.py` passes word for word over USB (one filter observation there and back:
+  2.00 ms median, as without the processor); `host/cpu.py run` with the smoke test, the replay (22 words, none
+  different, 370,107 cycles) and the benchmark gives exactly the RTL's results and cycle counts.
+
+Next: what to do about the processor's speed (above), then phase 1.

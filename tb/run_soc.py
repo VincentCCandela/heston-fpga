@@ -129,7 +129,9 @@ def loader(a):
     out = os.path.join(BUILD, "smoke")
     build_sw(os.path.join(ROOT, "sw", "smoke.c"), out)
     words = cp.read_words(out + ".words")
-    batches = [cp.load_batch(words, verify=True), cp.start_batch(), None, cp.report_batch(n_ring=10)]
+    words += [0] * (cp.WINDOW_WORDS + 64 - len(words))     # two windows: past the program, .bss and free space
+    loads = cp.load_batches(words, verify=True)
+    batches = loads + [cp.start_batch(), None, cp.report_batch(n_ring=10)]
     d = os.path.join(BUILD, "tv_loader")
     os.makedirs(d, exist_ok=True)
     nrx = 0
@@ -146,9 +148,9 @@ def loader(a):
     rx = bytes(int(line, 16) for line in open(os.path.join(d, "rx.txt")) if line.strip())
     L = lk.Link(_Replies(rx))
     try:
-        bad = cp.check_load(words, L.run(batches[0]))
-        L.run(batches[1])
-        st, prog, (rw, rr), ring = L.run(batches[3])
+        bad = cp.check_load(words, [L.run(b) for b in loads])
+        L.run(batches[len(loads)])
+        st, prog, (rw, rr), ring = L.run(batches[-1])
     except Exception as e:                                  # short of replies
         print(f"[FAIL] loader: {e}; {len(rx)} reply bytes of {nrx}")
         print(log.strip()[-800:])
@@ -156,7 +158,8 @@ def loader(a):
     ok = (not bad and len(rx) == nrx and st[0] & 3 == 1 and prog[0] == 0x80000000 and rw == 10 and rr == 0
           and smoke_ok(ring) and not trapped(log))
     print(f"[{'ok  ' if ok else 'FAIL'}] loader: over the USB pins with host/hestonfpga/cpu.py, {len(words)} words "
-          f"loaded into the SRAM and read back ({len(bad)} differ), the processor started, main returned "
+          f"in {len(loads)} windows loaded into the SRAM and read back ({len(bad)} differ), the processor "
+          f"started, main returned "
           f"{prog[0] & 0x7FFFFFFF}, its 10 ring words read out as host/cpu.py does: "
           f"{'as the smoke test expects' if smoke_ok(ring) else [hex(x) for x in ring]}")
     if not ok:
