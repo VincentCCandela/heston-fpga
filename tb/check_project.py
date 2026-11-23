@@ -32,6 +32,8 @@ sys.path.insert(0, os.path.join(ROOT, "tb"))
 OPTIONAL = {"rtl/top/sys_pll.v"}                 # needs the USE_PLL macro
 BOARD_ONLY = {"rtl/top/c5g_top.v"} | OPTIONAL    # not part of the simulated top level
 REVISIONS = {"heston": "heston_c5g", "bates": "bates_c5g"}
+ESP_PINS = ("SW[0]", "SW[1]", "KEY[0]", "KEY[1]", "ESP_RX", "ESP_TX", "ESP_RUN_n", "ESP_GPIO0", "ESP_RST_n")
+PULLED_UP = ("ESP_RX", "ESP_RUN_n", "ESP_GPIO0", "ESP_RST_n")    # the link reads idle without the module
 
 
 def read(path):
@@ -40,19 +42,29 @@ def read(path):
 
 
 def split_qsf(text):
-    """-> (parameters of the build block, everything else without the header comment)."""
+    """-> (parameters of the build block, everything else without the header comment).  The build block may
+    also set the fitter's seed, which can differ between revisions (quartus/README.txt)."""
     lines = text.splitlines()
     a = next(k for k, l in enumerate(lines) if l.startswith("# >>> build"))
     b = next(k for k, l in enumerate(lines) if l.startswith("# <<< build"))
     assert all(l.startswith("#") for l in lines[:a]), "something other than comments before the build block"
     params = {}
     for l in lines[a + 1:b]:
+        if re.fullmatch(r"set_global_assignment -name SEED \d+", l.strip()):
+            continue
         m = re.fullmatch(r"set_parameter -name (\w+) (\d+)", l.strip())
         assert m, f"unexpected line in the build block: {l!r}"
         params[m.group(1)] = int(m.group(2))
-    # Quartus appends LAST_QUARTUS_VERSION to a revision's file when it compiles it: bookkeeping, not a setting
-    rest = [l for l in lines[b + 1:] if "-name LAST_QUARTUS_VERSION" not in l]
-    return params, "\n".join(rest).rstrip()
+    # When it compiles a revision Quartus may save its file again: it adds LAST_QUARTUS_VERSION (bookkeeping,
+    # not a setting), squeezes the spaces that align the columns, and renames TIMEQUEST_* to TIMING_ANALYZER_*.
+    # None of that changes a setting, so none of it counts as a difference.
+    rest = []
+    for l in lines[b + 1:]:
+        if l.startswith("set_global_assignment -name LAST_QUARTUS_VERSION"):
+            continue
+        l = re.sub(r"(?<=\S)[ \t]+", " ", l.rstrip()) if not l.startswith("#") else l.rstrip()
+        rest.append(l.replace("-name TIMEQUEST_", "-name TIMING_ANALYZER_"))
+    return params, "\n".join(rest).rstrip("\n")
 
 
 def main():
@@ -82,7 +94,10 @@ def main():
         check(commented == OPTIONAL, f"quartus/{rev}.qsf: optional sources {sorted(commented)}, expected {sorted(OPTIONAL)}")
         for m in re.findall(r"^set_global_assignment -name (?:SDC_FILE|SEARCH_PATH) (\S+)", body, re.M):
             check(os.path.exists(os.path.join(ROOT, "quartus", m)), f"quartus/{rev}.qsf refers to {m}, which does not exist")
-        check(body.count("set_location_assignment") == 22, f"quartus/{rev}.qsf: expected 22 pin assignments")
+        check(body.count("set_location_assignment") == 31, f"quartus/{rev}.qsf: expected 31 pin assignments")
+        check(all(f"-to {pin}" in body for pin in ESP_PINS), f"quartus/{rev}.qsf: the ESP-01S pins are not all assigned")
+        for pin in PULLED_UP:
+            check(f"WEAK_PULL_UP_RESISTOR ON -to {pin}" in body, f"quartus/{rev}.qsf: {pin} has no pull-up")
     check(bodies["heston"] == bodies["bates"], "the two settings files differ outside header and build block")
 
     # defaults of the board wrapper = the Heston build

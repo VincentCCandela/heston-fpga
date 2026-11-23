@@ -1,0 +1,26 @@
+# ESP-01S: 1 MB of flash, which every ESP-01S reads in DOUT mode
+CONFIG_ESPTOOLPY_FLASHSIZE_1MB=y
+CONFIG_ESPTOOLPY_FLASHMODE_DOUT=y
+CONFIG_ESPTOOLPY_FLASHFREQ_40M=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_PARTITION_TABLE_FILENAME="partitions.csv"
+
+# UART0 is the FPGA's line: no console on it, nothing from the bootloader, and
+# a crash restarts without printing.  The log goes out only while no client is
+# connected (main/logring.c).
+CONFIG_ESP_CONSOLE_UART_NONE=y
+CONFIG_LOG_BOOTLOADER_LEVEL_NONE=y
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+CONFIG_LOG_COLORS=n
+CONFIG_ESP_PANIC_PRINT_REBOOT=y
+
+CONFIG_ESP8266_DEFAULT_CPU_FREQ_160=y
+
+# TCP: full-size segments, and room for a few of them each way
+CONFIG_LWIP_TCP_MSS=1460
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=5840
+CONFIG_LWIP_TCP_WND_DEFAULT=5840
+
+# <host>.local
+CONFIG_ENABLE_MDNS=y

@@ -10,6 +10,14 @@ byte streams the real host produces.
 
     python3 tb/run_top.py                    # the Heston build
     python3 tb/run_top.py --build bates      # the Bates build: jump unit as on the board (32 lanes)
+    python3 tb/run_top.py --link esp         # the same sessions through the ESP-01S side of the board
+
+--link esp puts rtl/top/esp_link.v in front, as on the board with SW0 up, and
+a behavioural ESP-01S at its pins (tb/tb_esp_top.v): before each session the
+module sends junk at the link's own baud rate while it has no client (its
+boot messages, command letters included), then a client connects; the module
+asks for pauses at random throughout, and every reset of the third scenario
+is a client going away.  The replies must still be identical.
 
 Both builds are simulated with a small particle filter (2 x 64 particles):
 the filter at its board size is covered by tb/run_pf_engine.py --full.
@@ -31,6 +39,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "host"))
 
 from hestonfpga import link as lk, pde, pf as pfc, simdev   # noqa: E402
+import esp_session                                           # noqa: E402
 import pf_fixed as pf                                        # noqa: E402
 from pf_float import simulate_bates, simulate_heston         # noqa: E402
 
@@ -39,7 +48,8 @@ RTL = ["rtl/common/mul_pipe.v", "rtl/common/delay_line.v", "rtl/common/ram_sdp.v
        "rtl/pde/pde_roms.v", "rtl/pde/pde_stencil.v", "rtl/pde/pde_thomas.v", "rtl/pde/pde_pcr.v",
        "rtl/pde/pde_jump.v", "rtl/pde/pde_core.v", "rtl/pde/pde_builder.v", "rtl/pde/pde_sampler.v",
        "rtl/pde/pde_engine.v", "rtl/pf/pf_roms.v", "rtl/pf/pf_pe.v", "rtl/pf/pf_engine.v",
-       "rtl/top/bus_bridge.v", "rtl/top/heston_top.v", "tb/tb_heston_top.v"]
+       "rtl/top/bus_bridge.v", "rtl/top/heston_top.v", "rtl/top/esp_link.v"]
+TB = {"uart": "tb_heston_top", "esp": "tb_esp_top"}     # testbench (tb/<name>.v) for each link
 DIV = 8
 START = b"W\x00\x00\x01\x00\x01\x00\x00\x00"       # write 1 to the PDE engine's CTRL: start a solve
 WAIT = b"X\x01"                                     # wait while the PDE engine is busy
@@ -149,6 +159,13 @@ def session_bates(L):
     return notes
 
 
+def prologue(f, link: str):
+    """The start of every stream through the ESP-01S: junk while nobody is connected, then a client
+    (tb/esp_session.py)."""
+    if link == "esp":
+        f.write("\n".join(esp_session.prologue()) + "\n")
+
+
 def play(marks, tx, f, pos=0):
     for ntx, nrx in marks:
         for b in tx[pos:ntx]:
@@ -166,12 +183,16 @@ def main():
     ap.add_argument("--sim", choices=["iverilog", "verilator"], default="verilator")
     ap.add_argument("--build", choices=["heston", "bates"], default="heston")
     ap.add_argument("--lanes", type=int, default=32, help="Bates build: lanes of the jump unit (default 32, the board)")
+    ap.add_argument("--link", choices=sorted(TB), default="uart",
+                    help="uart: in at heston_top's serial pins (default); esp: through rtl/top/esp_link.v from a "
+                         "behavioural ESP-01S, with boot junk, random pauses and client drops")
     args = ap.parse_args()
+    esp = args.link == "esp"
     bates = args.build == "bates"
     if args.lanes < 2 or args.lanes & (args.lanes - 1):
         sys.exit("--lanes must be a power of two, 2 or more")
     lnl = args.lanes.bit_length() - 1 if bates else 0
-    tag = args.build if not bates or lnl == 5 else f"bates_l{lnl}"
+    tag = (args.build if not bates or lnl == 5 else f"bates_l{lnl}") + ("_esp" if esp else "")
     out = os.path.join(ROOT, "build", f"tv_top_{tag}")
     os.makedirs(out, exist_ok=True)
 
@@ -180,27 +201,29 @@ def main():
 
     # ---- play it into the RTL -------------------------------------------
     with open(f"{out}/stream.txt", "w") as f:
+        prologue(f, args.link)
         play(L.marks, L.tx, f)
-    srcs = [os.path.join(ROOT, s) for s in RTL]
+    top = TB[args.link]
+    srcs = [os.path.join(ROOT, s) for s in RTL + [f"tb/{top}.v"]]
     incs = [f"-I{ROOT}/rtl/pde/gen", f"-I{ROOT}/rtl/pf/gen"]
     defs = [f"-DTOP_TB_DIV={DIV}", f"-DPF_TB_P={cfg.P}", f"-DPF_TB_LNP={cfg.LNP}", f"-DPF_TB_LNM={cfg.LNM}",
             "-DPF_TB_LNB=5", f"-DPF_TB_JUMPS={int(bates)}", f"-DTOP_TB_JLNL={lnl}"] + (["-DTOP_TB_HAS_JUMP"] if lnl else [])
     t0 = time.time()
     if args.sim == "iverilog":
-        exe = os.path.join(ROOT, "build", f"tb_heston_top_{tag}.vvp")
-        subprocess.run(["iverilog", "-g2005", "-o", exe] + incs + defs + srcs, check=True, cwd=ROOT)
+        exe = os.path.join(ROOT, "build", f"{top}_{tag}.vvp")
+        subprocess.run(["iverilog", "-g2005", "-s", top, "-o", exe] + incs + defs + srcs, check=True, cwd=ROOT)
         run = ["vvp", "-n", exe]
     else:
         mdir = os.path.join(ROOT, "build", f"vl_top_{tag}")
         subprocess.run(["verilator", "--binary", "--timing", "-Wno-fatal", "-Wno-WIDTH", "-Wno-TIMESCALEMOD",
-                        "-Wno-STMTDLY", "-Wno-INITIALDLY", "-O3", "--top-module", "tb_heston_top", "--Mdir", mdir,
+                        "-Wno-STMTDLY", "-Wno-INITIALDLY", "-O3", "--top-module", top, "--Mdir", mdir,
                         "-o", "sim"] + incs + defs + srcs, check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
         run = [os.path.join(mdir, "sim")]
     tc = time.time() - t0
     t0 = time.time()
     res = subprocess.run(run + [f"+dir={os.path.relpath(out, ROOT)}"], cwd=ROOT, capture_output=True, text=True)
     el = time.time() - t0
-    print("\n".join(l for l in res.stdout.splitlines() if "received" in l or "ERROR" in l))
+    print("\n".join(l for l in res.stdout.splitlines() if "received" in l or "ERROR" in l or l.startswith("pauses")))
     if "TB_DONE" not in res.stdout:
         print(res.stdout[-2000:], res.stderr[-2000:])
         sys.exit("simulation did not finish")
@@ -208,7 +231,10 @@ def main():
     exp = bytes(L.rx)
     bad = [i for i in range(min(len(got), len(exp))) if got[i] != exp[i]]
     ok = (len(got) == len(exp)) and not bad and "ERROR" not in res.stdout and "overflow 0" in res.stdout
-    print(f"{args.build} build" + (f", jump unit with {1 << lnl} lanes" if bates else "") + f": {notes[0]}")
+    if esp:                                           # the pauses must have happened, or they tested nothing
+        ok = ok and esp_session.paused(res.stdout)
+    print(f"{args.build} build" + (f", jump unit with {1 << lnl} lanes" if bates else "")
+          + (", through the ESP-01S link" if esp else "") + f": {notes[0]}")
     print(f"host session: {len(L.tx)} bytes sent, {len(exp)} reply bytes expected, {len(got)} received, "
           f"{len(bad)} mismatches (cycle counters included)")
     if bad:
@@ -232,6 +258,7 @@ def main():
     k = solve_tx.index(START + WAIT) + len(START + WAIT)                          # just behind the wait command
     exp2 = bytes(L2.rx) + struct.pack("<I", 1)                                    # ... plus FLAGS = 1
     with open(f"{out2}/stream.txt", "w") as f:
+        prologue(f, args.link)
         for b in bytes(L2.tx[:n0]) + solve_tx[:k] + bytes(600):
             f.write(f"T {b:02x}\n")
         f.write(f"E {r0 + 1}\n")                                                  # the 'K' of the wait
@@ -281,6 +308,7 @@ def main():
         start_pf += lk.cmd_write(0x7000, jump_words) + lk.cmd_write(0x4008, [1])
     start_pf += lk.cmd_write(0x4003, [16]) + lk.cmd_write(0x4000, [2])            # filter run
     with open(f"{out3}/stream.txt", "w") as f:
+        prologue(f, args.link)
         for b in start_pde + start_pf:
             f.write(f"T {b:02x}\n")
         f.write("D 2000\nZ 300\nD 50\n")              # the filter run takes about 5200 clocks, the solve 340 000 or more
@@ -302,7 +330,8 @@ def main():
                 "reset asserted while pde_busy=1 pf_busy=0 kernel=0 sweep=1"]
     ok3 = got3 == bytes(L3.rx) and "ERROR" not in res3.stdout and "overflow 0" in res3.stdout and busy == want
     print(("resets with both engines busy, during the kernel build and during a jump sweep" if bates else
-           "reset with both engines busy") + ("" if busy == want else f" - NOT as intended: {busy}") +
+           "reset with both engines busy") + (" (each a client going away)" if esp else "")
+          + ("" if busy == want else f" - NOT as intended: {busy}") +
           f", then a full session: replies {'identical to an undisturbed device' if got3 == bytes(L3.rx) else 'WRONG'} "
           f"({len(got3)} of {len(L3.rx)} bytes)")
     ok = ok and ok3
@@ -342,6 +371,7 @@ def main():
     interp = lk.StreamInterpreter(device(bates, lnl)[1].t.dev)                    # a fresh device for the expected replies
     exp4 = bytearray()
     with open(f"{out4}/stream.txt", "w") as f:
+        prologue(f, args.link)
         for piece in pieces:
             if piece is None:
                 f.write("B\n")

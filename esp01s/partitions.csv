@@ -1,0 +1,7 @@
+# The ESP-01S's 1 MB of flash.  As the SDK's single-app table, with the
+# settings ("hftcfg", written by scripts/flash.py) cut out of the end of nvs.
+# Name,   Type, SubType, Offset,  Size, Flags
+nvs,      data, nvs,     0x9000,  0x5000,
+hftcfg,   0x40, 0x00,    0xe000,  0x1000,
+phy_init, data, phy,     0xf000,  0x1000,
+factory,  app,  factory, 0x10000, 0xF0000,

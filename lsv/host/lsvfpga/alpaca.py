@@ -8,27 +8,30 @@ sends the orders and records what the account holds.  Only Alpaca's paper endpoi
     python3 -s lsv/host/paper.py alpaca init       # writes the file without the keys, owner-only
 
 Alpaca's rules for options (its "levels"): covered calls and cash-secured puts (1); buying calls and puts (2);
-spreads, every short leg covered by a long one in the same order (3).  A call sold alone, uncovered, is never
-allowed.  Quantities are whole contracts of 100 shares; orders are market or limit, for the day or until
-cancelled.  Without a market-data subscription the option quotes are Alpaca's free "indicative" feed (delayed
-trades, modified quotes); the paper account itself fills against the market's best prices.
+orders of two to four legs (legs_order), every short leg covered by a long one in the same order (3).  A call sold
+alone, uncovered, is never allowed.  Quantities are whole contracts of 100 shares; orders are market or limit, for
+the day or until cancelled.  Without a market-data subscription the option quotes are Alpaca's free "indicative"
+feed (real-time, but the quotes modified and the trades delayed); with Algo Trader Plus they are OPRA's.  The paper
+account itself fills against the market's best prices.
 """
 from __future__ import annotations
 
 import csv
 import datetime as dt
 import json
+import math
 import os
 import stat
 import urllib.error
 import urllib.parse
 import urllib.request
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Sequence, Tuple
 
 CONFIG = os.path.expanduser("~/.config/lsv/alpaca.env")
 TRADING = "https://paper-api.alpaca.markets"
 DATA = "https://data.alpaca.markets"
 KEYS = ("ALPACA_KEY_ID", "ALPACA_SECRET_KEY")
+MAX_LEGS = 4                                # Alpaca's multi-leg orders: two to four legs
 
 EQUITY_HEADER = "time_utc,equity,cash,long_value,short_value,options_buying_power,positions,open_orders"
 POSITIONS_HEADER = "time_utc,symbol,qty,avg_entry_price,current_price,market_value,unrealized_pl"
@@ -104,15 +107,96 @@ def single(symbol: str, side: str, qty: int, limit: Optional[float] = None, tif:
     return o
 
 
-def spread(sell_symbol: str, buy_symbol: str, qty: int, net: float, tif: str = "day", close: bool = False) -> dict:
-    """Two legs as one order (Alpaca's "mleg"): sell one option, buy another, at a net price per share, positive
-    for a debit (paid), negative for a credit (received).  close: the legs close a spread instead of opening it
-    (the sold leg is then the one held long)."""
+Leg = Tuple[str, str, int, str]             # (side, OCC symbol, ratio, position_intent)
+
+
+def parse_legs(words: Sequence[str]) -> List[Tuple[str, str, int]]:
+    """A multi-leg order's legs from words, "buy SYM sell 2 SYM buy SYM" -> [(side, OCC symbol, ratio)]: each leg
+    buy or sell, a whole number before the symbol for a ratio other than 1."""
+    out, i = [], 0
+    while i < len(words):
+        side = words[i].lower()
+        if side not in ("buy", "sell"):
+            raise AlpacaError(f"{words[i]!r}: each leg starts with buy or sell (buy SYMBOL, sell 2 SYMBOL)")
+        i += 1
+        ratio = 1
+        if i < len(words) and words[i].isdigit():
+            ratio, i = int(words[i]), i + 1
+        if i >= len(words):
+            raise AlpacaError(f"{side}: no option symbol after it")
+        parse_occ(words[i])
+        out.append((side, words[i].upper(), ratio))
+        i += 1
+    return out
+
+
+def intent(side: str, symbol: str, held: Dict[str, float]) -> str:
+    """A leg's position_intent from what the account holds (symbol -> quantity, negative short): selling a symbol
+    held long, or buying one held short, closes it; anything else opens."""
+    q = held.get(symbol, 0.0)
+    if side == "sell":
+        return "sell_to_close" if q > 0 else "sell_to_open"
+    return "buy_to_close" if q < 0 else "buy_to_open"
+
+
+def legs_order(legs: Sequence[Leg], qty: int, net: float, tif: str = "day") -> dict:
+    """Two to four legs as one order (Alpaca's "mleg"), qty of the whole, at a net limit price per share of the
+    whole (each leg's price times its ratio, the bought less the sold): positive a debit (paid), negative a credit
+    (received).  Alpaca's rules checked here: two to four legs, no symbol twice, the ratios whole and in lowest
+    terms (1:2, not 2:4).  Its level 3 rule, every short leg covered by a long one in the same order, it applies
+    itself."""
+    if not 2 <= len(legs) <= MAX_LEGS:
+        raise AlpacaError(f"{len(legs)} leg{'' if len(legs) == 1 else 's'}: an order of legs takes 2 to {MAX_LEGS}")
+    syms = [s for _, s, _, _ in legs]
+    if len(set(syms)) < len(syms):
+        raise AlpacaError("a symbol twice in one order")
+    ratios = [int(r) for _, _, r, _ in legs]
+    if min(ratios) < 1 or math.gcd(*ratios) != 1:
+        raise AlpacaError(f"ratios {':'.join(map(str, ratios))}: whole numbers in lowest terms (1:2, not 2:4)")
+    for side, s, _, pi in legs:
+        parse_occ(s)
+        if side not in ("buy", "sell") or pi not in (f"{side}_to_open", f"{side}_to_close"):
+            raise AlpacaError(f"{side} {s} ({pi}): buy or sell, to open or to close")
+    if int(qty) < 1:
+        raise AlpacaError(f"a quantity of {qty}")
     return dict(order_class="mleg", qty=str(int(qty)), type="limit", limit_price=f"{net:.2f}", time_in_force=tif,
-                legs=[dict(symbol=sell_symbol, ratio_qty="1", side="sell",
-                           position_intent="sell_to_close" if close else "sell_to_open"),
-                      dict(symbol=buy_symbol, ratio_qty="1", side="buy",
-                           position_intent="buy_to_close" if close else "buy_to_open")])
+                legs=[dict(symbol=s, ratio_qty=str(int(r)), side=side, position_intent=pi)
+                      for side, s, r, pi in legs])
+
+
+def spread(sell_symbol: str, buy_symbol: str, qty: int, net: float, tif: str = "day", close: bool = False) -> dict:
+    """Two legs as one order (legs_order): sell one option, buy another, at a net price per share, positive for a
+    debit (paid), negative for a credit (received).  close: the legs close a spread instead of opening it (the
+    sold leg is then the one held long)."""
+    act = "close" if close else "open"
+    return legs_order([("sell", sell_symbol, 1, f"sell_to_{act}"), ("buy", buy_symbol, 1, f"buy_to_{act}")],
+                      qty, net, tif)
+
+
+def natural_net(legs: Sequence[Leg], snaps: Dict[str, dict]) -> Optional[float]:
+    """An order's net price at the market now, per share of the whole: each leg bought at its ask and sold at its
+    bid, times its ratio; positive a debit.  None if a leg has no such quote."""
+    net = 0.0
+    for side, s, r, _ in legs:
+        q = (snaps.get(s) or {}).get("latestQuote") or {}
+        p = float(q.get("ap" if side == "buy" else "bp") or 0)
+        if p <= 0:
+            return None
+        net += r * p if side == "buy" else -r * p
+    return round(net, 2)
+
+
+def closing_legs(symbols: Sequence[str], held: Dict[str, float]) -> Tuple[List[Leg], int]:
+    """The legs that close the positions in `symbols` as one order, and the order's quantity: each leg the side
+    opposite to what is held, the ratios the held quantities in lowest terms and the quantity their common divisor
+    (3 iron condors: four legs of ratio 1, quantity 3; a butterfly held +3 / -6 / +3: ratios 1:2:1, quantity 3)."""
+    missing = [s for s in symbols if not held.get(s)]
+    if missing:
+        raise AlpacaError(f"the account holds no {', '.join(missing)}")
+    qs = [int(round(abs(held[s]))) for s in symbols]
+    g = math.gcd(*qs)
+    return [("sell", s, q // g, "sell_to_close") if held[s] > 0 else ("buy", s, q // g, "buy_to_close")
+            for s, q in zip(symbols, qs)], g
 
 
 class Alpaca:
@@ -174,6 +258,9 @@ class Alpaca:
     def submit(self, order: dict) -> dict:
         return self._req("POST", self.trading + "/v2/orders", body=order)
 
+    def order(self, oid: str) -> dict:
+        return self._req("GET", self.trading + f"/v2/orders/{oid}", dict(nested="true"))
+
     def cancel(self, oid: str):
         return self._req("DELETE", self.trading + f"/v2/orders/{oid}")
 
@@ -194,18 +281,24 @@ class Alpaca:
             token = new
 
     # ---- market data ----
-    def chain(self, underlying: str, expiration_date: str, kind: Optional[str] = None,
-              strike_gte: Optional[float] = None, strike_lte: Optional[float] = None) -> Dict[str, dict]:
-        """symbol -> snapshot (latestQuote bp/ap/bs/as, latestTrade p, greeks, impliedVolatility)."""
+    def snapshots(self, underlying: str, **filters) -> Dict[str, dict]:
+        """symbol -> snapshot (latestQuote bp/ap/bs/as/t, latestTrade p, ...) of an underlying's options, every page;
+        filters: Alpaca's (expiration_date, expiration_date_lte, type, strike_price_gte, strike_price_lte, feed).
+        Its feed without a subscription is the free indicative one, with Algo Trader Plus OPRA's."""
         out, token = {}, None
         while True:
             js = self._req("GET", self.data + f"/v1beta1/options/snapshots/{underlying.upper()}",
-                           dict(expiration_date=expiration_date, type=kind, strike_price_gte=strike_gte,
-                                strike_price_lte=strike_lte, limit=1000, page_token=token))
+                           dict(filters, limit=1000, page_token=token))
             out.update(js.get("snapshots") or {})
             token = js.get("next_page_token")
             if not token:
                 return out
+
+    def chain(self, underlying: str, expiration_date: str, kind: Optional[str] = None,
+              strike_gte: Optional[float] = None, strike_lte: Optional[float] = None) -> Dict[str, dict]:
+        """symbol -> snapshot of one expiry's options (snapshots())."""
+        return self.snapshots(underlying, expiration_date=expiration_date, type=kind, strike_price_gte=strike_gte,
+                              strike_price_lte=strike_lte)
 
     def quotes(self, symbols: List[str]) -> Dict[str, dict]:
         js = self._req("GET", self.data + "/v1beta1/options/snapshots", dict(symbols=",".join(symbols)))
@@ -213,6 +306,18 @@ class Alpaca:
 
     def stock(self, symbol: str) -> dict:
         return self._req("GET", self.data + f"/v2/stocks/{symbol.upper()}/snapshot", dict(feed="iex"))
+
+    def bars(self, symbol: str, start: str, timeframe: str = "1Day") -> List[dict]:
+        """The stock's bars from `start` (2026-09-01) on, oldest first (o, h, l, c, v, t), from IEX's feed (free)."""
+        out, token = [], None
+        while True:
+            js = self._req("GET", self.data + f"/v2/stocks/{symbol.upper()}/bars",
+                           dict(timeframe=timeframe, start=start, feed="iex", adjustment="all", limit=1000,
+                                page_token=token))
+            out += js.get("bars") or []
+            token = js.get("next_page_token")
+            if not token:
+                return out
 
 
 def _append(path: str, header: str, row: list):

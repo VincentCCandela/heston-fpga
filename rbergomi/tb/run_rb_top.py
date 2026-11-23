@@ -22,9 +22,16 @@ the real host produces.  The session:
   * a reset while the engine is busy, then a solve that must match an undisturbed device
 
     python3 rbergomi/tb/run_rb_top.py
+    python3 rbergomi/tb/run_rb_top.py --link esp     # the same session through the ESP-01S side
+
+--link esp puts rtl/top/esp_link.v in front, as on the board with SW0 up, and a
+behavioural ESP-01S at its pins (tb/tb_esp_top.v): boot junk while it has no
+client, random pauses throughout, and the reset is a client going away
+(tb/esp_session.py).  The replies must still be identical.
 """
 from __future__ import annotations
 
+import argparse
 import math
 import os
 import subprocess
@@ -37,18 +44,21 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RB = os.path.dirname(HERE)
 ROOT = os.path.dirname(RB)
 sys.path.insert(0, os.path.join(RB, "host"))
+sys.path.append(os.path.join(ROOT, "tb"))                # tb/esp_session.py
 
 from rbfpga import client, simdev                     # noqa: E402
 from hestonfpga import link as lk                     # noqa: E402
 import rb_fixed as rf                                 # noqa: E402
 from kernel import make_schedule                      # noqa: E402
 from rb_float import RbParams                         # noqa: E402
+import esp_session                                    # noqa: E402
 
 PS = rf.PathSpec
 
 RTL = ["rtl/common/mul_pipe.v", "rtl/common/delay_line.v", "rtl/common/ram_sdp.v", "rtl/common/uart.v",
-       "rtl/top/bus_bridge.v", "rbergomi/rtl/rb_roms.v", "rbergomi/rtl/rb_lane.v", "rbergomi/rtl/rb_acc.v",
-       "rbergomi/rtl/rb_engine.v", "rbergomi/rtl/rb_top.v", "rbergomi/tb/tb_rb_top.v"]
+       "rtl/top/bus_bridge.v", "rtl/top/esp_link.v", "rbergomi/rtl/rb_roms.v", "rbergomi/rtl/rb_lane.v", "rbergomi/rtl/rb_acc.v",
+       "rbergomi/rtl/rb_engine.v", "rbergomi/rtl/rb_top.v"]
+TB = {"uart": "rbergomi/tb/tb_rb_top.v", "esp": "tb/tb_esp_top.v"}     # the testbench for each link
 DIV = 8
 CFG = rf.RbConfig(P=2, NF=8, LNM=4)
 
@@ -117,26 +127,34 @@ def session(L: Recorder, dev: simdev.RbSimDevice):
     return notes
 
 
-def build():
-    srcs = [os.path.join(ROOT, s) for s in RTL]
-    exe = os.path.join(ROOT, "build", "tb_rb_top.vvp")
+def build(link: str = "uart"):
+    top = os.path.splitext(os.path.basename(TB[link]))[0]
+    srcs = [os.path.join(ROOT, s) for s in RTL + [TB[link]]]
+    exe = os.path.join(ROOT, "build", "tb_rb_top.vvp" if link == "uart" else f"{top}_rb.vvp")
     os.makedirs(os.path.dirname(exe), exist_ok=True)
-    subprocess.run(["iverilog", "-g2005", "-o", exe, f"-I{os.path.join(RB, 'rtl', 'gen')}",
+    subprocess.run(["iverilog", "-g2005", "-s", top, "-o", exe, f"-I{os.path.join(RB, 'rtl', 'gen')}",
                     f"-DTOP_TB_DIV={DIV}", f"-DRB_TB_P={CFG.P}", f"-DRB_TB_NF={CFG.NF}", f"-DRB_TB_LNM={CFG.LNM}"]
-                   + srcs, check=True, cwd=ROOT)
+                   + (["-DESP_TB_RB"] if link == "esp" else []) + srcs, check=True, cwd=ROOT)
     return ["vvp", "-n", exe]
 
 
 def main():
-    if "--queue" in sys.argv:
-        client.QUEUE = int(sys.argv[sys.argv.index("--queue") + 1])
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--queue", type=int, help="bytes the client may queue behind a wait (default client.QUEUE)")
+    ap.add_argument("--link", choices=sorted(TB), default="uart",
+                    help="uart: in at rb_top's serial pins (default); esp: through rtl/top/esp_link.v from a "
+                         "behavioural ESP-01S, with boot junk, random pauses and a client that leaves")
+    args = ap.parse_args()
+    if args.queue:
+        client.QUEUE = args.queue
+    esp = args.link == "esp"
     dev = simdev.RbSimDevice(cfg=CFG, clk_hz=DIV * 1_000_000)
     L = Recorder(lk.SimTransport(dev))
     notes = session(L, dev)
-    out = os.path.join(ROOT, "build", "tv_rb_top")
+    out = os.path.join(ROOT, "build", "tv_rb_top" + ("_esp" if esp else ""))
     os.makedirs(out, exist_ok=True)
     want = bytearray()
-    lines = []
+    lines = esp_session.prologue() if esp else []
     for ev in L.events:
         if ev[0] == "raw":
             lines.append(ev[1])
@@ -148,7 +166,7 @@ def main():
             lines.append(f"E {len(want)}")
     with open(os.path.join(out, "stream.txt"), "w") as f:
         f.write("\n".join(lines) + "\n")
-    run = build()
+    run = build(args.link)
     t0 = time.time()
     res = subprocess.run(run + [f"+dir={os.path.relpath(out, ROOT)}"], cwd=ROOT, capture_output=True, text=True)
     el = time.time() - t0
@@ -158,13 +176,18 @@ def main():
     got = bytes(int(l, 16) for l in open(os.path.join(out, "rx.txt")) if l.strip())
     first_bad = next((i for i, (a, b) in enumerate(zip(got, want)) if a != b), None)
     ok = got == bytes(want) and "ERROR" not in res.stdout and "overflow 0" in res.stdout
+    if esp:                                           # the pauses must have happened, or they tested nothing
+        ok = ok and esp_session.paused(res.stdout)
     busy_line = [l for l in res.stdout.splitlines() if l.startswith("busy now") or l.startswith("reset asserted")]
-    print(f"session: {sum(len(e[1]) for e in L.events if e[0] == 'tx')} bytes to the device, {len(want)} back; "
+    print(f"session{' through the ESP-01S link' if esp else ''}: "
+          f"{sum(len(e[1]) for e in L.events if e[0] == 'tx')} bytes to the device, {len(want)} back; "
           + "; ".join(notes))
     print(f"  reply bytes     : {'identical' if got == bytes(want) else 'DIFFERENT'} ({len(got)} received, "
           f"{len(want)} expected" + (f", first difference at byte {first_bad}" if first_bad is not None else "") + ")")
-    print("  " + " / ".join(busy_line))
-    print(f"  {res.stdout.strip().splitlines()[-2]}")
+    print("  " + " / ".join(busy_line) + (" (a client going away)" if esp else ""))
+    for l in res.stdout.splitlines():
+        if l.startswith("received") or l.startswith("pauses") or "ERROR" in l:
+            print(f"  {l}")
     print(f"  simulator {el:.1f}s (iverilog)")
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)

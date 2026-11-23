@@ -13,6 +13,7 @@ the level (the model's own dynamics).
                                                     # stochastic part; carry: factors(T, t), F(t), D(t), exdates
     r = pr.price(T, K, call)                        # AmericanResult: in units of D(T) F(T) and in USD
     rs = pr.price_many([(T, K, call), ...])         # one forward march per march of the plan
+    rs, eu = pr.price_with(options, europeans)      # and European prices from the same forward marches
 
 carry: host/hestonfpga/equity.Carry (US stocks: rates, dividends, the forwards the options imply) or FlatCarry.
 """
@@ -192,34 +193,50 @@ class AmericanPricer:
 
     def price_many(self, options: Sequence[Tuple[float, float, bool]]) -> List[AmericanResult]:
         """[(T years, K, call)] -> AmericanResult each, the options grouped by march (one forward march each)."""
+        return self.price_with(options)[0]
+
+    def price_with(self, options: Sequence[Tuple[float, float, bool]],
+                   europeans: Sequence[Tuple[float, float, bool]] = ()
+                   ) -> Tuple[List[AmericanResult], List[Optional[float]]]:
+        """price_many's AmericanResults, and the European prices of `europeans` [(T, K, call)] (units of D(T) F(T))
+        from the same forward marches: each T one of the surface's expiries (else None), no backward march."""
         T_all = self.surf.T
-        groups: Dict[int, List[int]] = {}
+        groups: Dict[int, Tuple[List[int], List[int]]] = {}
         mrs = {}
-        for q, (T, K, call) in enumerate(options):
-            mr = self.march_for(T)
-            groups.setdefault(id(mr), []).append(q)
-            mrs[id(mr)] = mr
+        for side, items in enumerate((options, europeans)):
+            for q, (T, K, call) in enumerate(items):
+                mr = self.march_for(T)
+                groups.setdefault(id(mr), ([], []))[side].append(q)
+                mrs[id(mr)] = mr
         out: List[Optional[AmericanResult]] = [None] * len(options)
-        for key, qs in groups.items():
+        eu: List[Optional[float]] = [None] * len(europeans)
+        for key, (qs, es) in groups.items():
             mr = mrs[key]
             # the European quotes at the march's expiries (an option between two expiries has none)
             qk: Dict[int, List[Tuple[float, bool]]] = {}
             where = {}
-            for q in qs:
-                T, K, call = options[q]
-                n = [n for n in mr.expiries if abs(T_all[n] - T) < 1e-9]
-                if n:
-                    k = math.log(K / float(self.carry.F(T)))
-                    # a put above the forward from the call at its strike, P = C + K/F - 1 (forward units): it
-                    # can be worth more than the forward, which the pricer's Q0.32 does not hold
-                    qc = bool(call) or k > 0.0
-                    qk.setdefault(n[0], []).append((k, qc))
-                    where[q] = (n[0], round(k, 12), qc)
+            for side, items, idx in ((0, options, qs), (1, europeans, es)):
+                for q in idx:
+                    T, K, call = items[q]
+                    n = [n for n in mr.expiries if abs(T_all[n] - T) < 1e-9]
+                    if n:
+                        k = math.log(K / float(self.carry.F(T)))
+                        # a put above the forward from the call at its strike, P = C + K/F - 1 (forward units):
+                        # it can be worth more than the forward, which the pricer's Q0.32 does not hold
+                        qc = bool(call) or k > 0.0
+                        if (k, qc) not in qk.get(n[0], []):
+                            qk.setdefault(n[0], []).append((k, qc))
+                        where[(side, q)] = (n[0], round(k, 12), qc)
             fw = self._forward(mr, qk)
+
+            def european(side, q, T, K, call):
+                ef = fw["prices"].get(where[(side, q)]) if (side, q) in where else None
+                if ef is not None and not call and where[(side, q)][2]:
+                    ef += K / float(self.carry.F(T)) - 1.0
+                return ef
+            for q in es:
+                eu[q] = european(1, q, *europeans[q])
             for q in qs:
                 T, K, call = options[q]
-                ef = fw["prices"].get(where[q]) if q in where else None
-                if ef is not None and not call and where[q][2]:
-                    ef += K / float(self.carry.F(T)) - 1.0
-                out[q] = self._backward(mr, fw, T, K, call, ef)
-        return out
+                out[q] = self._backward(mr, fw, T, K, call, european(0, q, T, K, call))
+        return out, eu

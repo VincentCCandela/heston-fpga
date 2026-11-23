@@ -48,9 +48,13 @@ vol (at least H_FLOOR), z = (iv - mid)/h and, LAM_OUT times heavier, the
 distance outside the band (bid..ask, BAND_MARGIN half-spreads inside) over h,
 each costing log(1 + z^2) - quadratic while small, slowly growing when large,
 so one wrong quote cannot pull a smile far.  A quote with no bid has only its
-ask as a bound.  The weights were chosen by cross-validation: the fit is
-judged by how it marks quotes it was not given (every fourth strike held out
-in turn, put and call), not only by the ones it was.
+ask as a bound.  An expiry without a single bid (an expiring day's options on
+a cheap stock: bid at nothing, offered at a cent) takes its level at the money
+from the exchange's marks, else from the expiries with two-sided quotes around
+it, as w_at interpolates; at most its lowest ask (_anchors).  The weights were
+chosen by cross-validation: the fit is judged by how it marks quotes it was
+not given (every fourth strike held out in turn, put and call), not only by
+the ones it was.
 
 The fit: the backbone to all quotes; each expiry's correction alone, from a
 robust start (reweighted least squares in which every quote counts the same,
@@ -115,6 +119,8 @@ BB_RHO_STEP = 0.3               # the backbone's skew from one expiry to the nex
 # hidden in turn; three whole chains, README "Desk-ready marks").  A quoted option's mark is inside its own spread.
 UNCERTAINTY = {"between quotes": 0.34, "beyond the quotes": 0.93, "between expiries": 1.06}
 BB_PSI_STEP = 0.5               # ... and the same for log(psi / sqrt(theta))
+BB_TERM = 0.01                  # an expiry without a two-sided quote: its vol at the money this far from where the
+                                # two-sided expiries put it (_anchors) costs as much as a quote
 
 
 
@@ -225,14 +231,60 @@ class Backbone:
         return np.array([self.a[i], self.b[i], self.rho[i], self.m[i], self.sig[i]])
 
 
+def _anchors(qs: List[dict]):
+    """The expiries without a two-sided quote (an expiring day's options on a cheap stock: the out-of-the-money ones
+    bid at nothing, offered at a cent).  An ask is only an upper bound, so nothing in their quotes holds such a
+    smile up, and the fit would let its variance at the money sink to nothing (a march of the LSV engine through it
+    diverges).  Its level at the money comes from the exchange's marks where it has them (Deribit's), else from
+    the expiries with two-sided quotes, as w_at interpolates between smiles: total variance linear in T between the
+    two around it, their implied vol before the first of them and after the last.  Its vol there at most its lowest
+    ask.  [(i, terms, vol, cap)]: expiry i's vol at the money should be vol (the marks') or, when that is None,
+    the one of the total variance sum c_j w_j(0) over terms [(j, c_j)]; and at most cap."""
+    two = [i for i, q in enumerate(qs) if np.isfinite(q["mid"]).any()]
+    out = []
+    for i, q in enumerate(qs):
+        if i in two or not two:
+            continue
+        cap = float(np.min(q["ask"]))
+        marked = np.isfinite(q["mark"]) & (q["mark"] > 0)
+        if marked.any():
+            order = np.argsort(q["k"][marked])
+            out.append((i, [], float(np.interp(0.0, q["k"][marked][order], q["mark"][marked][order])), cap))
+            continue
+        a = max((j for j in two if j < i), default=None)
+        b = min((j for j in two if j > i), default=None)
+        if a is not None and b is not None:
+            u = (q["T"] - qs[a]["T"]) / (qs[b]["T"] - qs[a]["T"])
+            terms = [(a, 1.0 - u), (b, u)]
+        else:
+            j = a if b is None else b
+            terms = [(j, q["T"] / qs[j]["T"])]
+        out.append((i, terms, None, cap))
+    return out
+
+
+def _anchored(anchors, qs: List[dict], w0) -> np.ndarray:
+    """The residuals of the anchors (_anchors), w0 every expiry's total variance at the money."""
+    out = []
+    for i, terms, vol, cap in anchors:
+        T = qs[i]["T"]
+        want = vol if vol is not None else math.sqrt(max(sum(c * w0[j] for j, c in terms), 1e-14) / T)
+        out.append((math.sqrt(max(float(w0[i]), 1e-14) / T) - min(want, cap)) / BB_TERM)
+    return np.array(out)
+
+
 def _fit_ssvi(qs: List[dict]):
     """SSVI with one rho and phi(theta) = eta theta^-gamma (1 + theta)^(gamma - 1) for all expiries, fitted to every
     quote: the start of the eSSVI fit (it is an eSSVI with p and m non-decreasing).  Returns theta, rho, eta, gamma."""
     n = len(qs)
+    anchors = _anchors(qs)
     atm = []
     for q in qs:
         ref = np.where(np.isfinite(q["mid"]), q["mid"], q["mark"])
         atm.append(float(ref[np.argmin(np.abs(q["k"]))]) ** 2 * q["T"])
+    for i, terms, vol, _ in anchors:                # nothing holds these up: they start where the others put them
+        if vol is None:
+            atm[i] = sum(c * atm[j] for j, c in terms)
     th0 = np.maximum.accumulate(np.maximum(atm, 1e-8))
     rho0, eta0, gam0 = -0.3, 0.8, 0.4
     inc = np.maximum(np.diff(np.concatenate([[0.0], th0])), 1e-4 * th0 + 1e-12)
@@ -257,6 +309,8 @@ def _fit_ssvi(qs: List[dict]):
             mid = np.isfinite(q["mid"])
             out.append(np.where(mid, (iv - np.where(mid, q["mid"], 0.0)) / h[i], 0.0))
             out.append(sq * (np.maximum(iv - q["ask"], 0.0) + np.maximum(q["bid"] - iv, 0.0)) / h[i])
+        if anchors:
+            out.append(_anchored(anchors, qs, theta))
         return np.concatenate(out)
     f = least_squares(fun, np.clip(x0, lo + 1e-9, hi - 1e-9), bounds=(lo, hi), x_scale="jac", max_nfev=400)
     return unpack(f.x)
@@ -269,6 +323,7 @@ def _fit_essvi(qs: List[dict]):
     (log theta, log p, log m); between neighbours, penalties: theta, p and m non-decreasing, the slices not crossing
     on a coarse grid, a weak smoothness of rho and psi / sqrt(theta).  Returns theta, p, m."""
     n = len(qs)
+    anchors = _anchors(qs)
     theta, rho, eta, gamma = _fit_ssvi(qs)
     psi = theta * _phi(theta, eta, gamma)
     th0, p0, m0 = theta, psi * (1.0 + rho), psi * (1.0 - rho)
@@ -302,6 +357,8 @@ def _fit_essvi(qs: List[dict]):
                               / theta[:-1, None]).ravel())
             out.append(np.diff(rho) / BB_RHO_STEP)
             out.append(np.diff(np.log(psi / np.sqrt(theta))) / BB_PSI_STEP)
+        if anchors:
+            out.append(_anchored(anchors, qs, theta))
         return np.concatenate(out)
 
     # which parameters each residual depends on
@@ -314,6 +371,7 @@ def _fit_essvi(qs: List[dict]):
         for i in range(n - 1):
             rows += [[i, i + 1]] * len(kc)
         rows += [[i, i + 1] for i in range(n - 1)] * 2
+    rows += [[i] + [j for j, _ in terms] for i, terms, _, _ in anchors]
     J = lil_matrix((len(rows), 3 * n), dtype=int)
     for r, idx in enumerate(rows):
         for i in idx:
@@ -332,6 +390,7 @@ def _fit_backbone(qs: List[dict], prev: Optional[Backbone] = None) -> Backbone:
     thinly quoted expiry near its neighbours.  Each expiry its own wings: where quotes are missing, at the end of a
     smile or between two, the backbone has the market's shape there rather than an average one."""
     n = len(qs)
+    anchors = _anchors(qs)
     if prev is not None and len(prev.a) == n:
         a0, b0, r0, m0, s0 = (np.asarray(v, dtype=float) for v in (prev.a, prev.b, prev.rho, prev.m, prev.sig))
     else:
@@ -379,6 +438,8 @@ def _fit_backbone(qs: List[dict], prev: Optional[Backbone] = None) -> Backbone:
             out.append(np.diff(rho) / BB_RHO_STEP)
             out.append(np.diff(np.log(sig / sd)) / BB_PSI_STEP)
             out.append(np.diff(m / sd) / BB_PSI_STEP)
+        if anchors:
+            out.append(_anchored(anchors, qs, [_rawsvi(a[i], b[i], rho[i], m[i], sig[i], 0.0)[0] for i in range(n)]))
         return np.concatenate(out)
 
     rows = []
@@ -389,6 +450,7 @@ def _fit_backbone(qs: List[dict], prev: Optional[Backbone] = None) -> Backbone:
         for i in range(n - 1):
             rows += [[i, i + 1]] * len(kc)
         rows += [[i, i + 1] for i in range(n - 1)] * 3
+    rows += [[i] + [j for j, _ in terms] for i, terms, _, _ in anchors]
     J = lil_matrix((len(rows), 5 * n), dtype=int)
     for r, idx in enumerate(rows):
         for i in idx:

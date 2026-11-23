@@ -47,7 +47,7 @@ def main():
     src.add_argument("--chain", help="a saved snapshot (host/data/*.csv)")
     src.add_argument("--live", metavar="CUR", help="fetch the chain of BTC or ETH options from Deribit now")
     ap.add_argument("--save", default="", help="with --live: keep the fetched chain in this file")
-    ap.add_argument("--port", default="sim", help="sim (default), auto, or a serial port")
+    ap.add_argument("--port", default="sim", help="sim (default), auto, a serial port, or tcp:HOST[:PORT] (Wi-Fi)")
     ap.add_argument("--paths", type=int, default=0,
                     help="paths per solve (default: 262144 on the board, 16384 on the simulator; docs/design.md 7.5)")
     ap.add_argument("--steps", type=int, default=32, help="steps per expiry (make_schedule's per_expiry)")

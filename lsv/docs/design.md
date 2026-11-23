@@ -60,7 +60,12 @@ fluxes:
 
 Halving after the fact (rnd(D0 + FY, 1)) leaked 0.25 LSB per node and step; the half fluxes leak nothing.
 The march starts from a point mass split over four nodes, with Douglas (th = 1) damping steps. Their length is
-capped so that the first explicit increment stays below 1 (`damping_cap`).
+capped so that the first explicit increment stays below 1 (`damping_cap`). Where that cap is under the engine's
+shortest step (DT_MIN, 2.01 min), the damping steps are DT_MIN long instead, and the increment may reach
+`D0_OVER` = 1.5 (`schedule(damp_over=)`, which `plan()` passes); past that the plan refuses. The case was MARA
+on 22 Oct: about 100 % vol, a local vol of 116 % at the start, and a cap of 1.6 to 2.0 min. Run bit for bit on
+its chain, the datapath saturated no word with first increments up to 1.96, 4 words at 2.35 and 10 at 2.94. The
+whole 331-step march agreed with float64 to 5e-7 of the forward at increments of 1.01 and 1.39, as at 0.99.
 
 **Two marches.** A *fine* one (x_conc 0.02, 120 steps, at least 40 in the first interval) prices the expiries
 of up to 35 days. A *coarse* one (0.15, 200 steps) prices the rest. The fine grid at long steps makes the
@@ -187,6 +192,13 @@ pricing, the coarse march leaves out the smiles the fine march already sent: the
 both grids span the same x range. The link runs at 2 Mbaud (the other builds: 1 Mbaud); 50 MHz / 2 MHz = 25 is
 an exact divider for the UART. A chain spends 0.37 s on the link, 0.25 s of it engine time.
 
+Over Wi-Fi the ESP-01S (`esp01s/README.md`, SW0 up) talks 1 Mbaud, as to every build. `lsv/rtl/esp_rate.v` sits
+between the link switch and the engine: each byte from the module is passed on at 2 Mbaud, and each byte of a
+reply joins a 16-byte queue drained at 1 Mbaud, the engine's transmitter held (`lsv_top`'s `tx_hold`) while it
+is half full. The command interpreter sees the same byte streams as on USB, at half the rate. Measured on 22 November
+(BTC 11 Oct): a chain spends 0.71 s on the link over Wi-Fi, against 0.42 s over USB the same day; the fine march
+0.28 s and the coarse 0.43 s (0.16 and 0.26 s over USB), each with its engine time (94 and 157 ms).
+
 Every program word lands in a store the engine keeps between marches (registers, segment, quote and smile
 RAMs). Within a pricing or a fit, the client therefore leaves out the words the device already holds from it:
 a fit's marches then send only the Heston words and the schedule.
@@ -252,8 +264,17 @@ Each step below is bit-exact against the step before; `tb/run_all.py` reruns all
    - short marches of every kind (leverage on and off, HV and Douglas, both grids, three chains);
    - all six full marches.
 6. **At the serial pins** (`tb/run_lsv_top.py`): a recorded host session, three marches and a reset while busy,
-   every reply byte compared.
-7. **The second density** (section 9): the integer model against float64 (a bumped start, barrier rows that move
+   every reply byte compared. With `--link esp` the same session comes through the ESP-01S side of the board
+   (`rtl/top/esp_link.v` and the 1 to 2 Mbaud converter `rtl/esp_rate.v`, from a behavioural module at half the
+   engine's rate with random pauses: `tb/tb_esp_top.v` at the top of the repository); `tb/run_esp_rate.py` tests
+   the converter alone.
+7. **Reference-free**: what needs nothing but the engine's own output (`host/lsvfpga/chain.py`,
+   `ChainResult.reference_free`; no closed form, no Black-Scholes, no market): the prices free of static arbitrage
+   (bounds, call spreads, butterflies, calendar spreads at the same K/F, in units of the forward), and each march's
+   final marginal exact in mass (the flux form conserves it to the last bit, section 2), its mean forward E[e^x] = 1 (the
+   martingale: -5e-8 for the fine 19-day march, -8e-7 for the coarse year's, on the saved chains) and no negative
+   mass. `price_lsv.py` prints them; the service alerts on a mass that is not exact.
+8. **The second density** (section 9): the integer model against float64 (a bumped start, barrier rows that move
    per segment, a maturity between expiries; started at 0 without a barrier it is the first density bit for bit);
    the engine against `run_program` on short marches of every kind and on the whole fine march; the host's
    products (greeks, a barrier option) against float64's marches of the same plan; on the board, the greeks' and
@@ -376,6 +397,18 @@ an expiry has 2 to 9 two-sided quotes (on the snapshots of 11 and 12 October, 1 
 rests on the surface's shared backbone. Every one of those quotes is inside its spread, the surface stays free of
 static arbitrage (also between expiries, interpolated in time: g >= 0.049), and the other expiries' marks do not
 change.
+
+**An expiring day without bids.** On a cheap stock, the options of the next expiry or two are often bid at
+nothing and offered at a cent. On 22 Oct this was true of every out-of-the-money option of NIO's and GRAB's 23 Oct
+expiry. An ask is only an upper bound, so nothing in such an expiry's quotes held its smile up. The fit started
+from nothing, because Cboe gives no marks, and left the day at 0.3 % vol at the money for NIO and 10 % for GRAB,
+against 52 and 46 % a week out. The march through it saturated at every step count, 600 vol points off, and the
+strategy took those prices as the board's: NIO and GRAB had no usable legs that day. The surface now sets such an
+expiry's level at the money from the exchange's marks where there are any (Deribit's), else from the expiries with
+two-sided quotes around it, as `w_at` interpolates in time, and never above its lowest ask
+(`surface._anchors`). NIO's 23 Oct expiry now sits at the 30 Oct level, and the march on the board is clean: its
+two-sided quotes are 0.011 vol points rms from the desk, all inside their spreads (selftest
+`bidless_expiry_checks`). A chain with no such expiry is fitted exactly as before, bit for bit.
 
 **In one march with the others, a short smile does harm.** Before a very convex short smile, Dupire's local vol is
 a narrow valley at today's spot. With the 7.9-hour smile of 11 October (BTC) it is 0.15 at x = 0, 0.39 at +-1 %
@@ -637,7 +670,9 @@ blocks (442 of 446). Fmax is 54.6 MHz at the slow 85 C corner.
   to 4e-8, delta to 3e-6, gamma to 0.01 %.
 
 **US stock options: the data** (`host/hestonfpga/equity.py`).
-- **Quotes:** Cboe's delayed chains (free, 15 minutes old during the session).
+- **Quotes:** Alpaca's (current; without a subscription its free indicative feed, the quotes modified) or Cboe's
+  delayed chains (the real quotes, free, 15 minutes old during the session). The marks of the paper account take
+  Alpaca's; the validation below takes Cboe's.
 - **Rates:** the Treasury's par curve.
 - **Dividends:** from Alpaca's corporate actions, carried on at their rhythm.
 - **Forwards:** each expiry's from put-call parity on the European equivalents of its pairs near the money, with
@@ -796,7 +831,8 @@ points from the surface's, or an expiry its march does not resolve or does not p
 **Limits.**
 - American vanillas only: no American barriers, no Bermudans.
 - The snapshots are 32 a march, which is enough because their error cancels in the premium.
-- Cboe's data is 15 minutes old, so the marks are as old.
+- Cboe's quotes are 15 minutes old, and Alpaca's free ones current but modified. The real quotes in real time
+  need Alpaca's Algo Trader Plus.
 - One underlying's marks take its chain, the computer's surface (10 s) and the engine's fit, then about 0.4 s an
   option.
 - On its last day, an expiry's last (34 % / vol)^2 hours have the desk's marks alone (above). An expiry with fewer

@@ -48,9 +48,9 @@ Rules (level: alert or warn):
            are notified, as are the Alpaca paper account's fills)
 
 The Alpaca paper account's stock options (--equity-marks, every --equity-every cycles while it holds any): marked
-from Cboe's delayed chain of each underlying (lsvfpga/equity_marks.py book_marks): the desk's Black-Scholes American
-marks, and the LSV engine's American prices while the service holds the board; into <dir>/paper/alpaca_marks.csv
-and <dir>/latest_ALPACA.json (http: /latest/ALPACA).
+from each underlying's chain now, Alpaca's quotes or Cboe's delayed chain (--equity-quotes; lsvfpga/equity_marks.py
+book_marks): the desk's Black-Scholes American marks, and the LSV engine's American prices while the service holds
+the board; into <dir>/paper/alpaca_marks.csv and <dir>/latest_ALPACA.json (http: /latest/ALPACA).
 
 A failed currency does not stop the others or the next cycle.  The board is reconnected after a link error.
 """
@@ -812,7 +812,8 @@ class Service:
                 return
             t0 = time.time()
             cl = self.cl if a.equity_marks == "lsv" else None
-            marks = book_marks([p["symbol"] for p in pos], cl, log=lambda m: self.log(f"alpaca marks: {m}"))
+            marks = book_marks([p["symbol"] for p in pos], cl, log=lambda m: self.log(f"alpaca marks: {m}"),
+                               quotes=a.equity_quotes)
             now = utcnow()
             os.makedirs(os.path.join(self.dir, "paper"), exist_ok=True)
             rows = []
@@ -832,7 +833,8 @@ class Service:
                          json.dumps(dict(updated=f"{now:%Y-%m-%dT%H:%M:%SZ}", lsv=cl is not None, positions=rows),
                                     indent=1))
             self.log(f"alpaca marks: {len(rows)} option position{'s' if len(rows) > 1 else ''} marked "
-                     f"({'desk and LSV' if cl is not None else 'desk'}) in {time.time() - t0:.0f} s")
+                     f"({'desk and LSV' if cl is not None else 'desk'}) on {a.equity_quotes} quotes in "
+                     f"{time.time() - t0:.0f} s")
         except Exception as e:                          # the marks never stop the service
             self.log(f"alpaca marks: {e!r}")
 
@@ -905,6 +907,9 @@ def main():
                     help="the Alpaca paper account's stock options: the desk's and the LSV engine's marks, the "
                          "desk's alone, or none")
     ap.add_argument("--equity-every", type=int, default=3, help="cycles between the stock options' marks")
+    ap.add_argument("--equity-quotes", default="alpaca", choices=["alpaca", "cboe"],
+                    help="their chains: Alpaca's quotes now (free: its indicative feed; with Algo Trader Plus: OPRA's) "
+                         "or Cboe's delayed chain (the real quotes, 15 minutes old)")
     ap.add_argument("--cycles", type=int, default=0, help="stop after this many cycles (0: never)")
     a = ap.parse_args()
     try:

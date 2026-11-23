@@ -43,6 +43,7 @@ set_global_assignment -name VERILOG_FILE ../../rtl/common/delay_line.v
 set_global_assignment -name VERILOG_FILE ../../rtl/common/ram_sdp.v
 set_global_assignment -name VERILOG_FILE ../../rtl/common/uart.v
 set_global_assignment -name VERILOG_FILE ../../rtl/top/bus_bridge.v
+set_global_assignment -name VERILOG_FILE ../../rtl/top/esp_link.v
 set_global_assignment -name VERILOG_FILE ../rtl/lf_units.v
 set_global_assignment -name VERILOG_FILE ../rtl/lsv_roms.v
 set_global_assignment -name VERILOG_FILE ../rtl/lsv_stencil.v
@@ -55,6 +56,7 @@ set_global_assignment -name VERILOG_FILE ../rtl/lsv_rowsum.v
 set_global_assignment -name VERILOG_FILE ../rtl/lsv_pricer.v
 set_global_assignment -name VERILOG_FILE ../rtl/lsv_engine.v
 set_global_assignment -name VERILOG_FILE ../rtl/lsv_top.v
+set_global_assignment -name VERILOG_FILE ../rtl/esp_rate.v
 set_global_assignment -name VERILOG_FILE ../rtl/lsv_c5g_top.v
 set_global_assignment -name SDC_FILE lsv_c5g.sdc
 
@@ -107,6 +109,45 @@ set_instance_assignment -name IO_STANDARD "2.5 V" -to LEDR[6]
 set_instance_assignment -name IO_STANDARD "2.5 V" -to LEDR[7]
 set_instance_assignment -name IO_STANDARD "2.5 V" -to LEDR[8]
 set_instance_assignment -name IO_STANDARD "2.5 V" -to LEDR[9]
+
+# ---- slide switches and push-buttons (1.2 V; the buttons are debounced on the board) -----------
+# SW0 the link: down UART-to-USB, up ESP-01S.  SW1 up: the FT232R straight through to the ESP-01S.
+# KEY0 (SW1 up): the ESP-01S into its bootloader.  KEY1: restart the ESP-01S.  (rtl/top/esp_link.v)
+set_location_assignment PIN_AC9  -to SW[0]
+set_location_assignment PIN_AE10 -to SW[1]
+set_location_assignment PIN_P11  -to KEY[0]
+set_location_assignment PIN_P12  -to KEY[1]
+set_instance_assignment -name IO_STANDARD "1.2 V" -to SW[0]
+set_instance_assignment -name IO_STANDARD "1.2 V" -to SW[1]
+set_instance_assignment -name IO_STANDARD "1.2 V" -to KEY[0]
+set_instance_assignment -name IO_STANDARD "1.2 V" -to KEY[1]
+
+# ---- the ESP-01S on header JP9 (esp01s/README.md; names from the FPGA's side) --------------------
+# The module's GPIO0 on JP9 pin 1 (GPIO[0]), its TX on pin 2 (GPIO[1]), its GPIO2 on pin 3 (GPIO[2]),
+# its RX on pin 22 (GPIO[19]), its RST on pin 23 (GPIO[20]): none of them shared with the Arduino
+# header or the displays.  Every line has 1 kOhm in series on the breadboard.
+set_location_assignment PIN_T21  -to ESP_GPIO0
+set_location_assignment PIN_D26  -to ESP_RX
+set_location_assignment PIN_K25  -to ESP_RUN_n
+set_location_assignment PIN_Y8   -to ESP_TX
+set_location_assignment PIN_AA7  -to ESP_RST_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ESP_RX
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ESP_TX
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ESP_RUN_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ESP_GPIO0
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ESP_RST_n
+# pulled up, so that without the module the link reads idle, no client, no pause, not in reset
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to ESP_RX
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to ESP_RUN_n
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to ESP_GPIO0
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to ESP_RST_n
+# what the FPGA drives: the lowest current and slow edges (1 Mbaud and millisecond pulses need no more)
+set_instance_assignment -name CURRENT_STRENGTH_NEW 4MA -to ESP_TX
+set_instance_assignment -name CURRENT_STRENGTH_NEW 4MA -to ESP_GPIO0
+set_instance_assignment -name CURRENT_STRENGTH_NEW 4MA -to ESP_RST_n
+set_instance_assignment -name SLEW_RATE 0 -to ESP_TX
+set_instance_assignment -name SLEW_RATE 0 -to ESP_GPIO0
+set_instance_assignment -name SLEW_RATE 0 -to ESP_RST_n
 
 
 set_global_assignment -name LAST_QUARTUS_VERSION "24.1std.0 Lite Edition"

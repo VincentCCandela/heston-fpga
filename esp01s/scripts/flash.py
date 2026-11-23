@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Writes the ESP-01S: its firmware (esp01s/build/, from scripts/build.sh)
+and its settings - the Wi-Fi network and password, the module's name.
+
+    esp01s/scripts/flash.py --ssid MyNetwork                    # firmware and settings; asks for the password
+    esp01s/scripts/flash.py --ssid OtherNetwork --settings-only # another network, same firmware
+    esp01s/scripts/flash.py --firmware-only                     # new firmware, the settings kept
+    esp01s/scripts/flash.py --ssid MyNetwork --dry-run          # what it would do, without a module
+
+With the module's USB adapter (a CH340 stick with a Flash Boot / Download
+switch, such as the Inland one Micro Center sells it with):
+  1. The module in the adapter the right way round (esp01s/README.md).
+  2. Switch on Download, then plug the adapter into the computer.
+  3. Run this.  It finds the adapter by itself (or give --port).
+  4. Switch on Flash Boot, unplug the adapter and plug it in again: the
+     module starts what was written.
+
+Through the C5G, with the module wired to it (the bitstream must be this
+repository's, with the ESP-01S link: rtl/top/esp_link.v):
+  1. Flip SW1 up.  The C5G restarts the module into its bootloader and joins
+     the board's UART-to-USB socket straight to it (LEDG6 lights).
+  2. Run this.  It finds the C5G's FT232R by itself (or give --port).
+  3. Flip SW1 down: the module restarts with what was written.
+
+Either way its blue LED then says how Wi-Fi is doing (esp01s/README.md).
+With any other 3.3 V USB-serial adapter: hold GPIO0 low while the module
+powers up, then run this with --port; one that wires DTR and RTS to GPIO0
+and RST does that by itself with --before default_reset.
+
+The password comes from --password, from $HFT_WIFI_PASSWORD, or is asked
+for.  It goes only to the module, through a temporary file that is deleted
+again - never into the repository or the build.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import getpass
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ESP01S = os.path.dirname(HERE)
+BUILD = os.path.join(ESP01S, "build")
+FT232R = (0x0403, 0x6001)       # the C5G's UART-to-USB socket: flashing through the board (SW1 up)
+CH340 = (0x1a86, 0x7523)        # the module's own USB adapter
+WHAT = {FT232R: "the C5G's UART-to-USB socket (FT232R)", CH340: "a CH340, the module's USB adapter"}
+SETTINGS_SIZE = 4096
+DEFAULT_HOST, DEFAULT_PORT = "hft-c5g", 8266
+
+
+def settings_image(ssid: str, psk: str, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT) -> bytes:
+    """The settings partition (esp01s/main/config.h); raises ValueError for
+    values the module would refuse."""
+    s = ssid.encode("utf-8")
+    if not 1 <= len(s) <= 32 or b"\n" in s or b"\0" in s:
+        raise ValueError("the network name must be 1 to 32 bytes, without a newline")
+    if psk and not (8 <= len(psk) <= 63 and all(32 <= ord(c) < 127 for c in psk)) \
+            and not re.fullmatch(r"[0-9a-fA-F]{64}", psk):
+        raise ValueError("a Wi-Fi password is 8 to 63 printable ASCII characters (or the 64-hex-digit key); "
+                         "leave it empty for an open network")
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,29}[a-z0-9])?", host):
+        raise ValueError("the name must be 1 to 31 of a-z, 0-9 and '-', not starting or ending with '-'")
+    if not 1 <= port <= 65535 or port == 80:
+        raise ValueError("the link port must be 1 to 65535, and not 80 (the status page)")
+    text = b"HFTCFG 1\nssid=" + s + b"\npsk=" + psk.encode("ascii") + b"\nhost=" + host.encode() \
+        + b"\nport=" + str(port).encode() + b"\nend\n\0"
+    return text + b"\xff" * (SETTINGS_SIZE - len(text))
+
+
+def partitions() -> dict:
+    """name -> (offset, size), from esp01s/partitions.csv."""
+    out = {}
+    with open(os.path.join(ESP01S, "partitions.csv")) as f:
+        for row in csv.reader(l for l in f if l.strip() and not l.lstrip().startswith("#")):
+            row = [c.strip() for c in row]
+            out[row[0]] = (int(row[3], 0), int(row[4], 0))
+    return out
+
+
+def build_images():
+    """(esptool's flash options, [(offset, path)]) from the build's flash_project_args."""
+    path = os.path.join(BUILD, "flash_project_args")
+    if not os.path.exists(path):
+        sys.exit(f"no firmware in {BUILD}: run esp01s/scripts/build.sh first")
+    opts, images = [], []
+    with open(path) as f:
+        for line in f:
+            parts = line.split()
+            if parts and parts[0].startswith("--"):
+                opts += parts
+            elif len(parts) == 2:
+                images.append((int(parts[0], 0), os.path.join(BUILD, parts[1])))
+    for _, p in images:
+        if not os.path.exists(p):
+            sys.exit(f"{p} is missing: run esp01s/scripts/build.sh")
+    return opts, sorted(images)
+
+
+def comports():
+    try:
+        from serial.tools import list_ports
+    except ImportError:
+        return None
+    return list_ports.comports()
+
+
+def port_kind(device: str):
+    """FT232R, CH340 or None for the port `device` (a /dev/serial/by-id/ link is fine)."""
+    ports = comports() or []
+    real = os.path.realpath(device)
+    for p in ports:
+        if os.path.realpath(p.device) == real and (p.vid, p.pid) in WHAT:
+            return (p.vid, p.pid)
+    return None
+
+
+def find_port() -> str:
+    ports = comports()
+    if ports is None:
+        sys.exit("pyserial is missing (sudo apt install python3-serial), so give the port with --port")
+    cands = sorted((p.device, (p.vid, p.pid)) for p in ports if (p.vid, p.pid) in WHAT)
+    others = sorted(f"{p.device} ({p.vid:04x}:{p.pid:04x})" for p in ports
+                    if p.vid is not None and (p.vid, p.pid) not in WHAT)
+    if len(cands) == 1:
+        dev, kind = cands[0]
+        print(f"port: {dev}, {WHAT[kind]}")
+        return dev
+    if not cands:
+        sys.exit("neither the module's USB adapter (a CH340) nor the C5G's UART-to-USB socket (an FT232R) is on USB"
+                 + (f"; other serial ports, named with --port: {', '.join(others)}" if others else ""))
+    sys.exit("more than one way to the module is plugged in: " + "; ".join(f"{d} is {WHAT[k]}" for d, k in cands)
+             + ".  Name the one to use with --port")
+
+
+def esptool() -> list:
+    esp = os.environ.get("ESP8266_DIR", os.path.expanduser("~/esp8266"))
+    py = os.path.join(esp, "venv", "bin", "python")
+    tool = os.path.join(esp, "ESP8266_RTOS_SDK", "components", "esptool_py", "esptool", "esptool.py")
+    if not (os.path.exists(py) and os.path.exists(tool)):
+        sys.exit(f"no esptool in {esp}: run esp01s/scripts/setup_esp8266.sh first")
+    return [py, tool]
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--ssid", help="the Wi-Fi network (2.4 GHz; the ESP8266 has no 5 GHz)")
+    ap.add_argument("--password", help="its password (default: $HFT_WIFI_PASSWORD, or asked for)")
+    ap.add_argument("--open-network", action="store_true", help="the network has no password")
+    ap.add_argument("--host", default=DEFAULT_HOST, help=f"the module's name: <name>.local (default {DEFAULT_HOST})")
+    ap.add_argument("--link-port", type=int, default=DEFAULT_PORT, help=f"TCP port of the link (default {DEFAULT_PORT})")
+    what = ap.add_mutually_exclusive_group()
+    what.add_argument("--settings-only", action="store_true", help="write only the settings")
+    what.add_argument("--firmware-only", action="store_true", help="write only the firmware, keep the settings")
+    ap.add_argument("--port", help="serial port (default: the C5G's FT232R)")
+    ap.add_argument("--baud", type=int, default=460800, help="flashing speed (default 460800)")
+    ap.add_argument("--before", choices=["no_reset", "default_reset"], default="no_reset",
+                    help="no_reset: the module is already in its bootloader (SW1 up on the C5G; default); "
+                         "default_reset: an adapter that resets it through DTR and RTS")
+    ap.add_argument("--dry-run", action="store_true", help="show what would be written, write nothing")
+    args = ap.parse_args()
+
+    if not args.firmware_only and not args.ssid:
+        ap.error("--ssid is needed (or --firmware-only to keep the settings the module has)")
+    parts = partitions()
+    writes = []                                   # (offset, path, what)
+    opts = []
+    if not args.settings_only:
+        opts, images = build_images()
+        writes += [(off, p, os.path.relpath(p, ESP01S)) for off, p in images]
+    temps = []                                    # files to delete, whatever happens
+    try:
+        if args.ssid:
+            if args.open_network:
+                psk = ""
+            else:
+                psk = args.password if args.password is not None else os.environ.get("HFT_WIFI_PASSWORD")
+                if psk is None:
+                    psk = "" if args.dry_run else getpass.getpass(f"password of {args.ssid!r} (not shown): ")
+            try:
+                img = settings_image(args.ssid, psk, args.host, args.link_port)
+            except ValueError as e:
+                sys.exit(f"settings: {e}")
+            off, size = parts["hftcfg"]
+            fd, tmp = tempfile.mkstemp(prefix="hftcfg-", suffix=".bin")      # readable by this user only
+            temps.append(tmp)
+            with os.fdopen(fd, "wb") as f:
+                f.write(img)
+            writes.append((off, tmp, f"settings: network {args.ssid!r}, name {args.host}, port {args.link_port}"))
+        if not args.settings_only and not args.firmware_only:
+            # a fresh nvs, so that nothing a previous firmware left there (an AT firmware, say) gets read
+            off, size = parts["nvs"]
+            fd, blank = tempfile.mkstemp(prefix="nvs-", suffix=".bin")
+            temps.append(blank)
+            with os.fdopen(fd, "wb") as f:
+                f.write(b"\xff" * size)
+            writes.append((off, blank, "nvs, blank"))
+        writes.sort()
+        port = args.port or ("PORT" if args.dry_run else find_port())
+        cmd = esptool() + ["--chip", "esp8266", "--port", port, "--baud", str(args.baud), "--before", args.before,
+                           "--after", "no_reset", "write_flash"] + (opts or ["--flash_size", "1MB"])
+        for off, p, _ in writes:
+            cmd += [hex(off), p]
+
+        kind = None if args.dry_run and not args.port else port_kind(port)
+        print(f"writing to the ESP-01S on {port}:")
+        for off, _, w in writes:
+            print(f"  0x{off:05x}  {w}")
+        if args.dry_run:
+            print("dry run; the command would be:\n  " + " ".join(cmd))
+            return
+        if args.before == "no_reset":
+            print({CH340: "(the module must be in its bootloader: the adapter's switch on Download when it was plugged in)",
+                   FT232R: "(the module must be in its bootloader: SW1 up on the C5G, LEDG6 lit)"}.get(
+                       kind, "(the module must be in its bootloader: GPIO0 low when it started)"))
+        res = subprocess.run(cmd)
+        if res.returncode != 0:
+            sys.exit("esptool failed.  " + {
+                CH340: "With the USB adapter: set its switch on Download, unplug it and plug it in again (the "
+                       "module looks at the switch only when it starts), then retry.  Is the module in its socket the "
+                       "right way round (esp01s/README.md, The USB adapter)?",
+                FT232R: "Through the C5G: is SW1 up (LEDG6 lit) and the bitstream the one with the ESP-01S link?  "
+                        "Flip SW1 down and up again to restart the module into its bootloader, then retry.  Is the "
+                        "module powered (3.3 V on its 3V3 and EN) and wired as in esp01s/README.md?",
+            }.get(kind, "Was the module started with GPIO0 low (its bootloader), and is it powered with 3.3 V?"))
+        nxt = {CH340: "Now set the adapter's switch on Flash Boot, unplug it and plug it in again: the module starts "
+                      "what was written.",
+               FT232R: "Now flip SW1 down: the module restarts with what was written."}.get(
+                   kind, "Now restart the module normally (GPIO0 high).")
+        print(f"done.  {nxt}\n"
+              "Its blue LED then flashes briefly every 2 s once it is on the network (esp01s/README.md), and\n"
+              f"  curl http://{args.host}.local/        shows its status page" +
+              ("\nThe board is reached once the module is wired to the C5G (docs/pin_layouts.html, ESP-01S)."
+               if kind == CH340 else
+               f"\n  python3 host/board_check.py --port tcp:{args.host}.local     checks the board through it (SW0 up)"))
+    finally:
+        for p in temps:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+
+if __name__ == "__main__":
+    main()

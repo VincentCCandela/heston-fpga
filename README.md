@@ -23,7 +23,7 @@ and the software for an Ubuntu computer that feeds them market data.
   chip, marched with the same leverage, gives the model's spot greeks and
   barrier options (knock-outs, knock-ins, touches; continuous or daily
   fixings). A backward march with early exercise prices American options:
-  US stock and ETF options, marked from Cboe's chains with their dividends.
+  US stock and ETF options, marked from Alpaca's or Cboe's chains with their dividends.
   It has its own model, RTL, tests, host software, bitstream and README
   (`lsv/README.md`).
 
@@ -57,6 +57,15 @@ feature:
   it as a network card.
 - Every free data feed is encrypted (HTTPS, secure websockets). Reading
   them takes a processor with a TLS library.
+
+**Or over Wi-Fi.** With an ESP-01S Wi-Fi module on the board's 40-pin header
+and SW0 up, the board is on your network instead of on a USB cable, and every
+tool of every build reaches it with `--port tcp:hft-c5g.local`
+(`esp01s/README.md`). The module passes the same bytes the USB cable carries;
+the computer still reads the feeds, calibrates and prices.
+
+    internet --> modem --> a computer on --Wi-Fi--> ESP-01S --UART--> C5G board
+                           your network
 
 What that costs in time is small next to the internet itself:
 
@@ -136,6 +145,22 @@ option takes two backward marches on the engine, with the exercise and
 without, about 0.4 s (`lsv/docs/design.md` section 13), and the service marks
 the account's stock options every few cycles.
 
+**Every bitstream over Wi-Fi as well** (`esp01s/`, 22 November). With an
+ESP-01S on the board's header JP9 and SW0 up, the board is on the network
+(`--port tcp:hft-c5g.local`), through the same module firmware as the
+`hft_fpga` repository's. On the board, all of it through the module:
+`board_check.py` (Bates build) and `pde_field_probe.py` agree with the
+simulator word for word, and one filter observation there and back takes
+8.5 ms (median, against 2.0 ms over USB), nearly all of it the network;
+`board_check_rb.py` agrees word for word, and the live BTC chain was fitted
+on the rough Bergomi build; `board_check_lsv.py` agrees word for word on BTC
+11 Oct, through the LSV build's converter between the module's 1 Mbaud and
+its own 2 Mbaud, and a live LSV chain took 11 s; `esp01s/test/link_check.py`
+(flow control under a forced stall, one client at a time, no byte lost)
+passes with all three. With SW0 down every bitstream passes its board check
+over USB too, as fast as before the link (2.0 ms for one observation there
+and back).
+
 **Checks that need no reference** (22 November). Next to the comparisons
 with the bit-accurate models, the closed forms and the market, the LSV and
 rough Bergomi evaluations check their prices against nothing but themselves:
@@ -145,6 +170,10 @@ no closed form, no Black-Scholes, no market (`host/hestonfpga/reference_free.py`
   its mean forward 1 and no negative mass.
 - **Rough Bergomi:** E[F_T/F_0] is 1 within its standard errors, and every
   price's Monte Carlo error comes from repeats with independent seeds.
+
+On the board the same day, the live BTC chain was clean on all of them under
+both models. The rough Bergomi prices carried a median Monte Carlo error of
+0.7 % of the price at 262 144 paths.
 
 **The better fits of *Fit quality* (below) were made on the board.** Bates
 with a jump law per interval ran on the rebuilt Bates bitstream; on it, the
@@ -196,9 +225,11 @@ Bergomi engine is checked the same way by its own suite,
 
 **Not done. Treat everything on this list as untested.**
 
-- The **Heston build** (`heston_c5g`) has not been compiled. Nor has the
-  100 MHz option: the Bates build's longest path is about 12 ns, more than
-  a 100 MHz clock allows.
+- The **Heston build** (`heston_c5g`) was compiled and on the board for the
+  first time on 22 November, with the ESP-01S link: `board_check.py` passes
+  word for word (`quartus/README.txt`), but it has not been used for
+  anything else. The 100 MHz option has not been compiled: the Bates build's
+  longest path is about 12 ns, more than a 100 MHz clock allows.
 - **Only Deribit's trade feed has been run live** (`host/live.py`, above).
   The Coinbase, Kraken and Binance feeds were checked against each venue's
   documentation and are tested against local servers that speak those
@@ -273,10 +304,10 @@ in its first line:
 The RTL tests also need the two simulators, which Ubuntu 24.04 has in the
 versions used here (`sudo apt install iverilog verilator`):
 
-    python3 tb/run_all.py              # everything: 41 steps, about 25 minutes on two cores
-    python3 tb/run_all.py --quick      # shorter schedules: about 13 minutes
-    python3 rbergomi/tb/run_all.py     # the rough Bergomi engine: 34 steps, about three minutes
-    python3 -s lsv/tb/run_all.py       # the LSV engine: 40 steps, about an hour (needs Verilator too)
+    python3 tb/run_all.py              # everything: 44 steps, about 27 minutes on two cores
+    python3 tb/run_all.py --quick      # shorter schedules: about 15 minutes
+    python3 rbergomi/tb/run_all.py     # the rough Bergomi engine: 35 steps, about eight minutes
+    python3 -s lsv/tb/run_all.py       # the LSV engine: 42 steps, about an hour (needs Verilator too)
 
 **With the board:**
 
@@ -287,6 +318,7 @@ versions used here (`sudo apt install iverilog verilator`):
 3. Check the build, then use it:
 
        python3 host/board_check.py              # board against simulator, word for word; times the USB link
+       python3 host/board_check.py --port tcp:hft-c5g.local   # ... through the ESP-01S, over Wi-Fi (SW0 up)
        python3 host/price.py                    # fetch the BTC chain now, calibrate, price every option
        python3 host/price.py --watch 60         # ... again every minute
        python3 host/price.py --target desk      # the model fitted to the desk's marks instead of Deribit's
@@ -316,7 +348,7 @@ instead of to Deribit's marks, `--no-desk` leaves them out.
 **Rough Bergomi on the board.** Program
 `rbergomi/quartus/output_files/rbergomi_c5g.sof` instead (compile it in
 `rbergomi/quartus/` if it is missing, `rbergomi/README.md`) and use its
-tools with `--port auto`:
+tools with `--port auto` (or `--port tcp:hft-c5g.local`, over Wi-Fi):
 
     python3 rbergomi/host/board_check_rb.py --fit               # board against simulator, word for word, and a fit
     python3 rbergomi/host/price_rb.py --live BTC --port auto     # fetch the BTC chain now, calibrate, price
@@ -328,7 +360,8 @@ so; the other rough Bergomi tools say so on their first line and run on the
 simulator.
 
 **LSV on the board.** Program `lsv/quartus/output_files/lsv_c5g.sof` (compile
-it in `lsv/quartus/` if it is missing, `lsv/README.md`), then:
+it in `lsv/quartus/` if it is missing, `lsv/README.md`), then (`--port
+tcp:hft-c5g.local` instead of `--port auto` over Wi-Fi):
 
     python3 tools/spread.py -- python3 -s lsv/host/board_check_lsv.py --port auto   # board against the model
     python3 -s lsv/host/price_lsv.py --surface lsv/data/surface_btc_2026-10-11.json --port auto
@@ -347,6 +380,7 @@ it in `lsv/quartus/` if it is missing, `lsv/README.md`), then:
 | prices | Heston (PDE) | Bates **and** Heston (PDE) | rough Bergomi (Monte Carlo), European and path-dependent | LSV (forward PDE): the desk's marks, with Heston's dynamics; greeks and barrier options; American options (backward PDE) |
 | particle filter | 4 x 1024 particles | 2 x 1024, with or without jumps | none | none |
 | one solve of the short-dated sample chain | 35 ms | Heston 35 ms, Bates 100 ms | 5.9 ms with 16 512 paths | a whole chain: 0.25 s (two marches) |
+| serial link: USB (SW0 down), or the ESP-01S over Wi-Fi (SW0 up) | 1 Mbaud, both | 1 Mbaud, both | 1 Mbaud, both | 2 Mbaud; 1 Mbaud through the ESP-01S (`lsv/rtl/esp_rate.v`) |
 
 **Both models on the board at once?** The Bates build is exactly that. Bates
 with the jump intensity at zero *is* Heston, and the engine was built so that
@@ -1017,11 +1051,14 @@ a free shape per expiry, which the computer fits next to the engines
                 selftest.py, pde_probe.py, pde_field_probe.py, virtual_board.py, hestonfpga/ (library),
                 data/ (saved chains and trades, a sample book)
     quartus/    project with two revisions, pins, constraints, compile notes and checklist
+    esp01s/     the ESP-01S Wi-Fi module's firmware (ESP8266_RTOS_SDK), its flashing and its tests; the
+                board's side of it is rtl/top/esp_link.v, in every bitstream
     tools/      spread.py: runs a long job with its busy threads moved from core to core
                 jitter.py: the engines' timing stability, on the board and on the computer;
                 cjobs.c, cjobs.py: its jobs in C
     docs/       design.md: how everything works, register maps, what the tests cover;
                 test_report.txt: the last full regression; size_estimates.txt: the Yosys numbers;
+                pin_layouts.html: the ESP-01S's wiring to the board's header JP9;
                 jitter_report.txt, jitter.png: timing stability, the board against the computer
     jitter_runs/ the samples behind docs/jitter_report.txt, one JSON file per run
     rbergomi/   the rough Bergomi Monte Carlo engine, separate from the rest: model/, rtl/, tb/, host/,

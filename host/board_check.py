@@ -4,6 +4,7 @@ bit-accurate simulator and compare every word.
 
     python3 host/board_check.py                       # finds the board on USB
     python3 host/board_check.py --port /dev/ttyUSB0
+    python3 host/board_check.py --port tcp:hft-c5g.local   # through its ESP-01S, over Wi-Fi (SW0 up)
 
 The RTL and the simulator agree bit for bit in simulation, so on a correctly
 built board every result word, every status word and even the cycle
@@ -210,7 +211,11 @@ def main():
           f"{np.percentile(ms, 99):.2f} ms, longest {ms.max():.2f} ms ({len(ms)} round trips; the filter itself "
           f"takes {cyc / info['clk_hz'] * 1e3:.3f} ms of that)"
           + ("  [simulator: this is the model's speed, not a board's]" if info["simulated"] else ""))
-    if not info["simulated"] and np.median(ms) > 8.0:
+    over_wifi = str(info.get("port", "")).startswith("tcp:")
+    if over_wifi:
+        print("  over Wi-Fi most of that is the network's own round trip (compare: ping the module); the module, "
+              "the UART and the filter add about 1 ms (esp01s/README.md)")
+    elif not info["simulated"] and np.median(ms) > 8.0:
         print("  that is slow for this link: the USB bridge is probably not in low-latency mode (quartus/README.txt)")
     sys.exit(0 if ok else 1)
 

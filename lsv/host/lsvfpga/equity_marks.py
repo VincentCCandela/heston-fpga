@@ -8,6 +8,7 @@ prices on the LSV engine (lsv/docs/design.md 13).
     em.lsv([(T, K, call), ...])                       # the LSV engine's: lsvfpga.american.AmericanResult each
     em.consistent(client)                             # the European equivalents again, with the LSV's own premium
     book_marks(["SPY261218P00700000", ...], client)   # a book's options: per underlying the above, desk and LSV
+                                                      # (on Alpaca's quotes now; quotes="cboe": Cboe's chain)
 
 The European equivalents: each quote less its early-exercise premium (host/hestonfpga/equity.py: Black-Scholes at
 the quote's own implied vol).  The LSV model's premium differs at a skew: smaller for SPY's puts (the local vol is
@@ -27,7 +28,7 @@ import math
 import os
 import sys
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -148,6 +149,18 @@ class EquityMarks:
         surface's vol of the European equivalent (the binomial tree on the carry)."""
         sig = self.iv(T, K)
         return eq.american_price(K, T, call, sig, self.carry, N=600), sig
+
+    def moved(self, S1: float) -> "EquityMarks":
+        """These marks with the stock at S1 instead of the chain's price, each strike keeping its vol (sticky strike:
+        both surfaces shifted by ln(S1 / S0) in k, every forward scaled by S1 / S0), at the chain's moment: a delayed
+        chain's marks moved to the stock's price now (validate_delay.py's sticky-K, the minutes between left out).
+        The stochastic part and the march's steps stay; desk(), check(), pricer() then work on the moved ones."""
+        x = S1 / self.chain.spot
+        cr = replace(self.carry, spot=self.carry.spot * x,
+                     quoted_spot=None if self.carry.quoted_spot is None else self.carry.quoted_spot * x,
+                     implied={e: v * x for e, v in self.carry.implied.items()})
+        d = math.log(x)
+        return replace(self, carry=cr, surf=self.surf.shifted(d), desk_surf=self.desk_surf.shifted(d))
 
     # ---- the engine's part --------------------------------------------------------------------------------------
     def fit(self, cl: LsvClient, start: Optional[lf.SvParams] = None, box: Optional[dict] = None, **kw
@@ -318,14 +331,30 @@ def fine_cell() -> float:
     return float(g.x[i] - g.x[i - 1])
 
 
+QUOTES = ("alpaca", "cboe")
+
+
+def fetch_chain(symbol: str, quotes: str = "alpaca") -> eq.EqChain:
+    """An underlying's chain now: "alpaca", Alpaca's quotes (the paper account's keys; without a subscription its
+    free indicative feed, real-time, with Algo Trader Plus OPRA's), or "cboe", Cboe's delayed chain (no account;
+    the real quotes, 15 minutes old during the session)."""
+    if quotes == "cboe":
+        return eq.fetch_cboe(symbol)
+    if quotes != "alpaca":
+        raise ValueError(f"quotes {quotes!r}: one of {', '.join(QUOTES)}")
+    from .alpaca import Alpaca
+    return eq.chain_from_alpaca(Alpaca(), symbol)
+
+
 def book_marks(symbols: Sequence[str], cl: Optional[LsvClient] = None, consistent: bool = False,
-               chains: Optional[Dict[str, eq.EqChain]] = None, log=None) -> Dict[str, dict]:
-    """The marks of stock options (OCC symbols: a book's), per underlying one EquityMarks on Cboe's chain now
-    (chains: given instead), the book's expiries among the surface's and its options kept in it.  Per option
-    "desk" (USD per share) and "vol"; with a client also the LSV engine's American price ("lsv", "premium",
-    "delta", "gamma", "status": the stochastic part fitted there, and with consistent the equivalents fitted again
-    with the LSV's premiums first).  An underlying whose chain or marks fail gets "error" on its options."""
-    from .alpaca import parse_occ
+               chains: Optional[Dict[str, eq.EqChain]] = None, log=None, quotes: str = "alpaca") -> Dict[str, dict]:
+    """The marks of stock options (OCC symbols: a book's), per underlying one EquityMarks on its chain now
+    (fetch_chain(quotes); chains: given instead), the book's expiries among the surface's and its options kept in
+    it.  Per option "desk" (USD per share) and "vol"; with a client also the LSV engine's American price ("lsv",
+    "premium", "delta", "gamma", "status": the stochastic part fitted there, and with consistent the equivalents
+    fitted again with the LSV's premiums first).  An underlying whose chain or marks fail gets "error" on its
+    options."""
+    from .alpaca import AlpacaError, parse_occ
     say = log or (lambda m: None)
     by: Dict[str, list] = {}
     for sym in symbols:
@@ -334,12 +363,12 @@ def book_marks(symbols: Sequence[str], cl: Optional[LsvClient] = None, consisten
     out: Dict[str, dict] = {}
     for root, opts in by.items():
         try:
-            ch = (chains or {}).get(root) or eq.fetch_cboe(root)
+            ch = (chains or {}).get(root) or fetch_chain(root, quotes)
             want = {e for _, e, _, _ in opts}
             exps = eq.select_expiries(ch, include=[e for e in ch.expiries() if e in want])
             em = EquityMarks.build(root, chain=ch, expiries=exps, keep=[s for s, _, _, _ in opts])
-            say(f"{root}: the desk surface of Cboe's chain at {ch.now:%Y-%m-%d %H:%M} UTC ({len(em.surf.smiles)} "
-                f"expiries; the stock implied at {em.carry.spot:,.2f})")
+            say(f"{root}: the desk surface of the {ch.source} chain at {ch.now:%Y-%m-%d %H:%M} UTC "
+                f"({len(em.surf.smiles)} expiries; the stock implied at {em.carry.spot:,.2f})")
             todo = []
             for sym, e, call, K in opts:
                 T = em.expiry_T(e)
@@ -367,7 +396,7 @@ def book_marks(symbols: Sequence[str], cl: Optional[LsvClient] = None, consisten
                     f"(variance x{em.scale:g}: kappa {sv.kappa:.3g} theta {sv.theta:.3g} xi {sv.xi:.3g} rho "
                     f"{sv.rho:+.2f} v0 {sv.v0:.3g}{'; the LSV premiums' if consistent else ''}) in "
                     f"{time.time() - t0:.0f} s")
-        except (OSError, ValueError, ArithmeticError) as e:
+        except (OSError, ValueError, ArithmeticError, AlpacaError) as e:
             for sym, _, _, _ in opts:
                 out.setdefault(sym, {})["error"] = str(e)
             say(f"{root}: no marks: {e}")

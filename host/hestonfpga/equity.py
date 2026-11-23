@@ -1,8 +1,9 @@
 """US stock and ETF options: American, settled in shares, expiring at 16:00 New York time.  The chain from Cboe's
-free delayed quotes (or Alpaca's paper account), the carry (Treasury rates, dividends, the forwards the options
-imply) and the European-equivalent quotes the desk surface fits.
+free delayed quotes or Alpaca's market data, the carry (Treasury rates, dividends, the forwards the options imply)
+and the European-equivalent quotes the desk surface fits.
 
     ch = fetch_cboe("SPY")                                   # EquityChain: the quotes, the stock, their time
+    ch = chain_from_alpaca(lsvfpga.alpaca.Alpaca(), "SPY")   # (or Alpaca's quotes now)
     curve = RateCurve.fetch(ch.now)                          # zero rates from the Treasury's yield curve
     divs = project_dividends(history, ch.now)                # cash dividends paid -> the ones to expect
     carry = Carry.fit(ch, curve, divs)                       # forwards implied at every expiry
@@ -89,6 +90,7 @@ class EqQuote:
     volume: float = 0.0
     iv: float = 0.0             # the venue's own implied vol (not used here)
     last: Optional[float] = None
+    last_time: Optional[dt.datetime] = None     # (Cboe's chain) when that last trade was, as UTC
 
 
 @dataclass
@@ -116,25 +118,38 @@ def _f(x) -> Optional[float]:
     return v if math.isfinite(v) else None
 
 
-def parse_cboe(js: dict) -> EqChain:
-    """Cboe's delayed-quotes JSON (cdn-api.cboe.com/api/global/delayed_quotes/options/<SYM>.json) -> EqChain.  The
-    quotes' time: the stock's last trade (New York time in the file) if it is earlier than the file's own stamp
-    less Cboe's delay (after the close: the close), else the stamp less the delay."""
-    if not isinstance(js, dict) or not isinstance(js.get("data"), dict):
-        raise ValueError("Cboe: not a delayed-quotes response")
-    d = js["data"]
-    opts = d.get("options") or []
-    if not opts:
-        raise ValueError("Cboe: the response lists no options")
-    stamp = dt.datetime.strptime(js["timestamp"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC)
-    now = stamp - CBOE_DELAY
-    lt = d.get("last_trade_time")
+def cboe_time(js: dict) -> dt.datetime:
+    """The moment Cboe's delayed-quotes JSON shows: the stock's last trade (New York time in the file) if it is
+    earlier than the file's own stamp less Cboe's delay (after the close: the close), else the stamp less the delay."""
+    now = dt.datetime.strptime(js["timestamp"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC) - CBOE_DELAY
+    lt = (js.get("data") or {}).get("last_trade_time")
     if lt:
         try:
             t = dt.datetime.strptime(lt[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=NY).astimezone(UTC)
             now = min(now, t)
         except ValueError:
             pass
+    return now
+
+
+def _ny_time(s) -> Optional[dt.datetime]:
+    """Cboe's New York time stamp (2026-10-20T10:13:33) as UTC; None without one."""
+    try:
+        return dt.datetime.strptime(str(s)[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=NY).astimezone(UTC)
+    except ValueError:
+        return None
+
+
+def parse_cboe(js: dict) -> EqChain:
+    """Cboe's delayed-quotes JSON (cdn-api.cboe.com/api/global/delayed_quotes/options/<SYM>.json) -> EqChain, at
+    the moment it shows (cboe_time)."""
+    if not isinstance(js, dict) or not isinstance(js.get("data"), dict):
+        raise ValueError("Cboe: not a delayed-quotes response")
+    d = js["data"]
+    opts = d.get("options") or []
+    if not opts:
+        raise ValueError("Cboe: the response lists no options")
+    now = cboe_time(js)
     qs = []
     for o in opts:
         try:
@@ -145,7 +160,8 @@ def parse_cboe(js: dict) -> EqChain:
         qs.append(EqQuote(o["option"], expiry_time(day), K, call, bid if bid and bid > 0 else None,
                           ask if ask and ask > 0 else None, _f(o.get("bid_size")) or 0.0,
                           _f(o.get("ask_size")) or 0.0, _f(o.get("open_interest")) or 0.0,
-                          _f(o.get("volume")) or 0.0, _f(o.get("iv")) or 0.0, _f(o.get("last_trade_price"))))
+                          _f(o.get("volume")) or 0.0, _f(o.get("iv")) or 0.0, _f(o.get("last_trade_price")),
+                          _ny_time(o.get("last_trade_time"))))
     sym = str(d.get("symbol") or js.get("symbol") or "").lstrip("_")
     return EqChain(sym, float(d.get("current_price") or d.get("close")), now, qs, "cboe delayed",
                    _f(d.get("bid")), _f(d.get("ask")))
@@ -164,28 +180,52 @@ def fetch_cboe(symbol: str, timeout: float = 30.0, url: Optional[str] = None) ->
     return parse_cboe(js)
 
 
+ALPACA_DAYS = 400                          # Alpaca's chain: expiries out to this (select_expiries' last) ...
+ALPACA_ABS_K = 1.2                         # ... and strikes within this of the stock, ln K/S (european_rows: 1.0)
+ALPACA_STALE = dt.timedelta(hours=12)      # a quote this much older than the chain's newest is not of its session
+
+
 def chain_from_alpaca(api, symbol: str, expiries: Optional[Sequence[str]] = None,
                       now: Optional[dt.datetime] = None) -> EqChain:
-    """The chain from Alpaca's market data (lsvfpga.alpaca.Alpaca; the free feed is indicative): every expiry's
-    snapshots (or those of `expiries`, 'YYYY-MM-DD'), the stock from IEX."""
+    """The chain from Alpaca's market data (lsvfpga.alpaca.Alpaca): its options' snapshots out to ALPACA_DAYS
+    within ALPACA_ABS_K of the stock (or every expiry of `expiries`, 'YYYY-MM-DD'), the stock from IEX.  Alpaca's
+    feed without a subscription is its free indicative one (real-time, the quotes modified), with Algo Trader Plus
+    OPRA's.  The quotes' time: the newest's (after the close, the close's); a quote more than ALPACA_STALE older
+    is left out.  now: the time to give the chain instead."""
     st = api.stock(symbol)
     S = float((st.get("latestTrade") or {}).get("p") or (st.get("dailyBar") or {}).get("c"))
+    near = dict(strike_price_gte=round(S * math.exp(-ALPACA_ABS_K), 2),
+                strike_price_lte=round(S * math.exp(ALPACA_ABS_K), 2))
     if expiries is None:
-        expiries = sorted({c["expiration_date"] for c in api.contracts(symbol)})
+        last = (now or dt.datetime.now(UTC)).astimezone(NY).date() + dt.timedelta(days=ALPACA_DAYS)
+        snaps = api.snapshots(symbol, expiration_date_lte=last.isoformat(), **near)
+    else:
+        snaps = {}
+        for e in expiries:
+            snaps.update(api.snapshots(symbol, expiration_date=e, **near))
+    stamped = []
+    for sym, sn in snaps.items():
+        q = sn.get("latestQuote") or {}
+        try:
+            t = dt.datetime.fromisoformat(str(q["t"]).replace("Z", "+00:00"))
+            _, day, call, K = parse_occ(sym)
+        except (KeyError, ValueError):
+            continue
+        stamped.append((t, sym, day, call, K, q, sn))
+    if not stamped:
+        raise ValueError(f"Alpaca: no option quotes for {symbol}")
+    newest = max(x[0] for x in stamped)
     qs = []
-    for e in expiries:
-        for sym, sn in api.chain(symbol, e).items():
-            q = sn.get("latestQuote") or {}
-            try:
-                _, day, call, K = parse_occ(sym)
-            except ValueError:
-                continue
-            bid, ask = _f(q.get("bp")), _f(q.get("ap"))
-            qs.append(EqQuote(sym, expiry_time(day), K, call, bid if bid and bid > 0 else None,
-                              ask if ask and ask > 0 else None, _f(q.get("bs")) or 0.0, _f(q.get("as")) or 0.0,
-                              0.0, 0.0, _f(sn.get("impliedVolatility")) or 0.0,
-                              _f((sn.get("latestTrade") or {}).get("p"))))
-    return EqChain(symbol.upper(), S, now or dt.datetime.now(UTC), qs, "alpaca indicative")
+    for t, sym, day, call, K, q, sn in stamped:
+        if newest - t > ALPACA_STALE:
+            continue
+        bid, ask = _f(q.get("bp")), _f(q.get("ap"))
+        qs.append(EqQuote(sym, expiry_time(day), K, call, bid if bid and bid > 0 else None,
+                          ask if ask and ask > 0 else None, _f(q.get("bs")) or 0.0, _f(q.get("as")) or 0.0,
+                          0.0, 0.0, _f(sn.get("impliedVolatility")) or 0.0,
+                          _f((sn.get("latestTrade") or {}).get("p"))))
+    sq = st.get("latestQuote") or {}
+    return EqChain(symbol.upper(), S, now or newest, qs, "alpaca", _f(sq.get("bp")) or None, _f(sq.get("ap")) or None)
 
 
 CHAIN_FIELDS = ("option", "bid", "bid_size", "ask", "ask_size", "open_interest")

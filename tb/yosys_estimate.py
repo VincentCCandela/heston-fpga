@@ -30,7 +30,7 @@ SOURCES = ["rtl/common/mul_pipe.v", "rtl/common/delay_line.v", "rtl/common/ram_s
            "rtl/pde/pde_roms.v", "rtl/pde/pde_stencil.v", "rtl/pde/pde_thomas.v", "rtl/pde/pde_pcr.v",
            "rtl/pde/pde_jump.v", "rtl/pde/pde_core.v", "rtl/pde/pde_builder.v", "rtl/pde/pde_sampler.v",
            "rtl/pde/pde_engine.v", "rtl/pf/pf_roms.v", "rtl/pf/pf_pe.v", "rtl/pf/pf_engine.v",
-           "rtl/top/bus_bridge.v", "rtl/top/heston_top.v", "rtl/top/c5g_top.v"]
+           "rtl/top/bus_bridge.v", "rtl/top/heston_top.v", "rtl/top/esp_link.v", "rtl/top/c5g_top.v"]
 
 # 5CGXFC5C6F27C7 (Cyclone V device handbook, table "Maximum resource counts")
 DEVICE = dict(alm=29080, ff=116320, m10k=446, dsp=150)

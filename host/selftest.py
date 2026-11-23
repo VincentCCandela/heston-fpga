@@ -1148,6 +1148,111 @@ def test_usb_link():
         deaf.stop()
 
 
+def test_tcp_link():
+    """The board through its ESP-01S, with a stand-in for the module and the
+    board on this computer (virtual_board.TcpBoard): the whole board_check
+    session over TCP, and what the Wi-Fi link has to survive - a second
+    program, a program killed in mid-transfer, a module that gives up on its
+    client, a name or a port with nothing behind it, and a module whose board
+    does not answer."""
+    import socket
+    try:
+        import board_check
+        from hestonfpga.simdev import SimDevice
+        from virtual_board import TcpBoard
+    except ImportError as e:
+        print(f"[skip] Wi-Fi link: {e}")
+        return
+
+    class Deaf:                                     # SW0 down, or no bitstream: the module answers, the board not
+        def feed(self, data):
+            return b""
+
+    par = dict(kappa=3.0, theta=0.45, sigma=1.6, rho=-0.2, v0=0.3)
+    T, x, ei = short_chain(0.3, days=(1, 3))
+
+    def solve(link):
+        cl = pde.PdeClient(link, total_steps=12)
+        cl.load_chain(T, x, ei)
+        return cl.solve(**par)[0], cl.last_cycles
+
+    ref = solve(session.connect(None)[0])
+    tb = TcpBoard(lambda: lk.StreamInterpreter(SimDevice())).start()
+    spec = f"tcp:127.0.0.1:{tb.port}"
+    try:
+        # 1. a whole board_check session, word for word
+        link_t, info_t = session.connect(spec, timeout=300.0)
+        notes = []
+        same = board_check.compare(link_t, info_t, say=notes.append)
+        check("Wi-Fi path through a stand-in ESP-01S (TCP, board_check session)",
+              same and not info_t["simulated"] and info_t["port"] == spec and link_t.resync == 0,
+              f"{link_t.bytes_tx} bytes sent, {link_t.bytes_rx} received, "
+              f"{sum(1 for n in notes if n.startswith('  ok'))} groups of words identical to the in-process transport")
+
+        # 2. one program at a time; the next one gets the board when the first has gone
+        msgs = {}
+        try:
+            session.connect(spec, timeout=10.0)
+            msgs["busy"] = "(no error)"
+        except IOError as e:
+            msgs["busy"] = str(e)
+        link_t.t.close()
+        time.sleep(0.2)
+        # 3. a program killed in the middle of a write: the module resets the engines for the next
+        #    client, so that one needs no filler at all
+        raw = socket.create_connection(("127.0.0.1", tb.port))
+        raw.sendall(b"W" + bytes([0x00, 0x60, 0xE8, 0x03]) + b"U" * 100)
+        time.sleep(0.2)
+        raw.close()
+        time.sleep(0.2)
+        link_t, info_t = session.connect(spec, timeout=60.0)
+        got = solve(link_t)
+        after_kill = np.array_equal(got[0], ref[0]) and got[1] == ref[1] and link_t.resync == 0 and not info_t["note"]
+        link_t.t.close()
+    finally:
+        tb.stop()
+    check("Wi-Fi link: one program at a time, and a program killed in mid-write leaves nothing behind",
+          "serving another program" in msgs["busy"] and "one program at a time" in msgs["busy"] and after_kill,
+          f"second program: {msgs['busy'][:70]}...; after the kill: the same solve, no filler")
+
+    # 4. the module gives up on its client (it does when it has lost bytes): an error, not a hang
+    drop = TcpBoard(lambda: lk.StreamInterpreter(SimDevice()), drop_after=200).start()
+    try:
+        link_d, _ = session.connect(f"tcp:127.0.0.1:{drop.port}", timeout=20.0)
+        t0 = time.time()
+        try:
+            solve(link_d)
+            dropped = "(no error)"
+        except ConnectionError as e:
+            dropped = str(e)
+        took = time.time() - t0
+    finally:
+        drop.stop()
+
+    # 5. nothing there, or a module without a board behind it
+    deaf = TcpBoard(lambda: Deaf()).start()
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    free = srv.getsockname()[1]
+    srv.close()
+    try:
+        for what, sp in (("refused", f"tcp:127.0.0.1:{free}"), ("unknown", "tcp:no-such-board.invalid"),
+                         ("deaf", f"tcp:127.0.0.1:{deaf.port}"), ("garbled", "tcp:127.0.0.1:x")):
+            try:
+                session.connect(sp, timeout=5.0)
+                msgs[what] = "(no error)"
+            except IOError as e:
+                msgs[what] = str(e)
+    finally:
+        deaf.stop()
+    check("Wi-Fi link: a dropped connection, nothing listening, an unknown name, a module whose board is silent "
+          "and a garbled address are told apart",
+          "closed the connection" in dropped and took < 5.0 and "nothing listens" in msgs["refused"]
+          and "cannot find" in msgs["unknown"] and "board behind it does not answer" in msgs["deaf"]
+          and "SW0" in msgs["deaf"] and "port must be a number" in msgs["garbled"],
+          f"drop: an error after {took:.1f} s; " + "; ".join(f"{k}: {v[:48]}..." for k, v in msgs.items() if k != "busy"))
+
+
 def test_reference_free():
     """hestonfpga/reference_free.py, the checks that need no reference, on chains made from discrete
     distributions with mean 1 (no model at all, arbitrage-free by construction; the later expiry a
@@ -1201,7 +1306,8 @@ def test_reference_free():
 
 def test_desk_surface(quick):
     """The desk surface (hestonfpga/surface.py): real chains against their order books and against Deribit's own
-    mark, static arbitrage, a warm start, a known surface recovered from its quotes, quotes that are wrong."""
+    mark, static arbitrage, a warm start, a known surface recovered from its quotes, quotes that are wrong, an
+    expiring day without bids."""
     from hestonfpga import surface
     # 1. four real chains
     ok, notes = True, []
@@ -1358,6 +1464,36 @@ def test_desk_surface(quick):
           and last not in per and surf.smile(last) is not None,
           f"the spike is left {q['worst_beyond']:.1f} vol points outside its spread, every other two-sided quote is inside "
           f"({q['between']} of {q['quotes']}); the crossed quote is not used; the expiry without bids is bounded by its asks")
+
+    # 6. an expiring day without bids (an expiring day's options on a cheap stock are bid at nothing, offered at a
+    #    cent): nothing in its quotes holds the smile up, and the fit let its variance at the money sink to nothing
+    #    (NIO's and GRAB's 23 Oct expiry of 22 Oct: 0.3 and 10 % against 52 and 46 % a week out; the LSV engine's
+    #    march through it diverged).  The first expiry (20 hours) of the 6 Oct chain, bids taken away: its level at
+    #    the money from Deribit's marks; without them too (as Cboe's chains are), from the next expiry's; never
+    #    above its lowest ask
+    first = sorted({r.expiry for r in rows})[0]
+    nxt = sorted({r.expiry for r in rows})[1]
+    truth = float(surface.fit(rows, now).smile(first).iv(0.0))
+    got, ok = {}, True
+    for marks in (True, False):
+        bare = [copy.copy(r) for r in rows]
+        for r in bare:
+            if r.expiry == first:
+                r.bid = None
+                r.mark_iv = r.mark_iv if marks else 0.0
+        surf = surface.fit(bare, now)
+        q0 = next(q for q in surface._quotes(bare, now, itm=surface.ITM_QUOTES) if q["expiry"] == first)
+        atm, cap = float(surf.smile(first).iv(0.0)), float(q0["ask"].min())
+        want = truth if marks else min(float(surf.smile(nxt).iv(0.0)), cap)
+        q = surf.quality(bare)["surface"]
+        ok &= (abs(atm - want) < 0.005 and float(np.max(surf.smile(first).iv(q0["k"]) - q0["ask"])) <= 0.0
+               and surf.arbitrage()["clean"] and q["between"] == q["quotes"])
+        got[marks] = (atm, want)
+    check("desk surface: an expiring day without bids - its level at the money from the exchange's marks, else from "
+          "the expiries around it, under its asks", ok,
+          f"the 6 Oct chain's 20-hour expiry, bids taken away: at the money {got[True][0]:.2%} with Deribit's marks "
+          f"({truth:.2%} with the bids), {got[False][0]:.2%} without them (the next expiry's, under the lowest ask: "
+          f"{got[False][1]:.2%}); every other two-sided quote inside its spread, no static arbitrage")
 
 
 def test_greeks(link_b):
@@ -1759,6 +1895,7 @@ def main():
     if not args.quick:
         test_serial_path("bates")
     test_usb_link()
+    test_tcp_link()
     test_reference_free()
     test_websocket_feeds()
     print(f"\n{sum(results)} of {len(results)} checks passed in {time.time() - t0:.0f} s")

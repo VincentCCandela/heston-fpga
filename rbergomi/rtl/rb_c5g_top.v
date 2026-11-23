@@ -7,11 +7,21 @@
 //   NF     history factors (exponentials of the kernel's sum)
 //   LNM    log2 of the paths each lane keeps in flight (at least 4)
 //
-// Clock: the 50 MHz oscillator on bank 5B.  Serial link: the on-board
-// FT232R (UART-to-USB), 1 Mbaud 8N1.
+// Clock: the 50 MHz oscillator on bank 5B.
+//
+// Serial link, 1 Mbaud 8N1, chosen with SW0 as in the Heston/Bates builds (rtl/top/esp_link.v):
+//   SW0 down  the on-board FT232R (UART-to-USB)
+//   SW0 up    the ESP-01S Wi-Fi module on header JP9 (esp01s/README.md)
+//   SW1 up    neither: the FT232R is connected straight through to the ESP-01S, for flashing it
+//   KEY1      restarts the ESP-01S; KEY0 (with SW1 up) restarts it into its bootloader
+// JP9's pins as in rtl/top/c5g_top.v.
 //
 // LEDs: LEDG0 heartbeat, LEDG1 engine busy, LEDG3 bytes waiting in the
-//       receive FIFO; LEDR0 receive FIFO overflow.
+//       receive FIFO, LEDG4 SW0: the ESP-01S is the link, LEDG5 the ESP-01S
+//       has a client (its RUN_n), LEDG6 SW1: passthrough to the ESP-01S,
+//       LEDG7 the ESP-01S asked for a pause (stretched so that a short one
+//       shows); LEDR0 receive FIFO overflow, LEDR1 the ESP-01S is being
+//       restarted.
 `default_nettype none
 module rb_c5g_top #(
     parameter P   = 6,
@@ -22,6 +32,13 @@ module rb_c5g_top #(
     input  wire       CPU_RESET_n,
     input  wire       UART_RX,
     output wire       UART_TX,
+    input  wire [1:0] SW,
+    input  wire [1:0] KEY,
+    input  wire       ESP_RX,
+    output wire       ESP_TX,
+    input  wire       ESP_RUN_n,
+    inout  wire       ESP_GPIO0,
+    output wire       ESP_RST_n,
     output wire [7:0] LEDG,
     output wire [9:0] LEDR
 );
@@ -36,15 +53,34 @@ module rb_c5g_top #(
     end
     wire rst = rst_sr[3];
 
+    // link switch and the ESP-01S
+    wire core_rst, core_rxd, core_txd, core_tx_hold, gpio0_low, esp_rst_low;
+    wire sel_esp, sel_pass, esp_run, esp_hold;
+    esp_link #(.DEBOUNCE(CLK_HZ / 100), .RUN_FILTER(CLK_HZ / 50000), .RST_LOW(CLK_HZ / 50),
+               .BOOT_HOLD(CLK_HZ / 20)) u_link (
+        .clk(clk), .rst(rst), .sw_esp(SW[0]), .sw_pass(SW[1]), .key_boot_n(KEY[0]), .key_reset_n(KEY[1]),
+        .usb_rxd(UART_RX), .usb_txd(UART_TX),
+        .esp_rxd(ESP_RX), .esp_txd(ESP_TX), .esp_run_n(ESP_RUN_n), .esp_gpio0(ESP_GPIO0),
+        .esp_gpio0_low(gpio0_low), .esp_rst_low(esp_rst_low),
+        .core_rst(core_rst), .core_rxd(core_rxd), .core_txd(core_txd), .core_tx_hold(core_tx_hold),
+        .sel_esp(sel_esp), .sel_pass(sel_pass), .esp_run(esp_run), .esp_hold(esp_hold));
+    assign ESP_GPIO0 = gpio0_low   ? 1'b0 : 1'bz;
+    assign ESP_RST_n = esp_rst_low ? 1'b0 : 1'bz;
+
     wire busy, rx_overflow, rx_activity;
     rb_top #(.CLK_HZ(CLK_HZ), .BAUD(1000000), .P(P), .NF(NF), .LNM(LNM)) u_top (
-        .clk(clk), .rst(rst), .uart_rxd(UART_RX), .uart_txd(UART_TX),
+        .clk(clk), .rst(core_rst), .uart_rxd(core_rxd), .uart_txd(core_txd), .tx_hold(core_tx_hold),
         .busy(busy), .rx_overflow(rx_overflow), .rx_activity(rx_activity));
 
     reg [25:0] beat = 26'd0;
     always @(posedge clk) beat <= beat + 26'd1;
 
-    assign LEDG = {4'b0000, rx_activity, 1'b0, busy, beat[25]};
-    assign LEDR = {9'd0, rx_overflow};
+    reg [21:0] hold_led = 22'd0;                // about 80 ms at 50 MHz after the last pause
+    always @(posedge clk)
+        if (sel_esp & esp_hold) hold_led <= {22{1'b1}};
+        else if (hold_led != 0) hold_led <= hold_led - 1'b1;
+
+    assign LEDG = {hold_led != 0, sel_pass, esp_run, sel_esp, rx_activity, 1'b0, busy, beat[25]};
+    assign LEDR = {8'd0, esp_rst_low | gpio0_low, rx_overflow};
 endmodule
 `default_nettype wire

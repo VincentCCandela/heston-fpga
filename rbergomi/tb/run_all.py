@@ -67,6 +67,8 @@ STEPS = [
     ("top", "the build at the serial pins: a recorded host session, five solves (one with 144 quotes in "
             "several transfers, as the receive FIFO needs, one with path statistics and knocked-path histograms), "
             "a reset while busy", [PY, "rbergomi/tb/run_rb_top.py"]),
+    ("top-esp", "the same session through the ESP-01S side of the board (rtl/top/esp_link.v): boot junk, random "
+                "pauses, the reset a client going away", [PY, "rbergomi/tb/run_rb_top.py", "--link", "esp"]),
     ("host", "host software on the simulated device: protocol, receive FIFO, live chains (offline), edge prices, "
              "interpolation, calibration, chains; path solves, their edge prices and interpolation",
      [PY, "rbergomi/host/selftest_rb.py"]),

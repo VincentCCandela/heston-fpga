@@ -4,6 +4,7 @@ the bit-accurate simulator of the same build, and compare every word.
 
     python3 rbergomi/host/board_check_rb.py                     # finds the board on USB
     python3 rbergomi/host/board_check_rb.py --port /dev/ttyUSB0
+    python3 rbergomi/host/board_check_rb.py --port tcp:hft-c5g.local   # through its ESP-01S, over Wi-Fi
     python3 rbergomi/host/board_check_rb.py --fit               # and a whole calibration on both
     python3 rbergomi/host/board_check_rb.py --port sim          # the simulator against itself: checks
                                                                  # this script, not a board
@@ -289,7 +290,8 @@ def fit_both(L_dev, info, say=print) -> bool:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--port", default="auto", help="auto (default: the board on USB), a serial port, or sim")
+    ap.add_argument("--port", default="auto", help="auto (default: the board on USB), a serial port, tcp:HOST[:PORT] "
+                    "(the board through its ESP-01S over Wi-Fi, esp01s/README.md), or sim")
     ap.add_argument("--fit", action="store_true", help="also calibrate the short-dated chain on both")
     args = ap.parse_args()
     try:
@@ -299,7 +301,7 @@ def main():
     if info["simulated"] and args.port != "sim":
         sys.exit(f"nothing to check: no board with this build was found ({info['note']}).  Program "
                  "rbergomi/quartus/output_files/rbergomi_c5g.sof (rbergomi/README.md) and connect the board's "
-                 "UART-to-USB socket")
+                 "UART-to-USB socket (or name its ESP-01S: --port tcp:HOST)")
     where = "the simulator (checking this script)" if info["simulated"] else f"the board on {info['port']}"
     print(f"rough Bergomi build on {where}: {info['P']} lanes, {info['NF']} factors, {1 << info['LNM']} paths per "
           f"lane in flight, {info['clk_hz'] / 1e6:.0f} MHz")

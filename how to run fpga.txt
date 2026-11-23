@@ -1,0 +1,18 @@
+Everything the service records is in ~/lsv_runs. Run the commands below from ~/Downloads/heston-fpga.
+
+While it runs
+- Quick check: lsv/host/lsvctl.sh status shows whether it's running, when the last cycle was, whether the board answers, and how close each currency's marks are to the desk's.
+- Alerts: less +G ~/lsv_runs/notifications.txt, newest at the bottom. It holds alerts, a notice at each start, and a daily summary after 08:30 UTC. grep '^====' ~/lsv_runs/notifications.txt lists them one per line.
+- The run so far: lsv/host/lsvctl.sh summary is new. It shows cycles and gaps, how often the engine's numbers were published, mark quality, the reference barrier options, the deep checks, the latest greeks and disk space. The service also rewrites ~/lsv_runs/summary.txt every hour.
+- Live log: lsv/host/lsvctl.sh log, one line per cycle and currency (Ctrl-C to leave).
+- The marks, quote by quote: each cycle saves a _quotes.csv with every option's bid, ask, desk vol and LSV vol. To open the newest in LibreOffice: localc "$(ls -t ~/lsv_runs/*/BTC/*_quotes.csv | head -1)"
+- In a browser on this computer: http://127.0.0.1:8765/latest/BTC (or /ETH) and http://127.0.0.1:8765/health.
+- Charts: open ~/lsv_runs/BTC_cycles.csv in LibreOfapshot_utc. Close it without saving, because theservice keeps adding to that file.
+                                                                                                                                     Afterwards
+- I tested this on the 23:32 BTC snapshot. It came back with the published marks and the same barrier no-touch value (0.73786).
+                                                                                                                                     Current state: the service is running normally, wite latest at 23:38 UTC. Every cycle so far haspublished the engine's numbers, within 0.013–0.028 vol points rms of the desk's marks. All four hourly deep checks passed. There has been one warning, at 23:17 on BTC: the leverage rea
+
+- lsv/docs/service.md has a new "Viewing the results" section covering both cases, and lsvctl.sh has the new summary command.
+- README.md and lsv/README.md are up to date. The board-check count now reads 25 marches, the example command is the one actually
+  running (notifications to a file, no e-mail), andide.
+

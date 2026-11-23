@@ -13,9 +13,16 @@ engine, with the byte streams the real host produces.  The session:
   * the first march started again and interrupted by a reset, then the first march again: it must match
 
     python3 lsv/tb/run_lsv_top.py
+    python3 lsv/tb/run_lsv_top.py --link esp     # the same session through the ESP-01S side
+
+--link esp puts rtl/top/esp_link.v and the rate converter lsv/rtl/esp_rate.v in front, as on the board with
+SW0 up, and a behavioural ESP-01S at its pins (tb/tb_esp_top.v) talking half the engines' rate, as the module's
+1 Mbaud is half this build's 2 Mbaud: boot junk while it has no client, random pauses throughout, and the reset
+is a client going away (tb/esp_session.py).  The replies must still be identical.
 """
 from __future__ import annotations
 
+import argparse
 import os
 import subprocess
 import sys
@@ -27,6 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LSV = os.path.dirname(HERE)
 ROOT = os.path.dirname(LSV)
 sys.path.insert(0, os.path.join(LSV, "host"))
+sys.path.append(os.path.join(ROOT, "tb"))                # tb/esp_session.py
 
 from lsvfpga import program as pg, simdev  # noqa: E402
 from lsvfpga.client import LsvClient  # noqa: E402
@@ -34,12 +42,14 @@ from hestonfpga import link as lk  # noqa: E402
 import lsv_fixed as fx  # noqa: E402
 import lsv_float as lf  # noqa: E402
 import smiles  # noqa: E402
+import esp_session  # noqa: E402
 
 RTL = ["rtl/common/mul_pipe.v", "rtl/common/delay_line.v", "rtl/common/ram_sdp.v",
-       "rtl/common/uart.v", "rtl/top/bus_bridge.v"] + \
+       "rtl/common/uart.v", "rtl/top/bus_bridge.v", "rtl/top/esp_link.v"] + \
       [f"lsv/rtl/{n}" for n in ("lf_units.v", "lsv_roms.v", "lsv_stencil.v", "lsv_xsolve.v", "lsv_vsolve.v",
                                 "lsv_lfp.v", "lsv_gather.v", "lsv_builder.v", "lsv_rowsum.v", "lsv_pricer.v",
-                                "lsv_engine.v", "lsv_top.v")] + ["lsv/tb/tb_lsv_top.v"]
+                                "lsv_engine.v", "lsv_top.v", "esp_rate.v")]
+TB = {"uart": "lsv/tb/tb_lsv_top.v", "esp": "tb/tb_esp_top.v"}     # the testbench for each link
 DIV = 8
 
 
@@ -94,28 +104,37 @@ def session(L: Recorder, dev: simdev.LsvSimDevice):
     return notes
 
 
-def build():
-    srcs = [os.path.join(ROOT, s) for s in RTL]
+def build(link: str = "uart"):
+    top = os.path.splitext(os.path.basename(TB[link]))[0]
+    srcs = [os.path.join(ROOT, s) for s in RTL + [TB[link]]]
     inc = os.path.join(LSV, "rtl", "gen")
-    mdir = os.path.join(LSV, "build", "vl_top")
+    mdir = os.path.join(LSV, "build", "vl_top" if link == "uart" else "vl_top_esp")
     exe = os.path.join(mdir, "sim")
     deps = srcs + [os.path.join(inc, n) for n in os.listdir(inc)]
     if not (os.path.exists(exe) and os.path.getmtime(exe) > max(os.path.getmtime(d) for d in deps)):
         subprocess.run(["verilator", "--binary", "--timing", "-Wno-fatal", "-Wno-WIDTH", "-Wno-TIMESCALEMOD",
                         "-Wno-STMTDLY", "-Wno-INITIALDLY", "-O3", "--unroll-count", "1024", f"-DTOP_TB_DIV={DIV}",
-                        "--top-module", "tb_lsv_top", "--Mdir", mdir, "-o", "sim", "-I" + inc] + srcs,
+                        "--top-module", top, "--Mdir", mdir, "-o", "sim", "-I" + inc]
+                       + (["-DESP_TB_LSV"] if link == "esp" else []) + srcs,
                        check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
     return [exe]
 
 
 def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--link", choices=sorted(TB), default="uart",
+                    help="uart: in at lsv_top's serial pins (default); esp: through rtl/top/esp_link.v and "
+                         "lsv/rtl/esp_rate.v from a behavioural ESP-01S, with boot junk, random pauses and a client "
+                         "that leaves")
+    args = ap.parse_args()
+    esp = args.link == "esp"
     dev = simdev.LsvSimDevice(clk_hz=DIV * 1_000_000)
     L = Recorder(lk.SimTransport(dev))
     notes = session(L, dev)
-    out = os.path.join(LSV, "build", "tv_lsv_top")
+    out = os.path.join(LSV, "build", "tv_lsv_top" + ("_esp" if esp else ""))
     os.makedirs(out, exist_ok=True)
     want = bytearray()
-    lines = []
+    lines = esp_session.prologue() if esp else []
     for ev in L.events:
         if ev[0] == "raw":
             lines.append(ev[1])
@@ -127,7 +146,7 @@ def main():
             lines.append(f"E {len(want)}")
     with open(os.path.join(out, "stream.txt"), "w") as f:
         f.write("\n".join(lines) + "\n")
-    run = build()
+    run = build(args.link)
     t0 = time.time()
     res = subprocess.run(run + [f"+dir={os.path.relpath(out, ROOT)}"], cwd=ROOT, capture_output=True, text=True)
     el = time.time() - t0
@@ -137,13 +156,18 @@ def main():
     got = bytes(int(l, 16) for l in open(os.path.join(out, "rx.txt")) if l.strip())
     first_bad = next((i for i, (a, b) in enumerate(zip(got, want)) if a != b), None)
     ok = got == bytes(want) and "ERROR" not in res.stdout and "overflow 0" in res.stdout
+    if esp:                                           # the pauses must have happened, or they tested nothing
+        ok = ok and esp_session.paused(res.stdout)
     busy_line = [l for l in res.stdout.splitlines() if l.startswith("busy now") or l.startswith("reset asserted")]
-    print(f"session: {sum(len(e[1]) for e in L.events if e[0] == 'tx')} bytes to the device, {len(want)} back; "
+    print(f"session{' through the ESP-01S link and the rate converter' if esp else ''}: "
+          f"{sum(len(e[1]) for e in L.events if e[0] == 'tx')} bytes to the device, {len(want)} back; "
           + "; ".join(notes))
     print(f"  reply bytes     : {'identical' if got == bytes(want) else 'DIFFERENT'} ({len(got)} received, "
           f"{len(want)} expected" + (f", first difference at byte {first_bad}" if first_bad is not None else "") + ")")
-    print("  " + " / ".join(busy_line))
-    print(f"  {res.stdout.strip().splitlines()[-2]}")
+    print("  " + " / ".join(busy_line) + (" (a client going away)" if esp else ""))
+    for l in res.stdout.splitlines():
+        if l.startswith(("received", "pauses", "rate converter")) or "ERROR" in l:
+            print(f"  {l}")
     print(f"  simulator {el:.1f}s (verilator)")
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)

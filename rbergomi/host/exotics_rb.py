@@ -108,7 +108,7 @@ def main():
     src = ap.add_mutually_exclusive_group(required=True)
     src.add_argument("--chain", help="a saved snapshot (host/data/*.csv, rbergomi/data/*.csv)")
     src.add_argument("--live", metavar="CUR", help="fetch the chain of BTC or ETH options from Deribit now")
-    ap.add_argument("--port", default="sim", help="sim (default), auto, or a serial port")
+    ap.add_argument("--port", default="sim", help="sim (default), auto, a serial port, or tcp:HOST[:PORT] (Wi-Fi)")
     ap.add_argument("--paths", type=int, default=0,
                     help="paths per solve, the fit's and the exotics' (default: 262144 on the board, 16384 on the "
                          "simulator)")

@@ -21,7 +21,9 @@
  14. jumps: the histograms' price against the exact average over the engine's own paths, and with
      eta = 0 against Merton's formula; repricing = a new solve
  15. the calibrator recovers the cutoff and the jumps from prices the engine made itself
- 16. the checks that need no reference: static arbitrage of the prices, E[F_T/F_0] = 1 in standard
+ 16. the board over Wi-Fi, through a stand-in for its ESP-01S: a solve over TCP = in-process, one
+     program at a time, another build or a silent board behind the module told apart
+ 17. the checks that need no reference: static arbitrage of the prices, E[F_T/F_0] = 1 in standard
      errors from independent seeds, the prices' standard errors from the same seeds
 """
 from __future__ import annotations
@@ -563,6 +565,64 @@ def test_calibration_extended():
           f"delta {f.delta:.3f} ({true.delta}); {fit.solves} solves, {time.time() - t0:.0f} s")
 
 
+def test_tcp_link():
+    """The board through its ESP-01S, with a stand-in for the module on this computer
+    (host/virtual_board.py's TcpBoard, which behaves as esp01s/'s firmware): a solve over
+    TCP = the same solve in-process; one program at a time; another build behind the
+    module, and a module whose board is silent, told apart."""
+    import socket
+    from hestonfpga.simdev import SimDevice
+    from virtual_board import TcpBoard
+
+    class Deaf:                                     # SW0 down, or no bitstream: the module answers, the board not
+        def feed(self, data):
+            return b""
+
+    cfg = rf.RbConfig(P=2, NF=8, LNM=4)
+    sch = make_schedule(np.array([2, 7, 30]) / 365.0, per_expiry=12, min_steps=4)
+    p = RbParams(H=0.08, eta=1.7, rho=-0.6, xi0=[0.3, 0.25, 0.2])
+    k = np.array([-0.1, 0.0, 0.05, -0.2, 0.1, -0.3, 0.2])
+    seg = np.array([0, 0, 0, 1, 1, 2, 2])
+
+    def solve(L, info):
+        return client.RbClient(L, info).solve(sch, p, npaths=320, k=k, seg=seg, call=k > 0, seed=0xABCD1234)
+
+    ref = solve(*session.connect("sim", cfg=cfg))
+    tb = TcpBoard(lambda: lk.StreamInterpreter(simdev.RbSimDevice(cfg=cfg))).start()
+    spec = f"tcp:127.0.0.1:{tb.port}"
+    msgs = {}
+    try:
+        L, info = session.connect(spec, timeout=60.0)
+        got = solve(L, info)
+        same = (np.array_equal(got.iv, ref.iv, equal_nan=True) and got.cycles == ref.cycles
+                and not info["simulated"] and info["port"] == spec and info["id"] == simdev.ID_TOP)
+        try:
+            session.connect(spec, timeout=10.0)
+            msgs["busy"] = "(no error)"
+        except IOError as e:
+            msgs["busy"] = str(e)
+        L.t.close()
+    finally:
+        tb.stop()
+    other = TcpBoard(lambda: lk.StreamInterpreter(SimDevice())).start()      # the Heston build behind the module
+    deaf = TcpBoard(lambda: Deaf()).start()
+    try:
+        for what, sp in (("other", f"tcp:127.0.0.1:{other.port}"), ("deaf", f"tcp:127.0.0.1:{deaf.port}")):
+            try:
+                session.connect(sp, timeout=5.0)
+                msgs[what] = "(no error)"
+            except IOError as e:
+                msgs[what] = str(e)
+    finally:
+        other.stop()
+        deaf.stop()
+    ok = (same and "serving another program" in msgs["busy"] and "another bitstream" in msgs["other"]
+          and "board behind it does not answer" in msgs["deaf"])
+    check("the board over Wi-Fi (a stand-in for its ESP-01S): a solve over TCP = in-process; one program at a "
+          "time; another build, or a silent board, behind the module told apart", ok,
+          f"{L.bytes_tx} bytes sent, {L.bytes_rx} received; " + "; ".join(f"{w}: {m[:52]}..." for w, m in msgs.items()))
+
+
 def test_reference_free():
     """The checks that need no reference (client.reference_free: no closed form, no Black-Scholes, no market) on
     the saved short-dated chain: the solve's prices free of static arbitrage, E[F_T/F_0] within MARTINGALE_Z
@@ -599,6 +659,7 @@ def main():
     test_cutoff()
     test_jumps()
     test_calibration_extended()
+    test_tcp_link()
     test_reference_free()
     n_ok = sum(ok for _, ok in RESULTS)
     print(f"\n{n_ok} of {len(RESULTS)} checks passed ({time.time() - t0:.0f} s)")

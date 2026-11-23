@@ -43,7 +43,7 @@ module tb_heston_top;
     heston_top #(.CLK_HZ(DIV * 1000000), .BAUD(1000000), .JUMP_LNL(`TOP_TB_JLNL),
                  .PF_P(`PF_TB_P), .PF_LNP(`PF_TB_LNP), .PF_LNM(`PF_TB_LNM), .PF_LNB(`PF_TB_LNB),
                  .PF_JUMPS(`PF_TB_JUMPS)) dut (
-        .clk(clk), .rst(rst), .uart_rxd(rxd), .uart_txd(txd),
+        .clk(clk), .rst(rst), .uart_rxd(rxd), .uart_txd(txd), .tx_hold(1'b0),
         .pde_busy(pde_busy), .pf_busy(pf_busy), .rx_overflow(rx_overflow), .rx_activity(rx_activity));
 
     reg [1023:0] dir, fname;

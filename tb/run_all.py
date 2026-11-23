@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run every check in the project, one after the other, and print a table.
 
-    python3 tb/run_all.py            # everything: 41 steps, about 25 minutes on two cores
-    python3 tb/run_all.py --quick    # short schedules and small filters: 35 steps, about 13 minutes
+    python3 tb/run_all.py            # everything: 44 steps, about 27 minutes on two cores
+    python3 tb/run_all.py --quick    # short schedules and small filters: 38 steps, about 15 minutes
     python3 tb/run_all.py --only pf  # only the steps whose name contains "pf"
 
 Needs python3 with numpy and scipy, Icarus Verilog and Verilator (5.x, for
@@ -92,6 +92,12 @@ def steps(quick: bool):
          [PY, "tb/run_top.py"]),
         ("top-bates", "Bates build at the serial pins: the same with Bates solves and the jump-aware filter",
          [PY, "tb/run_top.py", "--build", "bates"]),
+        ("esp-link", "link switch and ESP-01S glue alone: the three modes, filters, restart pulses",
+         [PY, "tb/run_esp_link.py"]),
+        ("top-esp", "Heston build through the ESP-01S side: boot junk, random pauses, clients that leave",
+         [PY, "tb/run_top.py", "--link", "esp"]),
+        ("esp01s", "ESP-01S settings: the firmware's parser (gcc) against esp01s/scripts/flash.py",
+         [PY, "esp01s/test/run_tests.py"]),
         ("host", "host software on the simulated device", [PY, "host/selftest.py"] + ([] if not quick else ["--quick"])),
     ]
     return s

@@ -7,7 +7,8 @@
     it borrows from the Heston/Bates design are the ones the testbenches compile;
   - the serial-pin testbench compiles the same sources (the board wrapper aside), the engine testbench a subset;
   - every `include is a generated file that exists, every .hex has its .vh twin;
-  - the pins are the Heston/Bates revisions' pins, character for character.
+  - the pins are the Heston/Bates revisions' pins, character for character (the ESP-01S link's
+    with them: rtl/top/esp_link.v, their pull-ups and drive settings too).
 """
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ ROOT = os.path.dirname(LSV)
 sys.path.insert(0, HERE)
 
 SHARED = {"rtl/common/mul_pipe.v", "rtl/common/delay_line.v", "rtl/common/ram_sdp.v", "rtl/common/uart.v",
-          "rtl/top/bus_bridge.v"}
+          "rtl/top/bus_bridge.v", "rtl/top/esp_link.v"}
 BOARD_ONLY = {"lsv/rtl/lsv_c5g_top.v"}
 
 
@@ -69,9 +70,11 @@ def main():
                     not p.startswith("lsv_grid_f")):
         check(h[:-4] + ".vh" in gen, f"{h} has no .vh twin")
 
-    pins = lambda text: "\n".join(l for l in text.splitlines() if "PIN_" in l or "IO_STANDARD" in l)
+    pin_keys = ("PIN_", "IO_STANDARD", "WEAK_PULL_UP_RESISTOR", "CURRENT_STRENGTH_NEW", "SLEW_RATE")
+    pins = lambda text: "\n".join(re.sub(r"\s+", " ", l.strip()) for l in text.splitlines()
+                                  if any(k in l for k in pin_keys) and not l.startswith("#"))
     check(pins(qsf) == pins(read("quartus/bates_c5g.qsf")), "the pins differ from the Heston/Bates revisions")
-    check(qsf.count("set_location_assignment") == 22, "expected 22 pin assignments")
+    check(qsf.count("set_location_assignment") == 31, "expected 31 pin assignments (22, and the ESP-01S link's 9)")
 
     if problems:
         print("\n".join("PROBLEM: " + p for p in problems))

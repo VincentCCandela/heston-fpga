@@ -131,7 +131,10 @@ FINE_STEPS, COARSE_STEPS = 120, 200        # time steps of the two marches (damp
 FIRST_MIN = 40                             # at least this many before the first expiry of the fine march
 DAMPING = 4                                # Douglas (theta = 1) half steps at the start, at least
 D0_MAX = 1.0                               # the first step's explicit increment is held to this (the datapath's
-                                           # words reach 2), by shorter damping steps if need be
+                                           # words reach 2), by shorter damping steps if need be ...
+D0_OVER = 1.5                              # ... but none under DT_MIN: steps of DT_MIN then, the increment up to this
+                                           # (MARA of 22 Oct, 100 % vol, bit for bit: no word saturated up to 1.96,
+                                           # 4 at 2.35)
 
 
 def make_grid(profile: str) -> Grid:
@@ -411,10 +414,11 @@ class StepError(ValueError):
 
 def schedule(expiries: Sequence[float], total_steps: int, damping_steps: int = DAMPING, min_steps: int = 2,
              power: float = 0.5, first_min: int = 0, mode: str = "hv", theta: float = THETA_HV,
-             damp_dt_max: Optional[float] = None) -> List[af.Segment]:
+             damp_dt_max: Optional[float] = None, damp_over: float = 1.0) -> List[af.Segment]:
     """Segments ending on the expiries, steps about uniform in t^power (at least first_min in the first
     segment), after damping_steps Douglas (theta = 1) half steps; if those would be longer than damp_dt_max,
-    more and shorter ones cover the same time."""
+    more and shorter ones cover the same time.  Where those would be shorter than DT_MIN, with damp_over > 1:
+    steps of DT_MIN (or just over) instead, up to damp_over times damp_dt_max (StepError past that)."""
     T = np.asarray(sorted(expiries), dtype=float)
     edges = np.concatenate([[0.0], T])
     w = edges[1:] ** power - edges[:-1] ** power
@@ -430,7 +434,14 @@ def schedule(expiries: Sequence[float], total_steps: int, damping_steps: int = D
     first_dt = (edges[1] - edges[0]) / (n[0] + damping_steps / 2.0)
     nd = damping_steps
     if damp_dt_max is not None and first_dt / 2.0 > damp_dt_max:
-        nd = int(np.ceil(damping_steps * first_dt / 2.0 / damp_dt_max - 1e-9))
+        span = damping_steps * first_dt / 2.0                   # the damping half steps' time
+        nd = int(np.ceil(span / damp_dt_max - 1e-9))
+        if span / nd < DT_MIN * (1.0 - 1e-9) and damp_over > 1.0:
+            nd = max(damping_steps, int(np.floor(span / DT_MIN + 1e-9)))
+            if span / nd > damp_over * damp_dt_max * (1.0 + 1e-9):
+                raise StepError(f"damping steps of {span / nd * 525600:.2f} min, {span / nd / damp_dt_max:.2f} times "
+                                f"their cap of {damp_dt_max * 525600:.2f} min (at most {damp_over:g}): the engine's "
+                                f"shortest step is {DT_MIN * 525600:.2f} min")
     sched = [af.Segment(dt=damping_steps * first_dt / 2.0 / nd, nsteps=nd, mode="douglas", theta=1.0),
              af.Segment(dt=first_dt, nsteps=int(n[0]), mode=mode, theta=theta)]
     for k in range(1, len(T)):
@@ -473,11 +484,13 @@ def plan(T: Sequence[float], cut_days: float = CUT_DAYS, fine_steps: int = FINE_
     local volatility before such an expiry is a narrow valley that degrades the expiries after it).  With p
     (and surf, for the leverage), the damping steps are capped by damping_cap() (for starts at every x0s: a
     second density's; the short march's at short_x0s if given, since a start 1 % away is several of its standard
-    deviations out, where the cap would ask for steps shorter than DT_MIN).  A short march whose cap needs steps
-    shorter than DT_MIN (a local vol at the money several times today's) is left out: no march prices those
-    expiries (unpriced()), the others are priced as ever."""
+    deviations out, where the cap would ask for steps shorter than DT_MIN).  A cap under DT_MIN gives steps of
+    DT_MIN while the first increment stays within D0_OVER (a stock at 100 % vol fitted with a v0 of a fifth of
+    that); a short march past that (a local vol at the money several times today's) is left out: no march
+    prices those expiries (unpriced()), the others are priced as ever; a fine or coarse one raises StepError."""
     T = np.asarray(T, dtype=float)
     out = []
+    over = D0_OVER / D0_MAX
     tiny = [n for n in range(len(T)) if T[n] * 365.0 < short_days]
     f0 = len(tiny)                                       # T is sorted: the short ones come first
     short = [n for n in range(f0, len(T)) if T[n] * 365.0 <= cut_days]
@@ -498,15 +511,18 @@ def plan(T: Sequence[float], cut_days: float = CUT_DAYS, fine_steps: int = FINE_
         try:
             out.append(March("fine", tiny, schedule(T[:tiny[-1] + 1], ns, first_min=min(first_min, ns - DAMPING),
                                                     damp_dt_max=cap("fine", 0, x0s if short_x0s is None else
-                                                                    short_x0s)), 2, first=0, name="short"))
+                                                                    short_x0s), damp_over=over),
+                             2, first=0, name="short"))
         except StepError:                               # its cap asks for steps under DT_MIN: those
             pass                                        # expiries go unpriced (unpriced())
     if short:
         out.append(March("fine", short, schedule(T[f0:short[-1] + 1], fine_steps, first_min=first_min,
-                                                 damp_dt_max=cap("fine", f0)), 2, first=f0, name="fine"))
+                                                 damp_dt_max=cap("fine", f0), damp_over=over), 2, first=f0,
+                         name="fine"))
     if long_:
         out.append(March("coarse", long_, schedule(T[f0:long_[-1] + 1], coarse_steps, min_steps=1,
-                                                   damp_dt_max=cap("coarse", f0)), 2, first=f0, name="coarse"))
+                                                   damp_dt_max=cap("coarse", f0), damp_over=over), 2, first=f0,
+                         name="coarse"))
     return out
 
 

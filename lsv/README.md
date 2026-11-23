@@ -132,13 +132,17 @@ board-verified builds: `lsv_c5g_lsv2_2026-10-12.sof` ("LSV2", without the backwa
              run_lsv_top.py (serial pins), check_project.py, run_all.py
     host/    lsvfpga/ (program words, simulated device, session, client, chain, Heston fit, products, the
              products' checks, American options (american.py) and the marks of US stock options
-             (equity_marks.py, on host/hestonfpga/equity.py: Cboe's chains, the carry, the European
-             equivalents), mail, paper trading on Deribit and Alpaca), price_lsv.py, products_lsv.py
+             (equity_marks.py, on host/hestonfpga/equity.py: Alpaca's or Cboe's chains, the carry, the European
+             equivalents), mail, paper trading on Deribit and Alpaca, the trading strategy (strategy.py)),
+             price_lsv.py, products_lsv.py
              (greeks, barrier options), lsv_service.py (the desk service; lsvctl.sh starts, stops, installs and
              summarizes it; run_summary.py, the run so far; lsv_mail.py, its e-mail; lsv_service.service, its
              systemd unit), paper.py (paper trading), board_check_lsv.py, selftest_lsv.py,
-             validate_products.py, validate_greeks.py, export_surface.py
+             validate_products.py, validate_greeks.py, validate_equities.py, validate_quotes.py (Alpaca's
+             quotes against the market's), validate_delay.py (delayed marks moved to now), export_surface.py,
+             strategy.py (the trading strategy)
     docs/    design.md; service.md (running the service, viewing its results); paper.md (paper trading);
+             strategy.md (the trading strategy); market-data-options.md (data sources and their costs);
              products_validation.txt and greeks_validation.txt (on the board); test_report.txt (run_all.py's
              last output)
     data/    the saved desk surfaces (export_surface.py)
@@ -163,6 +167,26 @@ The board configures itself from its flash (an EPCQ256) at power-up. Since 12 Oc
 build, since 17 October "LSV3": written with the two commands above (56 s, CRC-verified), so after a power cut the
 board comes back running it. Writing the flash leaves the FPGA running the programmer's loader, so the `.sof` is
 loaded again afterwards.
+
+**Over Wi-Fi.** The bitstream has the ESP-01S link of the other builds (`esp01s/README.md`): with the module on the
+board's header JP9 and SW0 up, every tool here, and the service, takes `--port tcp:hft-c5g.local` instead of a
+serial port, from any computer on the network:
+
+    python3 -s lsv/host/price_lsv.py --live BTC --port tcp:hft-c5g.local
+    python3 tools/spread.py -- python3 -s lsv/host/board_check_lsv.py --port tcp:hft-c5g.local
+
+The module talks 1 Mbaud to every build; `lsv/rtl/esp_rate.v` converts between that and this build's 2 Mbaud
+(`docs/design.md`, 5). With the link and the converter the build takes 26,424 ALMs (91 %, 178 more than without
+them), the same 442 M10K and 92 DSP blocks, and meets timing at 50 MHz in every corner (Fmax 54.3 MHz at the slow
+85 C corner). On 22 November `board_check_lsv.py` passed through it word for word (BTC 11 Oct: both
+marches, the products' nine and the American ones, every node). A chain spent 0.71 s on the link (the fine march
+0.28 s, the coarse 0.43 s, 0.25 s of it engine time) against 0.42 s over USB the same day (0.16 and 0.26 s;
+with SW0 down the board check passes as before), and `price_lsv.py --live BTC --fit`
+took 11.2 s, the Heston fit's 48 marches 6 s of it. The programs on one computer take turns at the module as at the
+USB port (the lock, `lsvfpga/session.py`); a program elsewhere that has the board is waited for the same way. The
+service runs over Wi-Fi with `LSV_PORT=tcp:hft-c5g.local lsv/host/lsvctl.sh start`. Since 22 November the flash
+holds this build with the link (the two commands above, 57 s, CRC-verified; the one before is kept as
+`output_files/lsv_c5g_before_esp.jic`), so after a power cut the board comes back on the network with it, SW0 up.
 
 ## Products: greeks and barrier options
 
@@ -244,6 +268,8 @@ march.
     python3 tools/spread.py -- python3 -s lsv/host/validate_equities.py --port auto            # 41 underlyings
     python3 tools/spread.py -- python3 -s lsv/host/validate_equities.py --port auto --intraday 0.5,2,6 \
         --chains ~/lsv_runs/equities                       # an expiry the same day, made up on those chains
+    python3 tools/spread.py -- python3 -s lsv/host/validate_quotes.py record   # a session: Alpaca's quotes and the
+                                                                               # market's at the same moments
 
 In Python (`lsv/host` on the path):
 
@@ -258,7 +284,8 @@ option takes two backward marches with the forward march's leverage, one with th
 difference, the early-exercise premium, is added to the forward march's European price. That is about 0.4 s an
 option on the board; the forward march of the expiry runs once for all its options. The computer prepares the
 data:
-- Cboe's delayed chain (free, 15 minutes old during the session);
+- the chain: Alpaca's quotes now (free, its indicative feed), or Cboe's delayed chain (the real quotes, 15 minutes
+  old during the session);
 - the Treasury's curve and the dividends (Alpaca's corporate actions, projected);
 - the forwards the options imply, and the spot the first expiry implies;
 - each quote's European equivalent, and the desk surface fitted to them.
@@ -302,8 +329,20 @@ currency:
 
 **Fresh marks every cycle, the board or not.** The desk surface is fitted on the computer, so a cycle with a chain
 always publishes its marks (`desk_iv` per quote). The LSV engine's numbers (`lsv_iv`, `lsv_price_fwd`, the
-products) come with them only when the engine priced the chain within the rules: no saturation flag, and the marks
-within `--max-rms`. Otherwise those fields are left empty and an alert says why. `latest_<CUR>.json` says which
+products) come with them only when the engine priced the chain within the rules: no saturation flag, the marks
+within `--max-rms`, and every march's final marginal holding its mass to the last bit (below). Otherwise those
+fields are left empty and an alert says why.
+
+**Checks that need no reference.** Every chain the engine prices (`price_lsv.py`, the service) is also checked
+against nothing but itself: no closed form, no Black-Scholes, no market (`lsvfpga/chain.py`,
+`host/hestonfpga/reference_free.py`). Its prices must be free of static arbitrage: within their bounds, call
+spreads between nothing and their width, butterflies worth nothing or more, a later expiry's call worth at least an
+earlier one's at the same K/F; all in units of the forward, beyond 1e-6. Each march's final marginal is read back
+(2 KB). Its mass must be exact in the engine's fixed point, since the flux scheme conserves it to the last bit: a
+difference means a lost word or a misbehaving device, and the service alerts and leaves the engine's numbers out.
+Its mean forward E[e^x] must be 1 (the martingale; the service warns beyond 1e-5), and it may hold no negative
+mass. On the saved BTC and ETH chains: no violation in 433 and 360 quotes, the mass exact, E[e^x] - 1 = -5e-8 and
+-8e-7 for the 19-day and the year's march. The service keeps them in each cycle's record (`reference_free`). `latest_<CUR>.json` says which
 with `lsv_ok` and `marks_source`. Tested on the board with the board held by another program (a warning, the desk's
 marks, the engine again the next cycle) and with no board at all (an alert, the desk's marks).
 
@@ -415,6 +454,23 @@ board reprogrammed under it, which comes up with zeros, is caught there, and the
 word.
 
 `host/lsv_service.service` is a systemd user unit for it; `lsvctl.sh install` installs it (`docs/service.md`).
+
+## A trading strategy
+
+`host/strategy.py` sells short-dated put spreads, call spreads and iron condors on cheap stocks with high open
+interest, priced on the FPGA; [`docs/strategy.md`](docs/strategy.md) explains it. Every structure caps its loss
+(the gap between the strikes less the credit), and the caps per trade, per underlying and in all are shares of a
+configured capital. Every 15 minutes of a session it takes Cboe's delayed chains and the stock now. The engine
+prices every leg at the chain's moment and moved to the stock now, with its delta and the chances of the stock
+ending past each strike. Then the strategy picks the structures, sizes them within the caps, and opens and closes
+them with limit orders: simulated on the market's later quotes ("dry"), or in Alpaca's paper account.
+
+    python3 tools/spread.py -- python3 -s lsv/host/strategy.py scan               # the candidates now
+    python3 tools/spread.py -- python3 -s lsv/host/strategy.py compare --program  # LSV, Heston, Bates, desk
+    python3 tools/spread.py -- python3 -s lsv/host/strategy.py run --sessions 5   # dry run
+
+The legs' prices come from the LSV engine by default, or from Heston or Bates on the PDE engine (the Bates
+bitstream: `compare --program` switches the board between them and leaves the LSV build on it).
 
 ## Paper trading
 

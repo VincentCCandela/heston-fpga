@@ -7,7 +7,8 @@
     chain     a chain priced by its marches (lsv_float.plan): prices and implied vols per quote
     products  the second density: the model's spot greeks, barrier options (knock-outs, touches)
     american  American options: the forward march's snapshots, then two backward marches an option
-    equity_marks  US stock options: Cboe's chain, the carry, the desk surface; the desk's and the LSV's marks
+    equity_marks  US stock options: the chain (Alpaca's or Cboe's), the carry, the desk surface; the desk's
+              and the LSV's marks
 
 The serial protocol and its transports are the Heston/Bates host's (host/hestonfpga/link.py), used as they are:
 the board speaks the same protocol through the same command interpreter.

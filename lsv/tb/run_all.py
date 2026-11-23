@@ -104,6 +104,11 @@ STEPS = [
      ENG + ["--full", "--profile", "fine", "--backward", "0.0", "--bsteps", "120"], True),
     ("top", "the build at the serial pins: a recorded host session, three marches, a reset while busy",
      PY + ["lsv/tb/run_lsv_top.py"], False),
+    ("rtl-esp-rate", "the 1 to 2 Mbaud converter of the ESP-01S link alone (lsv/rtl/esp_rate.v): wires with SW0 down, "
+                     "both directions, its hold, the module's pauses, a reset", PY + ["lsv/tb/run_esp_rate.py"], False),
+    ("top-esp", "the same session through the ESP-01S side of the board (rtl/top/esp_link.v) and the 1 to 2 Mbaud "
+                "converter (lsv/rtl/esp_rate.v): boot junk, random pauses, the reset a client going away",
+     PY + ["lsv/tb/run_lsv_top.py", "--link", "esp"], False),
     ("host", "host software on the simulated device: program words (the second density's too), decoding, a chain, "
              "the engine-priced Heston fit, greeks and a barrier option against float64, American options (the words, "
              "the pricer against float64), US stock options from files",

@@ -18,13 +18,15 @@ Alpaca (OCC symbols: AAPL261023C00250000; whole contracts of 100 shares):
     python3 -s lsv/host/paper.py alpaca chain AAPL 2026-10-23 [--puts] [--width 10] [--marks desk|lsv|none]
     python3 -s lsv/host/paper.py alpaca sell AAPL261023C00260000 1 [--limit 1.25] [--gtc]
     python3 -s lsv/host/paper.py alpaca spread AAPL261023C00260000 AAPL261023C00265000 1 [--net -0.80]
-    python3 -s lsv/host/paper.py alpaca close AAPL261023C00260000 [AAPL261023C00265000]
+    python3 -s lsv/host/paper.py alpaca combo buy AAPL261023C00255000 sell 2 AAPL261023C00260000 \\
+        buy AAPL261023C00265000 [--qty 1] [--net 0.40]                # two to four legs as one order
+    python3 -s lsv/host/paper.py alpaca close AAPL261023C00260000 [AAPL261023C00265000 ...] [--net ...]
     python3 -s lsv/host/paper.py alpaca status [--marks desk|lsv|none] | orders | cancel ID
 
 The stock options' marks (--marks, lsvfpga/equity_marks.py): "desk", Black-Scholes American at the vol of the desk
-surface fitted to the chain's European equivalents (Cboe's delayed chain; the computer, about 10 s); "lsv", the
-LSV engine's American prices as well (the board, --port: the stochastic part fitted there, then two backward
-marches an option).
+surface fitted to the chain's European equivalents (--quotes: Alpaca's quotes now, or Cboe's delayed chain; the
+computer, about 10 s); "lsv", the LSV engine's American prices as well (the board, --port: the stochastic part
+fitted there, then two backward marches an option).
 
 --dir (default ~/lsv_runs) holds the records; lsv_service.py looks at both accounts every cycle.
 """
@@ -43,6 +45,8 @@ from lsvfpga import alpaca as ap  # noqa: E402
 from lsvfpga import paper as pp  # noqa: E402
 
 MONTHS = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split()
+QUOTES_HELP = ("the marks' chain: Alpaca's quotes now (free: its indicative feed; with Algo Trader Plus: OPRA's) or "
+               "Cboe's delayed chain (the real quotes, 15 minutes old)")
 
 
 def _n(v, fmt=",.2f", none="-"):
@@ -231,7 +235,7 @@ def a_chain(a, api):
           f"contract is 100 shares.  Option quotes: Alpaca's {'' if snaps else 'no '}data (the free feed is "
           f"indicative)")
     syms = sorted(snaps, key=lambda s: ap.parse_occ(s)[3])
-    marks = position_marks(syms, a.marks, a.port) if a.marks != "none" and syms else {}
+    marks = position_marks(syms, a.marks, a.port, a.quotes) if a.marks != "none" and syms else {}
     desk = any("desk" in m for m in marks.values())
     lsv = any("lsv" in m for m in marks.values())
     print(f"{'symbol':22s} {'strike':>8} {'bid':>7} {'ask':>7} {'last':>7} {'iv':>6} {'delta':>6}"
@@ -280,19 +284,37 @@ def a_spread(a, api):
           f"({'credit' if net < 0 else 'debit'}): {o.get('status')}")
 
 
+def legs_text(legs) -> str:
+    return " / ".join(f"{side}{f' {r}' if r != 1 else ''} {s}{' (closing)' if pi.endswith('_close') else ''}"
+                      for side, s, r, pi in legs)
+
+
+def a_combo(a, api):
+    held = {p["symbol"]: float(p["qty"]) for p in api.positions()}
+    legs = [(side, s, r, ap.intent(side, s, held)) for side, s, r in ap.parse_legs(a.legs)]
+    net = a.net
+    if net is None:                                    # the natural price: each leg bought at its ask, sold at its bid
+        net = ap.natural_net(legs, api.quotes([s for _, s, _, _ in legs]))
+        if net is None:
+            sys.exit("no quotes for every leg: give the net price with --net (negative: a credit)")
+    o = api.submit(ap.legs_order(legs, a.qty, net, "gtc" if a.gtc else "day"))
+    print(f"order {o.get('id')}: {legs_text(legs)}, {a.qty} at a net {net:+.2f} per share "
+          f"({'credit' if net < 0 else 'debit'}): {o.get('status')}")
+
+
 def a_close(a, api):
-    if a.other:                                         # a spread: both legs in one order
+    if a.others:                                        # a spread or a combination: all its legs in one order
         held = {p["symbol"]: float(p["qty"]) for p in api.positions()}
-        x, y = a.symbol.upper(), a.other.upper()
-        if x not in held or y not in held:
-            sys.exit(f"the account holds {', '.join(held) or 'nothing'}")
-        long_, short = (x, y) if held[x] > 0 else (y, x)
-        q = api.quotes([long_, short])
-        bid = float(((q.get(long_) or {}).get("latestQuote") or {}).get("bp") or 0)
-        ask = float(((q.get(short) or {}).get("latestQuote") or {}).get("ap") or 0)
-        net = round(ask - bid, 2)
-        o = api.submit(ap.spread(long_, short, int(abs(held[short])), net, close=True))
-        print(f"order {o.get('id')}: closing {short} / {long_} at a net {net:+.2f}: {o.get('status')}")
+        syms = [s.upper() for s in [a.symbol] + a.others]
+        legs, qty = ap.closing_legs(syms, held)
+        net = a.net
+        if net is None:                                 # the natural price, as a_combo's
+            net = ap.natural_net(legs, api.quotes(syms))
+            if net is None:
+                sys.exit("no quotes for every leg: give the net price with --net (negative: a credit)")
+        o = api.submit(ap.legs_order(legs, qty, net))
+        print(f"order {o.get('id')}: closing, {legs_text(legs)}, {qty} at a net {net:+.2f} per share: "
+              f"{o.get('status')}")
     else:
         o = api.close(a.symbol.upper())
         print(f"order {o.get('id')}: {o.get('side')} {o.get('qty')} {o.get('symbol')} at market: {o.get('status')}")
@@ -305,7 +327,7 @@ def a_status(a, api):
     pos = api.positions()
     marks = {}
     if getattr(a, "marks", "none") != "none":
-        marks = position_marks([p["symbol"] for p in pos if len(p["symbol"]) > 15], a.marks, a.port)
+        marks = position_marks([p["symbol"] for p in pos if len(p["symbol"]) > 15], a.marks, a.port, a.quotes)
     for p in pos:
         m = marks.get(p["symbol"])
         extra = ""
@@ -318,23 +340,23 @@ def a_status(a, api):
     a_orders(a, api)
 
 
-def position_marks(symbols, kind: str = "desk", port: str = "auto") -> dict:
+def position_marks(symbols, kind: str = "desk", port: str = "auto", quotes: str = "alpaca") -> dict:
     """{OCC symbol: {"desk": USD, "vol": ..., "lsv": USD, ...}} for stock options (lsvfpga/equity_marks.py
-    book_marks): per underlying one desk surface on Cboe's chain now, and with kind "lsv" the engine's American
-    prices (the board, or the simulator: minutes an option)."""
+    book_marks): per underlying one desk surface on its chain now (quotes: Alpaca's or Cboe's), and with kind
+    "lsv" the engine's American prices (the board, or the simulator: minutes an option)."""
     from lsvfpga.equity_marks import book_marks
 
     def say(m):
         print(f"  marks: {m}", flush=True)
     if kind != "lsv":
-        return book_marks(symbols, log=say)
+        return book_marks(symbols, log=say, quotes=quotes)
     from lsvfpga import session
     from lsvfpga.client import LsvClient
     L, info = session.connect(port)
     try:
         if info["simulated"]:
             print(f"  (no board: {info['note']}; the simulator takes minutes an option)", flush=True)
-        return book_marks(symbols, LsvClient(L, info), log=say)
+        return book_marks(symbols, LsvClient(L, info), log=say, quotes=quotes)
     finally:
         session.close(L)
 
@@ -342,7 +364,8 @@ def position_marks(symbols, kind: str = "desk", port: str = "auto") -> dict:
 def a_orders(a, api):
     for o in api.orders("all" if getattr(a, "all", False) else "open"):
         legs = o.get("legs") or []
-        what = (" / ".join(f"{l_['side']} {l_['symbol']}" for l_ in legs) if legs
+        what = (" / ".join(f"{l_['side']}{'' if str(l_.get('ratio_qty', '1')) == '1' else ' ' + str(l_['ratio_qty'])}"
+                           f" {l_['symbol']}" for l_ in legs) if legs
                 else f"{o.get('side')} {o.get('symbol')}")
         print(f"  {o['id'][:8]} {o.get('status'):10s} {what} x{o.get('qty')} {o.get('type')}"
               f"{' at ' + str(o.get('limit_price')) if o.get('limit_price') else ''}  {o.get('submitted_at', '')[:16]}")
@@ -406,6 +429,7 @@ def main():
     x.add_argument("--marks", default="desk", choices=["desk", "lsv", "none"],
                    help="the desk's American marks (the computer), the LSV engine's too (the board), or none")
     x.add_argument("--port", default="auto", help="the board (lsv marks)")
+    x.add_argument("--quotes", default="alpaca", choices=["alpaca", "cboe"], help=QUOTES_HELP)
     x.set_defaults(afn=a_chain)
     for what in ("buy", "sell"):
         x = als.add_parser(what)
@@ -423,14 +447,28 @@ def main():
     x.add_argument("--gtc", action="store_true")
     x.add_argument("--closing", action="store_true", help="the legs close a spread held")
     x.set_defaults(afn=a_spread)
+    x = als.add_parser("combo", help="two to four legs as one order (Alpaca's level 3): butterflies, condors, iron "
+                                     "condors and flies, backspreads")
+    x.add_argument("legs", nargs="+", metavar="LEG",
+                   help="buy SYMBOL or sell SYMBOL, a ratio before the symbol if not 1: buy A sell 2 B buy C")
+    x.add_argument("--qty", type=int, default=1, help="how many of the whole (default 1)")
+    x.add_argument("--net", type=float, default=None,
+                   help="net price per share of the whole: negative a credit, positive a debit (default: bid and "
+                        "ask now)")
+    x.add_argument("--gtc", action="store_true")
+    x.set_defaults(afn=a_combo)
     x = als.add_parser("close")
     x.add_argument("symbol")
-    x.add_argument("other", nargs="?", default=None, help="the other leg of a spread: both closed in one order")
+    x.add_argument("others", nargs="*", default=[],
+                   help="the other legs of a spread or combination held (up to three): all closed in one order")
+    x.add_argument("--net", type=float, default=None,
+                   help="with legs: the net price per share (default: bid and ask now)")
     x.set_defaults(afn=a_close)
     x = als.add_parser("status")
     x.add_argument("--marks", default="none", choices=["desk", "lsv", "none"],
                    help="mark the positions: the desk's, the LSV engine's too")
     x.add_argument("--port", default="auto")
+    x.add_argument("--quotes", default="alpaca", choices=["alpaca", "cboe"], help=QUOTES_HELP)
     x.set_defaults(afn=a_status)
     x = als.add_parser("orders")
     x.add_argument("--all", action="store_true")

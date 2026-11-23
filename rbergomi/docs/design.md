@@ -675,6 +675,13 @@ Two changes followed:
 The flag stays set until CPU_RESET (or reprogramming). If it is already set
 when a client starts, only the ID check can catch a new overflow.
 
+Over Wi-Fi (`--port tcp:HOST`, the ESP-01S on JP9 with SW0 up,
+`esp01s/README.md`) the same rule holds: the module writes the client's
+bytes to the FPGA at the same 1 Mbaud, with no flow control towards it.
+The other way the module can pause the FPGA (`rb_top`'s `tx_hold`,
+`rtl/top/esp_link.v`) when Wi-Fi stalls. Each new client starts with the
+engine reset, which also clears the overflow flag.
+
 ---
 
 ## 7. Results
@@ -1248,6 +1255,30 @@ runs all of it. `docs/test_report.txt` is its last output.
 | `host/board_check_rb.py --port sim` | the board check's session on the simulator against itself: keeps the script working |
 | `host/mc_spread_rb.py --port sim` (two small fits) | keeps the Monte Carlo spread study's script working; the study itself (7.5) runs on the board |
 | `host/exotics_rb.py --port sim` (a small fit, two expiries) | keeps the exotics program working; its board run is in 7.6 |
+
+**Reference-free checks.** Everything above compares with something: the
+model, float64, a closed form, Black-Scholes in a limit, theory. These need
+nothing but the solve's own output (`client.reference_free`,
+`host/hestonfpga/reference_free.py`; no closed form, no Black-Scholes, no
+implied vol, no market). `price_rb.py` ends with them, at the parameters it
+priced with:
+
+- **Static arbitrage of the prices**, in units of the forward: every price
+  within its bounds, call spreads between nothing and their width,
+  butterflies worth nothing or more, a later expiry's call worth at least an
+  earlier one's at the same K/F. The histograms are the paths' own empirical
+  measure, so the edge prices are free of all of these exactly; what can
+  break them is the interpolation between edges.
+- **The martingale**: E[F_T/F_0] - 1 per expiry, in standard errors.
+- **The Monte Carlo error of every price**: the solve repeated with
+  independent seeds (`--replicates`, default 6), the standard error of each
+  price and of E[F_T/F_0] from the spread of the repeats alone, with no
+  assumption about their distribution. The first repeat is the solve itself,
+  path for path.
+
+On the saved short-dated chain with 16 512 paths: no violation beyond 1e-6
+of the forward, E[F_T/F_0] within 1.6 standard errors of 1 at every expiry,
+and a median standard error of 2.5 % of the price.
 
 **On the board** (2026-10-09, the bitstream of section 5.4, "RBG2"),
 `host/board_check_rb.py` runs one session on the board and on the simulator

@@ -30,7 +30,7 @@ from rbfpga import calib, chain, client, session      # noqa: E402
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--chain", required=True)
-    ap.add_argument("--port", default="auto", help="auto (default), a serial port, or sim")
+    ap.add_argument("--port", default="auto", help="auto (default), a serial port, tcp:HOST[:PORT] (Wi-Fi), or sim")
     ap.add_argument("--paths", default="16384,65536,262144", help="path counts, comma-separated")
     ap.add_argument("--seeds", type=int, default=8)
     ap.add_argument("--max-solves", type=int, default=200)

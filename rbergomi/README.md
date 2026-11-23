@@ -69,7 +69,12 @@ bit-accurate simulator of the build and compares every word:
   for path-dependent payoffs too. Its at-the-money skew follows the
   T^(H-1/2) power law of rough volatility.
 
-`python3 rbergomi/tb/run_all.py` reruns all of it without a board (34 steps,
+**Reference-free.** `price_rb.py` ends with checks that need no reference at all: no closed form, no
+Black-Scholes, no market (`docs/design.md`, 9). The prices are checked for static arbitrage (bounds, call spreads,
+butterflies, calendar spreads, in units of the forward). E[F_T/F_0] is checked against 1 in standard errors. And
+every price's Monte Carlo error comes from repeating the solve with independent seeds (`--replicates`, default 6).
+
+`python3 rbergomi/tb/run_all.py` reruns all of it without a board (35 steps,
 about three minutes). It needs only numpy (Ubuntu's 1.26 or 2.x) and Icarus
 Verilog; there is no scipy anywhere in `rbergomi/`. `docs/test_report.txt` is
 its last output.
@@ -144,6 +149,25 @@ With a board: compile `rbergomi/quartus/rbergomi_c5g` if
 Programming replaces whatever bitstream the board runs (a `.sof` is lost at
 power-off); `quartus_pgm -c 1 -m jtag -o "p;quartus/output_files/bates_c5g.sof"`
 puts the Bates build back.
+
+**Over Wi-Fi.** The bitstream has the ESP-01S link of the other builds
+(`esp01s/README.md`): with the module on the board's header JP9 and SW0 up,
+every tool here takes `--port tcp:hft-c5g.local` instead of a serial port,
+from any computer on the network:
+
+    python3 rbergomi/host/board_check_rb.py --port tcp:hft-c5g.local
+    python3 rbergomi/host/price_rb.py --chain FILE --port tcp:hft-c5g.local
+
+The module talks 1 Mbaud, this build's own rate, so only the network's round
+trips are added. Compiled with the link on 22 November: 15,775 ALMs (54 %),
+316 M10K and 126 DSP blocks, timing met at 50 MHz in all four corners (worst
+setup slack 5.28 ns). On the board the same day, through the module:
+`board_check_rb.py` word for word (7.0 s on the device, 420 KB back; one
+register read there and back 7.2 ms median), `esp01s/test/link_check.py`
+4 of 4, and `price_rb.py --live BTC` fitted and priced the chain (270
+solves, 214 s, 41 s of them in the engine). With SW0 down it passes over USB
+as before: a calibration solve there and back in 34.8 ms, against 50.9 ms
+over Wi-Fi.
 
 ## Numbers
 

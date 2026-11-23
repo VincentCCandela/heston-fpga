@@ -132,7 +132,8 @@ service running.
   `lsvctl.sh status` shows a line for each account. While the Alpaca account holds stock options, the service
   marks them every third cycle: the desk's Black-Scholes American marks and, on the board, the LSV engine's
   American prices (`http://127.0.0.1:8765/latest/ALPACA`; `--equity-marks desk` for the desk's alone, `none`
-  for neither, `--equity-every N` cycles).
+  for neither, `--equity-every N` cycles). The chains are Alpaca's quotes; `--equity-quotes cboe` takes Cboe's
+  delayed chains instead (`docs/paper.md`).
 - **Charts:** open a table in LibreOffice Calc, e.g. `localc ~/lsv_runs/BTC_cycles.csv`, select `snapshot_utc`
   and `rms`, then Insert > Chart. Close it without saving, because the service keeps appending to the file.
 
@@ -199,4 +200,9 @@ bitstream again on its next cycle.
 - **"the board is busy".** Another program holds it. `lsvctl.sh status` and `service.log` name the holder's PID.
 - **Alerts about the marks** (`the marks are off`, an engine flag). The cycle published the desk surface's marks
   and left the engine's numbers out; `summary.txt` counts how often this happens.
+- **"a march's final marginal does not hold its mass"** (an alert). The march conserves its mass to the last bit,
+  so a word was lost on the link or the device misbehaved; the cycle published the desk's marks. Again and again:
+  reload the bitstream, and over Wi-Fi look at the module's page for lost bytes. The warnings next to it (the
+  marginal off the forward, negative mass, static arbitrage in the prices) need no reference either
+  (`lsv/README.md`, *Checks that need no reference*).
 - **Disk.** 110-130 MB a day; `lsvctl.sh summary` reports the space left.

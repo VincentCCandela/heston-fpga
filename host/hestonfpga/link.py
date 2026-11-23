@@ -12,6 +12,8 @@ USB round trip.
 
 Transports
     SerialTransport   the board: its UART-to-USB port (pyserial)
+    TcpTransport      the board through the ESP-01S Wi-Fi module (esp01s/):
+                      the same bytes over TCP, "--port tcp:HOST[:PORT]"
     SimTransport      the bit-accurate Python models behind the same byte
                       protocol - everything above this file runs unchanged
                       without hardware
@@ -27,16 +29,18 @@ engine).
 """
 from __future__ import annotations
 
+import socket
 import struct
 import threading
 import time
-from typing import List, Optional, Sequence
+from typing import List, Optional, Sequence, Tuple
 
 BUSY_PDE = 0x01
 BUSY_PF = 0x02
 MAX_WORDS = 0xFFFF            # what one 'W' or 'R' can carry (16-bit count)
 CHUNK_WORDS = 4096            # the longest write this library sends: bounds what sync() has to flush
 FT232R = (0x0403, 0x6001)     # USB vendor and product id of the board's UART-to-USB bridge
+ESP_PORT = 8266               # TCP port of the ESP-01S's link (esp01s/)
 
 
 def u32(v: int) -> int:
@@ -309,6 +313,155 @@ class SerialTransport:
 
     def close(self):
         self.s.close()
+
+
+class LinkBusy(IOError):
+    """The ESP-01S serves one client at a time and turned this one away."""
+
+
+def parse_tcp(spec: str) -> Tuple[str, int]:
+    """"tcp:HOST", "tcp:HOST:PORT", "tcp:[IPv6]:PORT" -> (host, port)."""
+    rest = spec[4:] if spec.startswith("tcp:") else spec
+    port = ESP_PORT
+    if rest.startswith("["):                                    # [IPv6 address], optionally :PORT
+        host, _, tail = rest[1:].partition("]")
+        if tail.startswith(":") and tail[1:].isdigit():
+            port = int(tail[1:])
+        elif tail:
+            raise ValueError(f"cannot read {spec!r}: expected tcp:[ADDRESS]:PORT")
+    elif rest.count(":") == 1:
+        host, _, p = rest.partition(":")
+        if not p.isdigit():
+            raise ValueError(f"cannot read {spec!r}: the port must be a number")
+        port = int(p)
+    else:
+        host = rest
+    if not host or not 0 < port < 65536:
+        raise ValueError(f"cannot read {spec!r}: expected tcp:HOST or tcp:HOST:PORT")
+    return host, port
+
+
+class TcpTransport:
+    """The board through the ESP-01S Wi-Fi module (esp01s/README.md): the
+    module passes the bytes of a TCP connection to the FPGA's UART and back,
+    so this is SerialTransport with a socket in place of the port.
+
+    What the module adds to the link, and what that means here:
+    - One client at a time.  A second gets "BUSY <address of the first>"
+      and is closed; that surfaces as LinkBusy at its first read.
+    - The engines are held in reset while no client is connected, and are
+      reset when a client leaves: every connection starts with a device in
+      its idle state, and sync() normally needs no filler at all.
+    - Flow control towards the module only (it pauses the FPGA when its
+      buffer fills).  Towards the FPGA there is none, as on USB: the same
+      512-byte rule holds (SerialTransport).
+    - If the module loses bytes from the FPGA (it should not, see the
+      flow control) it closes the connection rather than pass on a stream
+      with a hole in it.  That surfaces as ConnectionError.
+    - Wi-Fi: a round trip takes a few milliseconds and now and then tens,
+      so the silence that recv_until_quiet() waits for is longer than on
+      USB."""
+    QUIET = 0.4                           # seconds of silence that mean "nothing more is coming"
+
+    def __init__(self, host: str, port: int = ESP_PORT, timeout: float = 5.0, connect_timeout: float = 5.0):
+        self.host, self.tcp_port = host, port
+        self.port = f"tcp:{host}:{port}"
+        self.timeout = timeout
+        self.low_latency = True           # (nothing to switch, unlike the FT232R)
+        self.s = socket.create_connection((host, port), timeout=connect_timeout)
+        self.s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)        # every transfer at once
+        self.s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)        # notice a module that vanished
+        for opt, val in (("TCP_KEEPIDLE", 10), ("TCP_KEEPINTVL", 5), ("TCP_KEEPCNT", 3)):
+            if hasattr(socket, opt):
+                self.s.setsockopt(socket.IPPROTO_TCP, getattr(socket, opt), val)
+        self.s.settimeout(timeout)
+        self.head = bytearray()           # the first bytes of the connection (to recognise BUSY)
+        self.closed_by_peer = False
+
+    def _got(self, data: bytes) -> bytes:
+        if len(self.head) < 64:
+            self.head += data[:64 - len(self.head)]
+        return data
+
+    def _eof(self):
+        self.closed_by_peer = True
+        if self.head.startswith(b"BUSY"):
+            who = bytes(self.head[4:]).split(b"\n")[0].decode("ascii", "replace").strip()
+            raise LinkBusy(f"{self.port} is serving another program" + (f" (at {who})" if who else ""))
+        raise ConnectionError(f"the ESP-01S at {self.port} closed the connection (it does that when it has lost "
+                              f"bytes from the board, or when it restarts; its page http://{self.host}/ says which)")
+
+    def send(self, data: bytes):
+        try:
+            self.s.sendall(data)
+        except (BrokenPipeError, ConnectionResetError):
+            self._read_rest()             # a BUSY that came before the close explains it
+            self._eof()
+        except socket.timeout:
+            raise TimeoutError(f"{self.port} took no data for {self.timeout:.0f} s") from None
+
+    def _read_rest(self):
+        try:
+            self.s.settimeout(0.2)
+            while True:
+                data = self.s.recv(4096)
+                if not data:
+                    return
+                self._got(data)
+        except OSError:
+            pass
+        finally:
+            self.s.settimeout(self.timeout)
+
+    def recv(self, n: int) -> bytes:
+        out = bytearray()
+        while len(out) < n:
+            try:
+                data = self.s.recv(n - len(out))
+            except socket.timeout:
+                raise TimeoutError(f"expected {n} bytes from the board, got {len(out)}") from None
+            except ConnectionResetError:
+                self._eof()
+            if not data:
+                self._eof()
+            out += self._got(data)
+        return bytes(out)
+
+    def recv_until_quiet(self, first_wait: float, quiet: float = QUIET, limit: float = 8.0) -> bytes:
+        """Everything that arrives until the line has been silent for `quiet`
+        seconds; gives up after `first_wait` if nothing arrives at all."""
+        out = bytearray()
+        t0 = time.monotonic()
+        last = t0
+        try:
+            while True:
+                now = time.monotonic()
+                wait = (quiet if out else first_wait) - (now - last)
+                if wait <= 0 or now - t0 > limit:
+                    return bytes(out)
+                self.s.settimeout(min(wait, 0.05))
+                try:
+                    data = self.s.recv(65536)
+                except socket.timeout:
+                    continue
+                except ConnectionResetError:
+                    self._eof()
+                if not data:
+                    self._eof()
+                out += self._got(data)
+                last = time.monotonic()
+        finally:
+            self.s.settimeout(self.timeout)
+
+    def settle(self):
+        """Discard what the device is still sending (the tail of a reply nobody read)."""
+        self.recv_until_quiet(0.05)
+
+    def close(self):
+        try:
+            self.s.close()
+        except OSError:
+            pass
 
 
 def find_ports() -> List[str]:

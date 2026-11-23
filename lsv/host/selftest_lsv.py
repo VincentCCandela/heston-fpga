@@ -15,12 +15,20 @@
     client's prices of such a chain = the integer model's; the greeks' plan of such a chain (the short expiry
     bumped by its own width) and its short second density through the client = the model; a short march that
     cannot be built (its steps under the engine's shortest) left out: its expiries nan, the others priced
+  - a damping cap under the engine's shortest step: steps of it, at most D0_OVER times the cap (refused past
+    that); MARA of 22 Oct (100 % vol): its fine march so built, its first expiries through the client = the
+    integer model, nothing saturated, = float64
+  - an expiring day without bids (NIO of 22 Oct, its 23 Oct options offered at a cent): the desk surface holds it
+    at the next expiry's level (surface._anchors), and the march through it on the board is clean and = the desk
   - greeks with the leverage refitted: the surface moved in k exactly and a vol bump to 3 % of itself; the chain's
     sticky-strike and sticky-moneyness greeks through the client = float64's marches of the same plan, and = the
     desk surface's own greeks by the same bumps but for the LSV's repricing error; a barrier's bumped pricings
     pinned to its rows moved by whole rows; the uneven differences exact on a parabola
   - taking turns at the board: a program holding the lock (session.connect's) makes another wait, BoardBusy past
     its wait, and lets it in once closed
+  - the board over Wi-Fi, through a stand-in for its ESP-01S (host/virtual_board.py): a march over TCP = in process;
+    the lock on the module's address; a module serving a program without the lock waited for, BoardBusy past the
+    wait, the board taken once free; another build behind the module refused
   - the service's e-mail (lsv_service.Mailer, messages written to files): a notice at start with the time down,
     one message for a new alert and none while it stays on, a reminder after --alert-repeat hours, the cleared
     ones, a daily summary
@@ -43,7 +51,17 @@
     day, made up two hours out (the spot from the next expiry, the desk's marks at the made-up prices, an LSV mark
     30 minutes out left to the desk's); an expiry asked for kept; a march with more quotes than the engine holds in
     parts (on the device: the
-    prices of the whole march); the service's marks of the Alpaca account's stock options (a made-up account)
+    prices of the whole march); the service's marks of the Alpaca account's stock options (a made-up account, on
+    Alpaca's quotes made up from the file)
+  - Alpaca's quotes against Cboe's at the same moment (validate_quotes.py, quotes made up from the file): a
+    session's moments, Cboe's chain fetched until it shows Alpaca's moment, a move of the forward found and taken
+    off, the mids inside the market's spread, a moment's files and their report
+  - the strategy (lsvfpga/strategy.py) on made-up chains: the candidates, the desk's chances, an earnings-like
+    jump in the variance found and the expiries after it kept out (a flat stretch of the term structure no event),
+    a chain of the last session refused in the session, an engine's failure logged once and its end in log.txt,
+    the filters and the caps, a dry run (fills only
+    by a later chain, half the credit made, expiry, the expiry day near a sold strike, STOP), the paper orders'
+    words; and the American pricer's European prices of its forward march (price_with) on the simulated device
 """
 from __future__ import annotations
 
@@ -228,6 +246,94 @@ def short_checks(cl) -> bool:
     return good and good2 and good3
 
 
+def step_floor_checks(cl) -> bool:
+    """A damping cap under the engine's shortest step (lsv_float.schedule's damp_over, plan's D0_OVER): steps of
+    DT_MIN instead, longer than the cap by at most damp_over (a StepError as ever past it, or with damp_over 1);
+    MARA of 22 Oct 15:22 New York (about 100 % vol, its stochastic part as the engine fitted it at 12:01): the
+    plan's fine march built so (before, a StepError), its first two expiries through the client = the integer
+    model, no word saturated, = float64's march."""
+    t0 = time.time()
+    T = np.array([1.06, 8.06]) / 365.0
+    span = lambda s: s[0].dt * s[0].nsteps                                  # noqa: E731
+    ref = lf.schedule(T, 300, first_min=lf.FIRST_MIN)
+    cap = 0.8 * lf.DT_MIN
+    s1 = lf.schedule(T, 300, first_min=lf.FIRST_MIN, damp_dt_max=cap, damp_over=1.5)
+    refused = []
+    for kw in (dict(damp_dt_max=cap), dict(damp_dt_max=0.6 * lf.DT_MIN, damp_over=1.5)):
+        try:
+            lf.schedule(T, 300, first_min=lf.FIRST_MIN, **kw)
+            refused.append(False)
+        except lf.StepError:
+            refused.append(True)
+    good = (lf.DT_MIN * (1 - 1e-9) <= s1[0].dt <= 1.5 * cap and abs(span(s1) - span(ref)) < 1e-12
+            and s1[1:] == ref[1:] and all(refused))
+    # MARA's surface: the plan, then its first two expiries' march on the device
+    from lsvfpga.chain import quotes_of
+    surf = smiles.load(os.path.join(DATA, "surface_mara_2026-10-22.json"))
+    sv = lf.SvParams(7.468642, 0.2019358, 2.4999999902, -0.0669705, 0.2333861)    # (the variance scaled by 1/4)
+    mr = lf.plan(surf.T, p=sv, surf=surf, fine_steps=300, cut_days=1000.0)[0]
+    g = lf.make_grid(mr.profile)
+    sub = surf.after(mr.first)
+    c = lf.damping_cap(g, sv, sub.slices(g.x))
+    inc = mr.sched[0].dt / c
+    sched = mr.sched[:3]
+    ks, cs, _, _ = quotes_of(surf)
+    E = (mr.first, mr.first + 1)
+    quotes = [[fx.make_quote(g, k, q) for k, q in zip(ks[n], cs[n])] for n in E]
+    prog = fx.make_program(mr.profile, sv, sched, sub.T, surf=sub, quotes=quotes, extrapolate=2, price_at=[0, 1])
+    res = cl.run(prog, rows=False)
+    want = fx.run_program(prog)
+    fl = lf.march(g, sv, sched, slices=sub.slices(g.x), extrapolate=2)
+    off = 0.0
+    for r, n in enumerate(E):
+        C, P = lf.node_prices(g, fl.snaps[r])
+        off = max(off, float(np.abs(np.array(want.prices[r]) / 2.0 ** fx.RESF
+                                    - lf.quote_prices(g, C, P, ks[n], cs[n])).max()))
+    good2 = (mr.name == "fine" and c < lf.DT_MIN and mr.sched[0].dt >= lf.DT_MIN * (1 - 1e-9) and 1.0 < inc <= lf.D0_OVER
+             and res.prices == want.prices and not res.status & pg.ST_SAT and want.sat.total() == 0 and off < 1e-6)
+    print(f"[{'ok  ' if good and good2 else 'FAIL'}] damping caps under the engine's {lf.DT_MIN * 525600:.2f} min: "
+          f"steps of it, at most 1.5 times the cap, refused past that or by default: {good}; MARA 22 Oct (cap "
+          f"{c * 525600:.2f} min): the fine march's {mr.sched[0].nsteps} damping steps of {mr.sched[0].dt * 525600:.2f} "
+          f"min (the first increment {inc:.2f}), its first two expiries through the client = the model, no word "
+          f"saturated, {off:.1e} of the forward from float64: {good2} ({time.time() - t0:.0f} s)", flush=True)
+    return good and good2
+
+
+def bidless_expiry_checks(cl) -> bool:
+    """An expiring day without bids, the desk surface (hestonfpga.surface._anchors) and the engine's march through
+    it: NIO of 22 Oct 15:59 New York (host/data: Cboe's chain; no dividends), whose 23 Oct options are bid at
+    nothing and offered at a cent.  The desk surface put that day at 0.3 % vol at the money (52 % a week out), and
+    the engine's march through it saturated at every step count, 600 vol points off.  Now: the day at the next
+    expiry's level; every expiry within two months on the board, no word saturated, the two-sided quotes within a
+    few hundredths of a vol point of the desk and inside their spreads."""
+    from hestonfpga import equity as eq
+    from lsvfpga.equity_marks import EquityMarks
+    t0 = time.time()
+    hd = os.path.normpath(os.path.join(HERE, "..", "..", "host", "data"))
+    ch = eq.read_chain(os.path.join(hd, "cboe_nio_options_2026-10-22.csv"))
+    curve = eq.RateCurve.parse_treasury_csv(open(os.path.join(hd, "treasury_par_2026-10-16.csv")).read(),
+                                            ch.now.astimezone(eq.NY).date())
+    exps = [e for e in eq.select_expiries(ch) if eq.years(ch.now, e) * 365.0 <= 60.0]
+    em = EquityMarks.build("NIO", chain=ch, curve=curve, divs=[], expiries=exps)
+    sf = em.desk_surf
+    atm = [math.sqrt(max(float(sf.w(n, np.array([0.0]))[0]), 0.0) / sf.T[n]) for n in (0, 1)]
+    em.fit(cl)
+    res = em.european(cl)
+    med, rms, worst, ins, dins, n = res.stats(two_sided=True)
+    sat = any(r.status & pg.ST_SAT for r in res.runs)
+    day = np.asarray(res.iv[0]) - np.asarray(res.desk[0])          # (asks alone: far out, some below the grid's reach)
+    seen = np.isfinite(day)
+    good = (abs(atm[0] - atm[1]) < 0.02 and not sat and rms < 0.05 and ins == n and 2 * seen.sum() >= len(day)
+            and float(np.median(np.abs(day[seen]))) < 0.01)
+    print(f"[{'ok  ' if good else 'FAIL'}] an expiring day without bids: NIO 22 Oct, the 23 Oct expiry at "
+          f"{atm[0]:.1%} vol at the money on the desk surface (30 Oct {atm[1]:.1%}); {len(exps)} expiries on the board, "
+          f"saturated: {sat}; the {n} two-sided quotes {rms:.3f} vol points rms from the desk (worst {worst:.3f}), "
+          f"{ins} inside their spreads; {seen.sum()} of the {len(day)} 23 Oct ones priced, "
+          f"{np.median(np.abs(day[seen])) * 100 if seen.any() else float('nan'):.2f} vol points from the desk (median) "
+          f"({time.time() - t0:.0f} s)", flush=True)
+    return good
+
+
 def dynamics_checks(cl, surf, sv) -> bool:
     """Greeks with the leverage refitted (lsvfpga.products greeks' sticky dynamics, barrier_greeks' whole rows)."""
     import math
@@ -331,6 +437,81 @@ def lock_checks() -> bool:
     print(f"[{'ok  ' if good else 'FAIL'}] taking turns at the board: a second program is refused past its wait "
           f"(naming the holder), and let in {waited:.1f} s later when the first lets go ({time.time() - t0:.0f} s)",
           flush=True)
+    return good
+
+
+def tcp_checks() -> bool:
+    """The board over Wi-Fi, through a stand-in for its ESP-01S on this computer (host/virtual_board.py's TcpBoard,
+    which behaves as esp01s/'s firmware): a march over TCP = the same march in-process; the lock is the module's
+    address; a module serving a program that takes no lock is waited for, BoardBusy past the wait, and the board
+    taken once it is free; another build behind the module is refused."""
+    import socket
+    import threading
+    from hestonfpga import link as lk
+    from hestonfpga.simdev import SimDevice
+    from lsvfpga.simdev import LsvSimDevice
+    from virtual_board import TcpBoard
+    t0 = time.time()
+    surf = smiles.load(os.path.join(DATA, "surface_btc_2026-10-11.json"))
+    prog = short(surf, lf.SvParams(2.0, 0.3, 1.1, -0.5, 0.3), "coarse", False, 4, 1, E=1)
+    L0, i0 = session.connect(None)
+    ref = LsvClient(L0, i0).run(prog)
+    tb = TcpBoard(lambda: lk.StreamInterpreter(LsvSimDevice())).start()
+    spec = f"tcp:127.0.0.1:{tb.port}"
+    lockfile = os.path.join(session.LOCK_DIR, f"lsv-tcp_127.0.0.1_{tb.port}.lock")
+    msgs = {}
+    try:
+        L, info = session.connect(spec, timeout=120.0, wait=0.0)
+        got = LsvClient(L, info).run(prog)
+        same = (got.prices == ref.prices and np.array_equal(got.S0, ref.S0) and got.cycles == ref.cycles
+                and not info["simulated"] and info["port"] == spec)
+        locked = os.path.exists(lockfile)
+        try:                                          # another LSV program on this computer: the lock
+            session.connect(spec, timeout=10.0, wait=0.5)
+            msgs["lock"] = "(no error)"
+        except session.BoardBusy as e:
+            msgs["lock"] = str(e)
+        session.close(L)
+        raw = socket.create_connection(("127.0.0.1", tb.port))   # a program without the lock has the module
+        time.sleep(0.3)
+        t1 = time.time()
+        try:
+            session.connect(spec, timeout=10.0, wait=2.0)
+            msgs["busy"] = "(no error)"
+        except session.BoardBusy as e:
+            msgs["busy"] = str(e)
+        refused_after = time.time() - t1
+        threading.Timer(1.5, raw.close).start()       # ... and lets go while the next one waits
+        t1 = time.time()
+        L2, _ = session.connect(spec, timeout=60.0, wait=20.0)
+        let_in = time.time() - t1
+        session.close(L2)
+    finally:
+        tb.stop()
+        try:
+            os.unlink(lockfile)
+        except OSError:
+            pass
+    other = TcpBoard(lambda: lk.StreamInterpreter(SimDevice())).start()      # the Heston build behind the module
+    try:
+        session.connect(f"tcp:127.0.0.1:{other.port}", timeout=10.0, wait=0.0)
+        msgs["other"] = "(no error)"
+    except IOError as e:
+        msgs["other"] = str(e)
+    finally:
+        other.stop()
+        try:
+            os.unlink(os.path.join(session.LOCK_DIR, f"lsv-tcp_127.0.0.1_{other.port}.lock"))
+        except OSError:
+            pass
+    good = (same and locked and "PID" in msgs["lock"] and "serving another program" in msgs["busy"]
+            and 2.0 <= refused_after < 5.0 and 1.0 < let_in < 6.0 and "another bitstream" in msgs["other"])
+    print(f"[{'ok  ' if good else 'FAIL'}] the board over Wi-Fi (a stand-in for its ESP-01S): a march over TCP = "
+          f"in-process ({got.cycles} clocks); the lock on the module's address; a module serving another program: "
+          f"BoardBusy after {refused_after:.1f} s of waiting, the board {let_in:.1f} s later once it is free; another "
+          f"build behind the module refused ({time.time() - t0:.0f} s)", flush=True)
+    if not good:
+        print("       " + "; ".join(f"{w}: {m[:90]}" for w, m in msgs.items()), flush=True)
     return good
 
 
@@ -729,6 +910,10 @@ def alpaca_checks() -> bool:
             return 200, fills
         if url.endswith("/v2/orders") and method == "POST":
             return 200, dict(id="abc", status="accepted", **{k: v for k, v in body.items() if k != "legs"})
+        if "/v1beta1/options/snapshots/SPY" in url:          # two pages
+            if "page_token=p2" in url:
+                return 200, dict(snapshots={"B": dict(latestQuote=dict(bp=1.0, ap=1.1))})
+            return 200, dict(snapshots={"A": dict(latestQuote=dict(bp=2.0, ap=2.1))}, next_page_token="p2")
         return 404, dict(message="not found")
     api = ap.Alpaca(cfg, transport=transport)
     api.submit(ap.single("AAPL261023C00260000", "sell", 1, 1.25))
@@ -740,6 +925,63 @@ def alpaca_checks() -> bool:
     check(o["order_class"] == "mleg" and o["qty"] == "2" and o["limit_price"] == "-0.80" and
           [(l_["side"], l_["position_intent"]) for l_ in o["legs"]] == [("sell", "sell_to_open"), ("buy", "buy_to_open")],
           "a spread as one mleg order")
+    # ---- two to four legs ----
+    words = "buy SPY261023P00600000 sell SPY261023P00610000 sell SPY261023C00700000 buy SPY261023C00710000"
+    held = {"SPY261023P00600000": 2.0}
+    condor = [(s, x, r, ap.intent(s, x, held)) for s, x, r in ap.parse_legs(words.split())]
+    api.submit(ap.legs_order(condor, 1, -1.20))
+    o = sent[-1][2]
+    check(o["order_class"] == "mleg" and o["limit_price"] == "-1.20" and o["qty"] == "1" and
+          [(l_["side"], l_["ratio_qty"], l_["position_intent"]) for l_ in o["legs"]] ==
+          [("buy", "1", "buy_to_open"), ("sell", "1", "sell_to_open"), ("sell", "1", "sell_to_open"),
+           ("buy", "1", "buy_to_open")], "an iron condor as one mleg order")
+    check(ap.intent("sell", "A", {"A": 2.0}) == "sell_to_close" and ap.intent("buy", "A", {"A": -1.0}) == "buy_to_close"
+          and ap.intent("buy", "A", {"A": 2.0}) == "buy_to_open" and ap.intent("sell", "B", {}) == "sell_to_open",
+          "a leg's intent from what is held")
+    fly = ap.parse_legs(["buy", "SPY261023C00650000", "sell", "2", "SPY261023C00655000", "buy", "SPY261023C00660000"])
+    check(fly == [("buy", "SPY261023C00650000", 1), ("sell", "SPY261023C00655000", 2), ("buy", "SPY261023C00660000", 1)],
+          "legs from words")
+    fly = [(s, x, r, f"{s}_to_open") for s, x, r in fly]
+    o = ap.legs_order(fly, 3, 0.85)
+    check([l_["ratio_qty"] for l_ in o["legs"]] == ["1", "2", "1"] and o["qty"] == "3" and o["limit_price"] == "0.85",
+          "a butterfly's ratios")
+    snaps = {"SPY261023C00650000": dict(latestQuote=dict(bp=5.0, ap=5.2)),
+             "SPY261023C00655000": dict(latestQuote=dict(bp=2.9, ap=3.0)),
+             "SPY261023C00660000": dict(latestQuote=dict(bp=1.4, ap=1.5))}
+    check(ap.natural_net(fly, snaps) == 0.90 and ap.natural_net(fly, {}) is None,
+          "the natural price: bought at the ask, sold at the bid, times the ratios")
+    for legs, why in (([fly[0]], "one leg"),
+                      (fly + [("buy", "SPY261023C00665000", 1, "buy_to_open"),
+                              ("sell", "SPY261023C00670000", 1, "sell_to_open")], "five legs"),
+                      ([("buy", "SPY261023C00650000", 2, "buy_to_open"),
+                        ("sell", "SPY261023C00655000", 4, "sell_to_open")], "ratios 2:4"),
+                      ([fly[0], fly[0]], "a symbol twice"),
+                      ([("buy", "SPY261023C00650000", 1, "sell_to_open"), fly[1]], "an intent against its side")):
+        try:
+            ap.legs_order(legs, 1, 0.5)
+            fails.append(f"an order of {why} accepted")
+        except ap.AlpacaError:
+            pass
+    for w in (["hold", "SPY261023C00650000"], ["buy"], ["buy", "2"], ["sell", "XYZ"]):
+        try:
+            ap.parse_legs(w)
+            fails.append(f"the legs {' '.join(w)!r} accepted")
+        except ap.AlpacaError:
+            pass
+    legs, qty = ap.closing_legs(["SPY261023C00650000", "SPY261023C00655000", "SPY261023C00660000"],
+                                {"SPY261023C00650000": 3.0, "SPY261023C00655000": -6.0, "SPY261023C00660000": 3.0})
+    check(qty == 3 and legs == [("sell", "SPY261023C00650000", 1, "sell_to_close"),
+                                ("buy", "SPY261023C00655000", 2, "buy_to_close"),
+                                ("sell", "SPY261023C00660000", 1, "sell_to_close")], "a butterfly held closed as one order")
+    try:
+        ap.closing_legs(["SPY261023C00650000", "SPY261023C00999000"], {"SPY261023C00650000": 1.0})
+        fails.append("closing a leg not held accepted")
+    except ap.AlpacaError:
+        pass
+    snap = api.snapshots("SPY", expiration_date_lte="2027-11-20")
+    urls = [u for _, u, _ in sent if "/options/snapshots/SPY" in u]
+    check(sorted(snap) == ["A", "B"] and len(urls) == 2 and "expiration_date_lte=2027-11-20" in urls[0] and
+          "limit=1000" in urls[0] and "page_token=p2" in urls[1], "a chain's snapshots page by page")
     line, ev = ap.look(d, api, dt.datetime(2026, 10, 13, 14, 0, tzinfo=dt.timezone.utc))
     check(not ev and "equity 100,000.00" in line, "the first look")
     line, ev = ap.look(d, api, dt.datetime(2026, 10, 13, 14, 35, tzinfo=dt.timezone.utc))
@@ -748,8 +990,9 @@ def alpaca_checks() -> bool:
           len(list(csv_rows(os.path.join(d, "paper", "alpaca_positions.csv")))) == 2, "the look's records")
     good = not fails
     print(f"[{'ok  ' if good else 'FAIL'}] paper trading on Alpaca, made-up server: the key file, live refused, OCC "
-          f"symbols, the orders sent, a look's records and fills" + (f"; failed: {', '.join(fails)}" if fails else ""),
-          flush=True)
+          f"symbols, the orders sent (one leg, a spread, two to four legs with ratios and Alpaca's rules for them, "
+          f"closing a combination, the natural price), a chain's pages, a look's records and fills"
+          + (f"; failed: {', '.join(fails)}" if fails else ""), flush=True)
     return good
 
 
@@ -1026,14 +1269,18 @@ def equity_checks(cl) -> bool:
 
 def equity_service_checks() -> bool:
     """The service's marks of the Alpaca paper account's stock options (lsv_service.Service.equity_look) against a
-    made-up account holding a SPY put and the stock, Cboe's chain from the file: the desk's mark into
-    paper/alpaca_marks.csv and latest_ALPACA.json, the stock left out."""
+    made-up account holding a SPY put and the stock, on Alpaca's quotes made up from Cboe's chain in the file and
+    one of the day before: the chain (equity.chain_from_alpaca: the time its newest quote's, the old one left
+    out), the desk's mark into paper/alpaca_marks.csv and latest_ALPACA.json, the stock left out; Cboe's chain
+    instead (equity_marks.fetch_chain)."""
+    import datetime as dt
     import json as json_mod
     import tempfile
     import types
     from types import SimpleNamespace
     from hestonfpga import equity as eq
     from lsvfpga import alpaca as ap
+    from lsvfpga.equity_marks import fetch_chain
     import lsv_service as svc_mod
     t0 = time.time()
     path = os.path.normpath(os.path.join(HERE, "..", "..", "host", "data", "cboe_spy_options_2026-10-16.csv"))
@@ -1041,36 +1288,519 @@ def equity_service_checks() -> bool:
     e = [x for x in ch.expiries() if 60 < eq.years(ch.now, x) * 365 < 70][0]
     q = min((x for x in ch.of(e) if not x.call and x.bid and x.ask), key=lambda x: abs(x.strike - 0.92 * ch.spot))
     sym = ap.occ("SPY", e.astimezone(eq.NY).date(), False, q.strike)
+    old = ap.occ("SPY", e.astimezone(eq.NY).date(), True, 1.0)
+
+    def stamp(t):
+        return t.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
     class FakeAlpaca:
         def positions(self):
             return [dict(symbol=sym, qty="-1", current_price=str(q.ask)), dict(symbol="SPY", qty="10")]
+
+        def stock(self, symbol):
+            return dict(latestTrade=dict(p=ch.spot), latestQuote=dict(bp=ch.stock_bid or 0, ap=ch.stock_ask or 0))
+
+        def snapshots(self, underlying, **filters):
+            out = {x.symbol: dict(latestQuote=dict(bp=x.bid or 0, ap=x.ask or 0, bs=x.bid_size, t=stamp(ch.now)))
+                   for x in ch.quotes}
+            out[old] = dict(latestQuote=dict(bp=5.0, ap=5.5, t=stamp(ch.now - dt.timedelta(days=1))))
+            return out
+
+    def no_cboe(symbol, **kw):
+        raise RuntimeError("Cboe's chain fetched")
     saved = (ap.ready, ap.Alpaca, eq.fetch_cboe)
     d = tempfile.mkdtemp(prefix="lsv-eqmarks-")
+    src = True
     try:
         ap.ready = lambda *a: None
         ap.Alpaca = FakeAlpaca
-        eq.fetch_cboe = lambda symbol, **kw: eq.read_chain(path)
+        eq.fetch_cboe = no_cboe
+        cha = eq.chain_from_alpaca(FakeAlpaca(), "SPY")
         logged = []
-        fake = SimpleNamespace(a=SimpleNamespace(equity_marks="lsv", equity_every=3), dir=d, cycle=3, cl=None,
-                               log=logged.append)
+        fake = SimpleNamespace(a=SimpleNamespace(equity_marks="lsv", equity_every=3, equity_quotes="alpaca"), dir=d,
+                               cycle=3, cl=None, log=logged.append)
         fake.append_csv = types.MethodType(svc_mod.Service.append_csv, fake)
         svc_mod.Service.equity_look(fake)
         fake.cycle = 4                                   # not a marking cycle
         svc_mod.Service.equity_look(fake)
+        eq.fetch_cboe = lambda symbol, **kw: ("cboe", symbol)
+        src = fetch_chain("SPY", "cboe") == ("cboe", "SPY")
+        try:
+            fetch_chain("SPY", "deribit")
+            src = False
+        except ValueError:
+            pass
     finally:
         ap.ready, ap.Alpaca, eq.fetch_cboe = saved
     rows = list(csv_rows(os.path.join(d, "paper", "alpaca_marks.csv")))
     with open(os.path.join(d, "latest_ALPACA.json")) as f:
         js = json_mod.load(f)
     p0 = js["positions"][0] if js.get("positions") else {}
-    good = (len(rows) == 1 and rows[0]["symbol"] == sym and len(js["positions"]) == 1 and not js["lsv"]
-            and p0.get("desk") is not None and q.bid - 1e-9 <= p0["desk"] <= q.ask + 1e-9 and p0.get("lsv") is None
-            and p0.get("error") is None and any("1 option position marked (desk)" in m for m in logged))
+    chain_ok = (cha.source == "alpaca" and cha.now == ch.now and len(cha.quotes) == len(ch.quotes)
+                and old not in {x.symbol for x in cha.quotes} and cha.spot == ch.spot)
+    good = (chain_ok and src and len(rows) == 1 and rows[0]["symbol"] == sym and len(js["positions"]) == 1
+            and not js["lsv"] and p0.get("desk") is not None and q.bid - 1e-9 <= p0["desk"] <= q.ask + 1e-9
+            and p0.get("lsv") is None and p0.get("error") is None
+            and any("1 option position marked (desk) on alpaca quotes" in m for m in logged))
     print(f"[{'ok  ' if good else 'FAIL'}] the service's marks of the Alpaca account's stock options (a made-up "
-          f"account: {sym} short and the stock): the desk's {p0.get('desk', float('nan')):.3f} inside "
-          f"{q.bid:.2f} .. {q.ask:.2f}, into paper/alpaca_marks.csv and latest_ALPACA.json, the stock left out, every "
-          f"third cycle ({time.time() - t0:.0f} s)", flush=True)
+          f"account: {sym} short and the stock) on Alpaca's quotes (made up from the file; the chain's time its newest "
+          f"quote's, one of the day before left out{'' if chain_ok else ': WRONG'}): the desk's "
+          f"{p0.get('desk', float('nan')):.3f} inside {q.bid:.2f} .. {q.ask:.2f}, into paper/alpaca_marks.csv and "
+          f"latest_ALPACA.json, the stock left out, every third cycle; Cboe's chain on request"
+          f"{'' if src else ': WRONG'} ({time.time() - t0:.0f} s)", flush=True)
+    return good
+
+
+def quotes_checks() -> bool:
+    """validate_quotes.py on quotes made up from Cboe's SPY chain in the file: a session's moments; Cboe's chain
+    fetched until it shows Alpaca's moment, the nearest kept (or the first, at once); Alpaca's quotes as the
+    market's after the forward moved 20 cents (each by its delta), every tenth besides half its spread and a cent
+    higher: the move found, the moved mids inside the market's spread but those tenths, fewer raw; a moment
+    recorded (a made-up Alpaca server, the chain for Cboe's) into its files, and their report; Cboe's requests
+    spaced and paused after its "too many requests" (a made-up clock); the underlyings' own bands; a followed
+    underlying's new file of Cboe's paired with Alpaca's chain nearest it, none further than MAX_GAP."""
+    import datetime as dt
+    import gzip
+    import json as json_mod
+    import tempfile
+    from hestonfpga import equity as eq
+    import validate_quotes as vq
+    t0 = time.time()
+    fails = []
+
+    def check(cond, what):
+        if not cond:
+            fails.append(what)
+    o = dt.datetime(2026, 10, 19, 13, 30, tzinfo=dt.timezone.utc)
+    plan = vq.moments(o, o + dt.timedelta(hours=6, minutes=30), 5, 30)
+    hm = [T.astimezone(eq.NY).strftime("%H:%M") for T, _ in plan]
+    full = [T.astimezone(eq.NY).strftime("%H:%M") for T, f in plan if f]
+    check(len(plan) == 77 and hm[0] == "09:35" and hm[-1] == "15:55" and len(full) == 12 and full[0] == "10:00"
+          and full[-1] == "15:30", "a session's moments")
+    m = dt.datetime(2026, 10, 19, 14, 0, tzinfo=dt.timezone.utc)
+    w = vq.Want("SPY", "100000", m, m + dt.timedelta(minutes=17))
+    nxt = [vq.step(w, m + dt.timedelta(seconds=s), m + dt.timedelta(minutes=15, seconds=10 + 5 * i), b"%d" % i)
+           for i, s in enumerate((-8, -3, 2))]
+    check(nxt[0] is not None and nxt[1] is not None and nxt[2] is None and w.polls == 3
+          and w.best[1] == m + dt.timedelta(seconds=2), "Cboe's chain fetched until it shows the moment")
+    w = vq.Want("SPY", "100000", m, m + dt.timedelta(minutes=17), at_once=True)
+    check(vq.step(w, m - dt.timedelta(hours=1), m, b"") is None and w.best is not None, "at once")
+    ch = eq.read_chain(os.path.normpath(os.path.join(HERE, "..", "..", "host", "data",
+                                                     "cboe_spy_options_2026-10-16.csv")))
+    cjs = dict(timestamp=(ch.now + eq.CBOE_DELAY).strftime("%Y-%m-%d %H:%M:%S"), symbol="SPY",
+               data=dict(symbol="SPY", current_price=ch.spot, bid=ch.stock_bid, ask=ch.stock_ask,
+                         last_trade_time=ch.now.astimezone(eq.NY).strftime("%Y-%m-%dT%H:%M:%S"),
+                         options=[dict(option=q.symbol, bid=q.bid or 0, ask=q.ask, bid_size=q.bid_size,
+                                       ask_size=q.ask_size, open_interest=q.open_interest) for q in ch.quotes]))
+    _, by_e, _, delta = vq.market(cjs)
+    move, snaps, pushed = 0.20, {}, set()
+    for i, q in enumerate(q for qs in by_e.values() for q in qs):
+        up = move * delta[q.symbol] + ((0.5 * (q.ask - q.bid) + 0.01) if i % 10 == 9 else 0.0)
+        if q.bid + up > 0:
+            snaps[q.symbol] = dict(latestQuote=dict(bp=q.bid + up, ap=q.ask + up, t=vq.iso(ch.now - dt.timedelta(seconds=3))))
+            if i % 10 == 9:
+                pushed.add(q.symbol)
+    items = sorted(snaps.items())
+    half = len(items) // 2
+
+    def page(lo, hi, part):
+        return dict(t0=vq.iso(ch.now + dt.timedelta(seconds=lo)), t1=vq.iso(ch.now + dt.timedelta(seconds=hi)),
+                    snapshots=dict(part))
+    rec = dict(symbol="SPY", full=False, pages=[page(-2, -1, items[:half]), page(1, 2, items[half:])])
+    c, s = vq.compare_quotes(rec, cjs)
+    n, ins, raw = len(c["d"]), int(c["inside"].sum()), int(c["inside_raw"].sum())
+    check(n == len(snaps) and abs(s["gap"]) < 1e-6 and abs(s["dF"] - move) < 0.005, "the forward's move found")
+    check(ins == n - len(pushed) and raw < ins and abs(float(np.max(c["age"])) - 4.5) < 1e-6, "the moved mids inside")
+
+    class FakeAlpaca:
+        data = "https://data.example"
+
+        def stock(self, symbol):
+            return dict(latestTrade=dict(p=ch.spot), latestQuote=dict(bp=ch.stock_bid, ap=ch.stock_ask))
+
+        def _req(self, method, url, params=None, body=None):
+            if params.get("page_token") == "p2":
+                return dict(snapshots=dict(items[half:]))
+            return dict(snapshots=dict(items[:half]), next_page_token="p2")
+    d = tempfile.mkdtemp(prefix="lsv-quotes-")
+    gz = gzip.compress(json_mod.dumps(cjs).encode())
+    r = vq.Recorder(FakeAlpaca(), d, ["SPY"], at_once=True, fetch=lambda sym: (gz, cjs))
+    r.log = lambda msg: None
+    r.run([(dt.datetime.now(dt.timezone.utc), False)])
+    names = sorted(os.listdir(os.path.join(d, "cboe")))
+    text = vq.report(d, max_gap=1e12, log=lambda msg: None)
+    rows = list(csv_rows(os.path.join(d, "moments.csv")))
+    check(len(names) == 1 and os.path.exists(os.path.join(d, "alpaca", names[0])) and len(rows) == 1
+          and int(rows[0]["options"]) == n and f"{'all':12s} {n:7d} {ins / n * 100:6.1f} %" in text,
+          "a moment recorded and reported")
+    clock = [100.0]
+    slept = []
+
+    def sleep(s):
+        slept.append(round(s, 6))
+        clock[0] += s
+
+    def too_many():
+        raise vq.urllib.error.HTTPError("https://cdn.cboe.com", 429, "Too Many Requests", {}, None)
+    g = vq.Gate(spacing=1.5, backoff=(30.0, 300.0), clock=lambda: clock[0], sleep=sleep)
+    out = [g.call(lambda: 1), g.call(lambda: 2)]
+    for _ in range(2):
+        try:
+            g.call(too_many)
+        except vq.urllib.error.HTTPError:
+            pass
+    g.call(lambda: 3)
+    check(out == [1, 2] and slept == [1.5, 1.5, 30.0, 60.0] and g.throttled == 2 and g.pause == 30.0,
+          "Cboe's requests spaced, paused after too many")
+    syms, bands = vq.parse_symbols("spy, GRAB:0.35,F", 0.10)
+    check(syms == ["SPY", "GRAB", "F"] and bands == dict(SPY=0.10, GRAB=0.35, F=0.10), "the underlyings' bands")
+    d2 = tempfile.mkdtemp(prefix="lsv-quotes-")
+    r2 = vq.Recorder(FakeAlpaca(), d2, ["SPY", "GRAB"], follow=["GRAB"])
+    r2.log = lambda msg: None
+    t = ch.now
+    kept = [(t + dt.timedelta(seconds=s), dict(rec, symbol="GRAB", full=True)) for s in (-70, -40, -10, 20)]
+    r2.pair("GRAB", (gz, t, t + dt.timedelta(minutes=16)), kept)
+    r2.pair("GRAB", (gz, t + dt.timedelta(minutes=5), t + dt.timedelta(minutes=21)), kept)
+    rows2 = list(csv_rows(os.path.join(d2, "cboe.csv")))
+    name = t.astimezone(eq.NY).strftime("%H%M%S")
+    check(r2.symbols == ["SPY"] and sorted(os.listdir(os.path.join(d2, "cboe"))) == [f"GRAB_{name}.json.gz"]
+          and os.path.exists(os.path.join(d2, "alpaca", f"GRAB_{name}.json.gz")) and len(rows2) == 1
+          and float(rows2[0]["gap_s"]) == 10.0, "a followed underlying: Cboe's file with Alpaca's chain nearest it")
+    good = not fails
+    print(f"[{'ok  ' if good else 'FAIL'}] Alpaca's quotes against Cboe's at the same moment (validate_quotes.py, "
+          f"made up from Cboe's SPY chain in the file): a session's moments, Cboe's chain fetched until it shows "
+          f"Alpaca's moment, a {move * 100:.0f}-cent move of the forward found ({s['dF'] * 100:.2f} cents), {ins} of "
+          f"{n} moved mids inside the market's spread (all but the {len(pushed)} pushed out; raw {raw}), a moment "
+          f"recorded into its files and reported, Cboe's requests spaced and paused after too many, a followed "
+          f"underlying's file paired with Alpaca's chain nearest it" + (f"; failed: {', '.join(fails)}" if fails else "")
+          + f" ({time.time() - t0:.0f} s)", flush=True)
+    return good
+
+
+def made_up_chain(sym, S, now, days, vol, step=0.5, oi=1000.0, half=0.01, r=0.04, base=None):
+    """A chain of American quotes from the binomial tree at vol(k, T) (a flat curve r, no dividends): expiries
+    `days` after `base` (default now; those past left out), strikes from half the stock to 1.6 times it, each
+    half a spread `half` either side of its price (a bid only from a cent up)."""
+    import datetime as dt
+    from hestonfpga import equity as eq
+    from lsvfpga import alpaca as ap
+    cr = eq.Carry(now, S, eq.RateCurve.flat(r), [])
+    qs = []
+    for d in days:
+        e = eq.expiry_time(((base or now).astimezone(eq.NY) + dt.timedelta(days=d)).date())
+        if e <= now + dt.timedelta(minutes=10):
+            continue
+        T = eq.years(now, e)
+        F = float(cr.F(T))
+        Ks = np.arange(step * math.ceil(0.5 * S / step), 1.6 * S + 1e-9, step)
+        for call in (False, True):
+            sig = np.array([vol(math.log(K / F), T) for K in Ks])
+            A, _ = eq.tree(Ks / F, sig, np.full(len(Ks), call), T, cr, 200)
+            for K, p in zip(Ks, A * float(cr.D(T)) * F):
+                bid, ask = round(p - half, 2), round(p + half, 2)
+                qs.append(eq.EqQuote(ap.occ(sym, e.astimezone(eq.NY).date(), call, float(K)), e, float(K), call,
+                                     bid if bid >= 0.01 else None, max(ask, 0.01), 10.0, 10.0, oi, 100.0))
+    return eq.EqChain(sym, S, now, qs, "made up")
+
+
+def strategy_checks(cl) -> bool:
+    """lsvfpga/strategy.py on made-up chains (the desk's prices, a made-up market and Alpaca server): the candidates
+    (the sold strikes in the band, the bought one the next out, a condor = its two spreads); the desk's chances =
+    Black's on a flat smile; an earnings-like jump in the at-the-money variance found between the two expiries it
+    lies between, the later expiries kept out; the open interest and realized-vol filters; the sizing within the
+    caps; a dry run (an order not filled by a chain older than it, filled by a later one; half the credit made, the
+    position closed; an expired one settled at its most loss; the expiry day's close near a sold strike; STOP); the
+    paper orders' words (one order of legs, a credit as a negative limit, the intents) and fills; and on the
+    simulated device the American pricer's European prices of a forward march (price_with) = its options'."""
+    import datetime as dt
+    import tempfile
+    from hestonfpga import equity as eq
+    from lsvfpga import alpaca as ap
+    from lsvfpga import strategy as sg
+    from lsvfpga.strategy import cents_down, cents_up
+    from scipy.special import ndtr
+    t0 = time.time()
+    fails = []
+
+    def check(cond, what):
+        if not cond:
+            fails.append(what)
+    UTC = dt.timezone.utc
+    t_a = dt.datetime(2026, 10, 21, 15, 0, tzinfo=UTC)                     # Wednesday 11:00 New York
+    smile = lambda k, T: 0.6 + 0.25 * k * k - 0.15 * k                      # noqa: E731
+    days = (7, 14, 35, 70)
+
+    class Fake(sg.Market):
+        def __init__(self):
+            super().__init__(None, None, None)
+            self.chains, self.rv_closes, self.closes_on = {}, [], {}
+
+        def chain(self, symbol):
+            return self.chains[symbol]
+
+        def stock_now(self, symbol):
+            return self.chains[symbol].spot
+
+        def closes(self, symbol, day):
+            return self.rv_closes
+
+        def close_on(self, symbol, day):
+            return self.closes_on.get(day)
+
+        def curve(self, now):
+            return eq.RateCurve.flat(0.04)
+
+        def divs(self, symbol, now):
+            return []
+
+        def events(self):
+            return {}
+    mk = Fake()
+    rng = np.random.default_rng(7)
+    mk.rv_closes = list(10.0 * np.exp(np.cumsum(rng.normal(0.0, 0.4 / math.sqrt(252.0), 30))))
+    d = tempfile.mkdtemp(prefix="lsv_strategy_")
+    cfg = sg.Config(symbols=["TEST"], capital=2000.0, edge_min=-0.05)        # (the made-up mids: no edge to find)
+    st = sg.Strategy(cfg, d, mk, sg.DryBroker(), log=lambda m: None)
+    mk.chains["TEST"] = made_up_chain("TEST", 10.0, t_a - dt.timedelta(minutes=15), days, smile, base=t_a)
+    b = st.scan(None, t_a, True)["TEST"]
+    # ---- the candidates ----
+    lo, hi = cfg.short_delta
+    verts = [c for c in b.cands if c.kind != "condor"]
+    condors = [c for c in b.cands if c.kind == "condor"]
+    check(len(b.window) == 2 and verts and condors, "candidates in the two expiries of the window")
+    for c in verts:
+        s, l = c.legs[0][1], c.legs[1][1]
+        out = sorted((x.K for x in b.legs.values() if x.expiry == c.expiry and x.call == s.call and
+                      (x.K < s.K if not s.call else x.K > s.K)), reverse=not s.call)
+        check(lo <= abs(s.delta) <= hi and out and l.K == out[0], f"{c.key}: the band and the next strike out")
+        check(abs(c.fair0 - c.mid0) < 0.02 and abs(c.width - abs(s.K - l.K)) < 1e-9, f"{c.key}: fair and width")
+    for c in condors[:4]:
+        p = next(v for v in verts if v.legs == c.legs[:2])
+        q = next(v for v in verts if v.legs == c.legs[2:])
+        check(abs(c.credit - p.credit - q.credit) < 1e-9 and abs(c.p_max - p.p_max - q.p_max) < 1e-9
+              and c.width == max(p.width, q.width) and c.p_full + c.p_loss <= 1.0 + 1e-9, f"{c.key}: = its spreads")
+    # ---- the desk's chances on a flat smile ----
+    mk.chains["FLAT"] = made_up_chain("FLAT", 10.0, t_a - dt.timedelta(minutes=15), days, lambda k, T: 0.6, base=t_a)
+    st.cfg.symbols = ["FLAT"]
+    bf = st.scan(None, t_a, True)["FLAT"]
+    e = bf.window[1]
+    T = bf.em.expiry_T(e)
+    F = float(bf.em.carry.F(T))
+    errs = [abs(sg.desk_above(bf.em, T, K) - float(ndtr((math.log(F / K) - 0.18 * T) / (0.6 * math.sqrt(T)))))
+            for K in (8.5, 10.0, 11.5)]
+    check(max(errs) < 0.01, f"the desk's chances on a flat smile ({max(errs):.4f} from Black's)")
+    # ---- an event between the 7- and the 14-day expiries (a jump of 8 % in the variance there) ----
+    J = 0.08 ** 2
+    t7 = eq.years(t_a, eq.expiry_time((t_a.astimezone(eq.NY) + dt.timedelta(days=7)).date()))
+    bump = lambda k, T: math.sqrt(smile(k, T) ** 2 + (J / T if T > t7 + 1e-3 else 0.0))   # noqa: E731
+    mk.chains["JUMP"] = made_up_chain("JUMP", 10.0, t_a - dt.timedelta(minutes=15), days, bump, base=t_a)
+    st.cfg.symbols = ["JUMP"]
+    bj = st.scan(None, t_a, True)["JUMP"]
+    ev = bj.events[0] if bj.events else None
+    w1 = [c for c in bj.cands if c.expiry == bj.window[0]]
+    w2 = [c for c in bj.cands if c.expiry == bj.window[1]]
+    check(ev is not None and ev["expiry"] == bj.window[1] and abs(ev["move"] - 0.08) < 0.02 and not b.events,
+          f"the event found between the expiries ({ev and ev['move']:.3f}), none on the smooth chain")
+    check(all(any(w.startswith("event") for w in c.why) for c in w2)
+          and not any(any(w.startswith("event") for w in c.why) for c in w1), "the expiries after it kept out")
+    # ---- the filters ----
+    mk.chains["THIN"] = made_up_chain("THIN", 10.0, t_a - dt.timedelta(minutes=15), days, smile, oi=50.0, base=t_a)
+    st.cfg.symbols = ["THIN"]
+    bt = st.scan(None, t_a, True)["THIN"]
+    check(all(any(w.startswith("open interest") for w in c.why) for c in bt.cands), "open interest kept out")
+    mk.rv_closes, keep_rv = list(10.0 * np.exp(np.cumsum(rng.normal(0.0, 1.2 / math.sqrt(252.0), 30)))), mk.rv_closes
+    bt = st.scan(None, t_a, True)["THIN"]
+    check(all(any(w.startswith("implied to realized") for w in c.why) for c in bt.cands), "a realized vol above")
+    mk.rv_closes = keep_rv
+    # ---- the events' baseline: neighbours with no forward variance (a flat stretch) left out ----
+    Tn = np.array([7.0, 14.0, 21.0, 28.0, 35.0]) / 365.0
+    wn = np.cumsum(np.array([0.36, 0.36, 0.0, 0.0, 0.36]) * np.diff(np.concatenate([[0.0], Tn])))
+    with np.errstate(all="raise"):
+        flat = sg.implied_events(Tn, wn, 0.03, 1.5)
+        jumped = sg.implied_events(Tn, wn + np.where(Tn > 10.0 / 365.0, 0.08 ** 2, 0.0), 0.03, 1.5)
+    check(not flat and len(jumped) == 1 and abs(jumped[0]["move"] - 0.08) < 0.01 and jumped[0]["after"] > 0.0,
+          f"a flat stretch of the term structure: no event ({flat}), a jump beside it found ({jumped})")
+    # ---- a chain still of the last session (the open's first minutes): no book in the session, one after it ----
+    mk.chains["OLD"] = made_up_chain("OLD", 10.0, t_a - dt.timedelta(days=1), days, smile, base=t_a)
+    st.cfg.symbols = ["OLD"]
+    log_path = os.path.join(d, "log.txt")
+    seen = os.path.getsize(log_path) if os.path.exists(log_path) else 0
+    stale_in, stale_out = "OLD" in st.scan(None, t_a, True), "OLD" in st.scan(None, t_a, False)
+    with open(log_path, "rb") as f:
+        logged = f.read()[seen:].decode()
+    check(not stale_in and stale_out and "OLD: no book: Cboe's chain shows" in logged
+          and "before today's open" in logged and "Traceback" not in logged, "a chain of the last session: no book "
+          "in the session (a line in log.txt, no traceback), one after it")
+    # ---- the engine failing an underlying: the desk's prices, the reason in log.txt once, and its end ----
+    st.cfg.symbols = ["TEST"]
+    real = st._price_lsv
+
+    def failing(b, cl):
+        raise lf.StepError("made up")
+    st._price_lsv = failing
+    seen = os.path.getsize(log_path)
+    b1, b2 = st.scan(object(), t_a, True)["TEST"], st.scan(object(), t_a, True)["TEST"]
+    st._price_lsv = lambda b, cl: None                  # (an engine that prices nothing: the desk's fill the legs in)
+    b3 = st.scan(object(), t_a, True)["TEST"]
+    st._price_lsv = real
+    with open(log_path, "rb") as f:
+        logged = f.read()[seen:].decode()
+    check(not b1.board and not b2.board and b3.board and all(l.source.startswith("desk") for l in b1.legs.values())
+          and logged.count("TEST: the desk's prices (the engine: StepError: made up)") == 1
+          and logged.count("lsv_float.StepError: made up") == 1 and logged.count("TEST: priced on the board again") == 1,
+          "the engine failing an underlying: the desk's prices, logged once with its traceback, and its end")
+    # ---- sizing: per trade 2.5 % of 2,000 = 50 USD; per underlying 100 ----
+    c0 = next(c for c in condors if not c.why)
+    per = (c0.width - round(c0.credit, 2)) * 100
+    q, _ = st.size(c0, round(c0.credit, 2))
+    check(q == int(50 // per), f"the size within the trade's cap ({q} at {per:.0f} USD)")
+    st.cfg.capital = 500.0
+    q2, why2 = st.size(c0, round(c0.credit, 2))
+    check(q2 == 0 and "above the room" in why2, "too small a capital: none")
+    st.cfg.capital = 2000.0
+    # ---- a dry run ----
+    st.cfg.symbols = ["TEST"]
+    mk.chains["TEST"] = made_up_chain("TEST", 10.0, t_a - dt.timedelta(minutes=15), days, smile, base=t_a)
+    st.cycle(None, t_a)
+    opened = [o for o in st.state["orders"] if o["action"] == "open"]
+    check(len(opened) == 1 and opened[0]["status"] == "open", "one order to open (one an underlying)")
+    o = opened[0] if opened else {}
+    rich = lambda k, T: smile(k, T) + 0.10                                  # noqa: E731
+    mk.chains["TEST"] = made_up_chain("TEST", 10.0, t_a - dt.timedelta(minutes=1), days, rich, half=0.0, base=t_a)
+    st.cycle(None, t_a + dt.timedelta(minutes=15))
+    check(o.get("status") == "open" and not st.open_positions(), "not filled by a chain older than the order")
+    mk.chains["TEST"] = made_up_chain("TEST", 10.0, t_a + dt.timedelta(minutes=14), days, rich, half=0.0, base=t_a)
+    st.cycle(None, t_a + dt.timedelta(minutes=30))
+    pos = st.open_positions()
+    check(o.get("status") == "filled" and len(pos) == 1 and abs(pos[0]["credit"] - o["limit"]) < 1e-9,
+          "filled at its limit by a later chain")
+    # the next day the vol down 30 points: half the credit made, an order to close it; filled at no spread
+    t_b = t_a + dt.timedelta(days=1)
+    calm = lambda k, T: max(smile(k, T) - 0.3, 0.05)                         # noqa: E731
+    mk.chains["TEST"] = made_up_chain("TEST", 10.0, t_b - dt.timedelta(minutes=15), days, calm, half=0.0, base=t_a)
+    st.cycle(None, t_b)
+    closing = [x for x in st.open_orders() if x["action"] == "close"]
+    check(len(closing) == 1 and "of the credit made" in closing[0]["reason"], "half the credit made: an order to close")
+    mk.chains["TEST"] = made_up_chain("TEST", 10.0, t_b + dt.timedelta(minutes=5), days, calm, half=0.0, base=t_a)
+    st.cycle(None, t_b + dt.timedelta(minutes=15))
+    done = [p for p in st.state["positions"] if p["status"] == "closed"]
+    if done:
+        p = done[0]
+        want = (p["credit"] - p["debit"]) * 100 * p["qty"]
+        check(abs(st.state["realized"] - want) < 1e-6 and p["debit"] <= 0.5 * p["credit"] + 0.011
+              and abs(st.state["fees"] - 2 * len(p["legs"]) * p["qty"] * cfg.fee) < 1e-9, "closed: the P&L and fees")
+    else:
+        check(False, "closed by a later chain")
+    # an expired put spread settled at the close, below its bought strike: its most loss
+    e7 = eq.expiry_time((t_a.astimezone(eq.NY) + dt.timedelta(days=7)).date())
+    put = dict(id=99, symbol="TEST", expiry=e7.isoformat(), kind="put", key="TEST put", qty=2, credit=0.12, width=0.5,
+               legs=[[-1, ap.occ("TEST", e7.astimezone(eq.NY).date(), False, 9.0), 9.0, False],
+                     [1, ap.occ("TEST", e7.astimezone(eq.NY).date(), False, 8.5), 8.5, False]],
+               opened_utc=t_a.isoformat(), status="open", fees=0.0, reason="")
+    st.state["positions"].append(put)
+    mk.closes_on[e7.astimezone(eq.NY).date()] = 8.2
+    r0 = st.state["realized"]
+    st._settle({}, e7 + dt.timedelta(minutes=30))
+    check(put["status"] == "closed" and abs(put["debit"] - 0.5) < 1e-9
+          and abs(st.state["realized"] - r0 - (0.12 - 0.5) * 200) < 1e-6, "expired below both strikes: the most loss")
+    # the expiry day at 15:40 with the stock at a sold put's strike: an order to close at the natural price
+    e14 = eq.expiry_time((t_a.astimezone(eq.NY) + dt.timedelta(days=14)).date())
+    t_c = e14 - dt.timedelta(minutes=20)
+    mk.chains["TEST"] = made_up_chain("TEST", 10.0, t_c - dt.timedelta(minutes=15), days, smile, base=t_a)
+    near, far = 10.0, 9.5                                                    # (the stock at 10: within 3 %)
+    pin = dict(put, id=100, expiry=e14.isoformat(), key="TEST pin", status="open", qty=1,
+               legs=[[-1, ap.occ("TEST", e14.astimezone(eq.NY).date(), False, near), near, False],
+                     [1, ap.occ("TEST", e14.astimezone(eq.NY).date(), False, far), far, False]])
+    st.state["positions"].append(pin)
+    st.state["orders"] = [x for x in st.state["orders"] if x["status"] != "open"]
+    st.cycle(None, t_c)
+    pin_orders = [x for x in st.open_orders() if x["action"] == "close" and x["position"] == 100]
+    check(pin_orders and pin_orders[0]["reason"].startswith("the expiry day"), "the expiry day near a sold strike: closed")
+    # STOP: no new orders
+    open(os.path.join(d, "STOP"), "w").close()
+    st.state["positions"] = [x for x in st.state["positions"] if x["id"] != 100]
+    st.state["orders"] = [x for x in st.state["orders"] if x["status"] != "open"]
+    before = len(st.state["orders"])
+    mk.chains["TEST"] = made_up_chain("TEST", 10.0, t_a + dt.timedelta(days=2, minutes=-15), days, smile, base=t_a)
+    st.cycle(None, t_a + dt.timedelta(days=2))
+    check(not [x for x in st.state["orders"][before:] if x["action"] == "open"], "STOP: no new positions")
+    for name in ("candidates.csv", "trades.csv", "equity.csv", "log.txt", "state.json"):
+        check(os.path.exists(os.path.join(d, name)), f"{name} written")
+    # ---- the dry fill by trades: the quotes never reach the limit, the legs trade at their shares of it ----
+    fills = {}
+    for rule, worse in (("trades", False), ("trades", True), ("natural", False)):
+        dd = tempfile.mkdtemp(prefix="lsv_strategy_fill_")
+        sx = sg.Strategy(sg.Config(symbols=["TEST"], capital=2000.0, edge_min=-0.05), dd, mk, sg.DryBroker(rule),
+                         log=lambda m: None)
+        mk.chains["TEST"] = made_up_chain("TEST", 10.0, t_a - dt.timedelta(minutes=15), days, smile, base=t_a)
+        sx.cycle(None, t_a)
+        o = next(x for x in sx.state["orders"] if x["action"] == "open")
+        later = made_up_chain("TEST", 10.0, t_a + dt.timedelta(minutes=10), days, smile, base=t_a)
+        q = {x.symbol: x for x in later.quotes}
+        for i, ((side, sym, _, _), tgt) in enumerate(zip(o["legs"], o["targets"])):
+            px = cents_down(tgt) if side > 0 else cents_up(tgt)        # (at the target or better, in cents)
+            if worse and i == 0:
+                px -= 0.01 if side < 0 else -0.01                       # (the first leg a cent worse)
+            q[sym].last, q[sym].last_time = px, t_a + dt.timedelta(minutes=5)
+        nat = sg.natural_price(o, later)
+        mk.chains["TEST"] = later
+        sx.cycle(None, t_a + dt.timedelta(minutes=20))
+        mk.chains["TEST"] = made_up_chain("TEST", 10.0, t_a + dt.timedelta(minutes=20), days, smile, base=t_a)
+        sx.cycle(None, t_a + dt.timedelta(minutes=35))                 # (past the order's life)
+        fills[(rule, worse)] = (o["status"], o.get("fill_how", ""), nat < o["limit"])
+    check(fills[("trades", False)][0] == "filled" and "traded" in fills[("trades", False)][1]
+          and fills[("trades", False)][2], f"filled by the legs' trades, the quotes short of it ({fills})")
+    check(fills[("trades", True)][0] == "cancelled" and fills[("natural", False)][0] == "cancelled",
+          "a leg's trade a cent worse, or the natural rule: not filled, cancelled at its life's end")
+    # ---- paper: the order words and fills, on a made-up Alpaca server ----
+    sent = []
+
+    def transport(method, url, body):
+        sent.append((method, url, body))
+        if method == "POST":
+            return 200, dict(id="o1", status="accepted")
+        if method == "GET" and url.split("?")[0].endswith("/v2/orders/o1"):
+            return 200, dict(id="o1", status="filled", filled_qty="2", filled_avg_price="-0.21")
+        return 200, {}
+    api = ap.Alpaca(cfg={"ALPACA_KEY_ID": "k", "ALPACA_SECRET_KEY": "s"}, transport=transport)
+    pb = sg.PaperBroker(api)
+    order = dict(action="open", legs=[[-1, "TEST261028P00009000", 9.0, False], [1, "TEST261028P00008500", 8.5, False]],
+                 qty=2, limit=0.20)
+    pb.submit(order)
+    body = sent[0][2]
+    check(body["order_class"] == "mleg" and body["limit_price"] == "-0.20" and body["qty"] == "2"
+          and [(x["side"], x["position_intent"]) for x in body["legs"]] == [("sell", "sell_to_open"),
+                                                                            ("buy", "buy_to_open")],
+          "paper: one order of legs, the credit a negative limit, the intents to open")
+    check(pb.poll(order, None) == (0.21, 2), "paper: the fill as Alpaca reports it")
+    pb.submit(dict(order, action="close", limit=0.06))
+    body = sent[-1][2]
+    check(body["limit_price"] == "0.06" and [(x["side"], x["position_intent"]) for x in body["legs"]]
+          == [("buy", "buy_to_close"), ("sell", "sell_to_close")], "paper: the closing order's legs")
+    # ---- the American pricer's European prices (price_with) = its options' own ----------------------------
+    from lsvfpga.american import AmericanPricer, FlatCarry
+    surf = smiles.load(os.path.join(DATA, "surface_btc_2026-10-11.json"))
+    s3 = smiles.Surface(now=surf.now, smiles=surf.smiles[:3], quotes=[q for q in surf.quotes if q.n < 3],
+                        source=surf.source)
+    carry = FlatCarry(spot=1.0, r=0.05, q=0.01)
+    pr = AmericanPricer(cl, s3, lf.SURFACES["surface_btc_2026-10-11.json"], carry, steps=40, fine_steps=50)
+    T2 = float(s3.T[2])
+    F2 = float(carry.F(T2))
+    rs, eu = pr.price_with([(T2, F2, True)], [(T2, F2, True), (T2, 1.05 * F2, True),
+                                              (0.5 * (T2 + float(s3.T[1])), F2, True)])
+    check(eu[0] == rs[0].european_forward and eu[1] is not None and 0.0 < eu[1] < eu[0] and eu[2] is None,
+          "price_with: the forward march's European prices")
+    good = not fails
+    print(f"[{'ok  ' if good else 'FAIL'}] the strategy (lsvfpga/strategy.py) on made-up chains: candidates in the band, "
+          f"the next strike out, condors = their spreads; the desk's chances = Black's on a flat smile (within "
+          f"{max(errs):.4f}); an 8 % jump in the variance found between its expiries ({ev and ev['move'] * 100:.1f} %), "
+          f"the later ones kept out, a flat stretch of the term structure no event; open interest and realized vol "
+          f"filters; a chain of the last session refused in the session; the engine failing an underlying logged once "
+          f"with its traceback, and its end; the size within the caps; a dry run "
+          f"(not filled by an older chain, filled by a later one, closed at half the credit, settled at expiry, closed "
+          f"on the expiry day near a sold strike, STOP); filled by the legs' trades at their shares of the limit, not "
+          f"by one a cent worse nor by the natural rule; paper orders' words and fills; price_with's European prices "
+          f"({time.time() - t0:.0f} s)" + (f"; failed: {', '.join(fails)}" if fails else ""), flush=True)
     return good
 
 
@@ -1136,7 +1866,10 @@ def main():
     ok &= dynamics_checks(cl, smiles.load(os.path.join(DATA, "surface_btc_2026-10-11.json")),
                           lf.SURFACES["surface_btc_2026-10-11.json"])
     ok &= short_checks(cl)
+    ok &= step_floor_checks(cl)
+    ok &= bidless_expiry_checks(cl)
     ok &= lock_checks()
+    ok &= tcp_checks()
     ok &= mail_checks()
     ok &= zigzag_checks()
     ok &= fixing_and_check_checks()
@@ -1146,6 +1879,8 @@ def main():
     ok &= american_checks(cl)
     ok &= equity_checks(cl)
     ok &= equity_service_checks()
+    ok &= quotes_checks()
+    ok &= strategy_checks(cl)
     print(f"({time.time() - t0:.0f} s)")
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)

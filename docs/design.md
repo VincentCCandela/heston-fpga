@@ -599,9 +599,15 @@ elements work in parallel, so more of them cost area, not time.
 
 `busy` bit 0 is the PDE engine, bit 1 the particle filter. A count of zero is
 a command without effect. The interpreter does not read while it waits or
-while it sends, and there is no flow control: at most 512 bytes may be queued
-behind a wait (the host library queues 15). The two engines are independent:
-commands for one are executed while the other runs.
+while it sends, and there is no flow control towards the FPGA: at most 512
+bytes may be queued behind a wait (the host library queues 15). The two
+engines are independent: commands for one are executed while the other runs.
+
+The other way there is flow control when the link has it: `heston_top`'s
+`tx_hold` input (and `rb_top`'s and `lsv_top`'s) stops the transmitter after
+the byte it is sending, and the interpreter waits with it. The ESP-01S link
+(`rtl/top/esp_link.v`, `esp01s/README.md`) drives it from the module's GPIO0;
+on the UART-to-USB socket it is tied low.
 
 ### Address map (16-bit word addresses, 32-bit words)
 
@@ -677,6 +683,14 @@ carries them over the board's UART-to-USB bridge (`host/hestonfpga/`).
   `setup_ubuntu.sh` also makes that the default with a udev rule.
 - **One program at a time.** The port is opened exclusively; a second
   program gets an error instead of garbling the first one's commands.
+- **Over Wi-Fi.** `--port tcp:HOST[:PORT]` reaches the board through an
+  ESP-01S on its header (`TcpTransport`, `esp01s/README.md`): the same bytes
+  over TCP. The module serves one client and turns others away with
+  `BUSY`, holds the engines in reset while nobody is connected, and resets
+  them for every new client, so `sync()` there finds an idle device and
+  needs no filler. Wi-Fi's jitter makes the silence `sync()` waits for
+  longer (0.4 s). The rough Bergomi and LSV builds' sessions open it the
+  same way (`hestonfpga.session.open_tcp`).
 
 ### Three kinds of work (`live.py`)
 
@@ -1030,7 +1044,10 @@ Verilator 5.020. `python3 tb/run_all.py` runs all of it;
 | `run_pde_engine.py` | results, final field, status, cycle count behind the register bus; Heston and Bates solves interleaved on both grids, with and without the jump unit, including a jump law per segment and one law after it | up to 99 quotes, 50 steps, 12 segments per solve |
 | `run_pf_engine.py` | both result words per observation, every particle after the prior draw and after the run, DEGEN, cycle counts | 4 x 1024, 2 x 1024, 8 x 256, 3 x 128, 2 x 64; jumps on, jumps off, the zero-weight case |
 | `run_top.py`, both builds | every reply byte at the serial pins for a recorded host session; a flooded link; resets while busy; both engines at once | see the report |
-| `host/selftest.py` | host software on the simulated device, over pyserial and a pty, against local HTTP and websocket servers; the business-time clock (engine against the closed form, its one-solve Jacobian, a known clock recovered), calls from the mirrored solve, and the jump term structures (engine against the closed form, the device's state between kinds of solve, the optimiser's Jacobian in drift variables against finite differences, fits that recover known term structures); the desk surface (four real chains against their order books and Deribit's mark, static arbitrage, a warm start, quotes it was not given, a known surface recovered from noisy quotes, wrong quotes, interpolation in time); the Greeks (the engine's against the closed form, Black's against finite differences); the book (scenarios against the Greeks, a P&L explained); the marks against saved trades | 64 checks, 60 with `--quick` |
+| `run_esp_link.py` | the link switch and ESP-01S glue alone: data paths in each mode, debouncing, the RUN filter, the pause line, restart pulses to the clock | 5 restarts, every mode change |
+| `run_top.py --link esp` | the same four scenarios through `esp_link.v` from a behavioural ESP-01S (`tb/tb_esp_top.v`): boot junk while no client, random pauses, a client leaving mid-solve; `rbergomi/tb/run_rb_top.py` and `lsv/tb/run_lsv_top.py` have the same option | 789 pauses (Heston) |
+| `esp01s/test/run_tests.py` | the module's settings parser (compiled on the PC) against `esp01s/scripts/flash.py` | 5 settings, 16 bad partitions |
+| `host/selftest.py` | host software on the simulated device, over pyserial and a pty, over TCP through a stand-in ESP-01S (`host/virtual_board.py`), against local HTTP and websocket servers; the reference-free checks (`hestonfpga/reference_free.py`: static arbitrage, a marginal's mass and martingale, Monte Carlo errors from independent seeds) on chains made from discrete distributions, clean and with every kind of fault; the business-time clock (engine against the closed form, its one-solve Jacobian, a known clock recovered), calls from the mirrored solve, and the jump term structures (engine against the closed form, the device's state between kinds of solve, the optimiser's Jacobian in drift variables against finite differences, fits that recover known term structures); the desk surface (four real chains against their order books and Deribit's mark, static arbitrage, a warm start, quotes it was not given, a known surface recovered from noisy quotes, wrong quotes, interpolation in time); the Greeks (the engine's against the closed form, Black's against finite differences); the book (scenarios against the Greeks, a P&L explained); the marks against saved trades | 66 checks with `--quick` (22 November) |
 
 Things the tests are known to reach: both central and upwind rows in the
 builder; table words, divider quotients and K factors saturating, with the

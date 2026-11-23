@@ -19,6 +19,10 @@
 //   0xC003            FLAGS       bit0 receive FIFO overflowed (sticky until reset)
 //
 // 'X' wait mask bits: bit0 PDE engine busy, bit1 particle filter busy.
+//
+// tx_hold is flow control for a link that has it (the ESP-01S, rtl/top/esp_link.v): while it
+// is high the byte being sent is finished and no new one is started, and the command
+// interpreter waits with it.  Synchronous to clk; tie it low for a link without flow control.
 `include "pde_defs.vh"
 `default_nettype none
 module heston_top #(
@@ -35,6 +39,7 @@ module heston_top #(
     input  wire       rst,
     input  wire       uart_rxd,
     output wire       uart_txd,
+    input  wire       tx_hold,
     output wire       pde_busy,
     output wire       pf_busy,
     output wire       rx_overflow,
@@ -61,7 +66,7 @@ module heston_top #(
     bus_bridge u_bridge (
         .clk(clk), .rst(rst),
         .rx_data(fifo_q), .rx_avail(~fifo_empty), .rx_rd(fifo_rd),
-        .tx_data(tx_byte), .tx_valid(tx_valid), .tx_ready(tx_ready),
+        .tx_data(tx_byte), .tx_valid(tx_valid), .tx_ready(tx_ready & ~tx_hold),
         .bus_we(bus_we), .bus_re(bus_re), .bus_addr(bus_addr), .bus_wdata(bus_wdata),
         .bus_rdata(bus_rdata), .busy({6'd0, pf_busy, pde_busy}));
 

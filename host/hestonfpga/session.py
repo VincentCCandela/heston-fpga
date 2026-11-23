@@ -2,11 +2,15 @@
 
     link, info = connect("auto")            # the board if one is attached, else the simulator
     link, info = connect("/dev/ttyUSB0")    # this port
+    link, info = connect("tcp:hft-c5g.local")   # the board through its ESP-01S, over Wi-Fi
     link, info = connect(None)              # the simulator ("sim" does the same)
 
 The board's data link is its UART-to-USB socket (an FT232R, 1 Mbaud); on
 Linux it appears as /dev/ttyUSB<n>.  "auto" looks for such bridges by their
-USB id and takes the first one that answers as this design.
+USB id and takes the first one that answers as this design.  With an
+ESP-01S on its header and SW0 up, the board is on the network instead
+(esp01s/README.md): "tcp:HOST[:PORT]", port 8266 unless given.  "auto"
+never looks on the network.
 """
 from __future__ import annotations
 
@@ -20,6 +24,9 @@ PERMISSION_HINT = ("no permission to open {port}: serial ports belong to the gro
                    "host/setup_ubuntu.sh once, or: sudo usermod -aG dialout $USER  (then log out and in)")
 SILENT_HINT = ("{port} is there but nothing on it answers as this design.  Is the bitstream loaded "
                "(quartus/README.txt) and is this the board's UART-to-USB socket?  --port sim runs on the simulator")
+TCP_SILENT_HINT = ("the ESP-01S at {host} took the connection, but the board behind it does not answer.  Is SW0 up "
+                   "(LEDG4 lit) and SW1 down, is the bitstream with the ESP-01S link loaded, and are the module's "
+                   "wires as in esp01s/README.md?  Its page http://{host}/ shows what it sees")
 
 
 def _open_serial(port: str, baud: int, timeout: float) -> Tuple[lk.Link, dict]:
@@ -39,6 +46,46 @@ def _open_serial(port: str, baud: int, timeout: float) -> Tuple[lk.Link, dict]:
         transport.close()
         raise IOError(SILENT_HINT.format(port=port) + f"  [{e}]") from None
     info["low_latency"] = transport.low_latency
+    return L, info
+
+
+def open_tcp(spec: str, timeout: float) -> lk.TcpTransport:
+    """The connection to the board's ESP-01S, "tcp:HOST[:PORT]", or an IOError that says what to look at.
+    The other builds' sessions open theirs with it too (rbergomi/host/rbfpga/session.py,
+    lsv/host/lsvfpga/session.py)."""
+    import socket
+    try:
+        host, tport = lk.parse_tcp(spec)
+    except ValueError as e:
+        raise IOError(str(e)) from None
+    try:
+        return lk.TcpTransport(host, tport, timeout)
+    except socket.gaierror:
+        raise IOError(f"cannot find {host} on the network.  Is the ESP-01S on and joined to it?  A name such as "
+                      f"hft-c5g.local is found by mDNS (Ubuntu's avahi); the module's IP address works too") from None
+    except ConnectionRefusedError:
+        raise IOError(f"{host} is there, but nothing listens on port {tport}") from None
+    except OSError as e:                        # timeouts, unreachable networks
+        raise IOError(f"cannot reach {host}:{tport} ({e}).  Is the ESP-01S on, and on this network?") from None
+
+
+def tcp_failed(transport: lk.TcpTransport, e: Exception) -> IOError:
+    """Closes the connection and says why its first exchange failed: another program has the board (the
+    module turned this one away: lk.LinkBusy, an IOError), or the board behind the module is silent."""
+    transport.close()
+    if isinstance(e, lk.LinkBusy):
+        return lk.LinkBusy(f"{e}: one program at a time can talk to the board")
+    return IOError(TCP_SILENT_HINT.format(host=transport.host) + f"  [{e}]")
+
+
+def _open_tcp(spec: str, timeout: float) -> Tuple[lk.Link, dict]:
+    transport = open_tcp(spec, timeout)
+    L = lk.Link(transport)
+    try:
+        info = L.ident()
+    except (IOError, TimeoutError) as e:
+        raise tcp_failed(transport, e) from None
+    info["low_latency"] = True
     return L, info
 
 
@@ -77,6 +124,8 @@ def connect(port: Optional[str] = None, baud: int = 1000000, timeout: float = 5.
             raise IOError("\n".join(errors))
         if L is None:
             port = None
+    elif port and port.startswith("tcp:"):
+        L, info = _open_tcp(port, timeout)
     elif port and port != "sim":
         L, info = _open_serial(port, baud, timeout)
     if L is None:
@@ -99,7 +148,8 @@ def add_port_argument(ap, default: str = "auto"):
     """The --port option every tool has."""
     ap.add_argument("--port", default=default, metavar="PORT",
                     help="auto: the board on USB if one is attached, else the bit-accurate simulator (default); "
-                         "sim: the simulator; or a serial port such as /dev/ttyUSB0")
+                         "sim: the simulator; a serial port such as /dev/ttyUSB0; or tcp:HOST[:PORT] for the board "
+                         "through its ESP-01S over Wi-Fi, such as tcp:hft-c5g.local (esp01s/README.md)")
     ap.add_argument("--serial-timeout", type=float, default=5.0,
                     help="seconds to wait for a reply (raise it for host/virtual_board.py, which is slow)")
 
@@ -114,6 +164,8 @@ def describe(info: dict) -> str:
         where = "bit-accurate SIMULATOR" + (f" ({info['note']})" if info.get("note") else "")
     else:
         where = f"board on {info['port']}" if info.get("port") else "board"
+        if str(info.get("port", "")).startswith("tcp:"):
+            where += " (Wi-Fi, through the ESP-01S)"
     pde = (f"PDE grid {1 << info['lnx']} x {1 << info['lnv']}"
            + (f" ({info['grids']} x profiles)" if info["grids"] > 1 else "")
            + (f", jump unit with {info['jump_lanes']} lanes" if info["jump_lanes"] else ", no jump unit"))

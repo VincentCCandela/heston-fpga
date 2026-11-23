@@ -20,7 +20,7 @@ module tb_lsv_top;
     wire txd, busy, rx_overflow, rx_activity;
 
     lsv_top #(.CLK_HZ(DIV * 1000000), .BAUD(1000000)) dut (
-        .clk(clk), .rst(rst), .uart_rxd(rxd), .uart_txd(txd),
+        .clk(clk), .rst(rst), .uart_rxd(rxd), .uart_txd(txd), .tx_hold(1'b0),
         .busy(busy), .rx_overflow(rx_overflow), .rx_activity(rx_activity));
 
     reg [1023:0] dir, fname;
