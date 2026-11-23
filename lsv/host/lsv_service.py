@@ -80,7 +80,7 @@ sys.path.insert(0, HERE)
 from lsvfpga import program as pg, session  # noqa: E402
 from lsvfpga import alpaca as alp, checks, mail, paper, products as prd  # noqa: E402
 from lsvfpga.calib import HOLD_THRESHOLD, POLICIES, REFIT_AT, HestonState, update_heston  # noqa: E402
-from lsvfpga.chain import price_surface  # noqa: E402
+from lsvfpga.chain import FWD_TOL, NEG_TOL, price_surface  # noqa: E402
 from lsvfpga.client import LsvClient  # noqa: E402
 from hestonfpga import feeds, market  # noqa: E402
 
@@ -484,6 +484,28 @@ class Service:
             lsv_ok = False
         if status & pg.ST_LEV:
             self.raise_("warn", cur, "the leverage reached its bounds in a row with mass", problems)
+        # what needs no reference: each march's final marginal (its mass is conserved to the last bit, so any
+        # difference is a lost word or a misbehaving device), its mean forward, its sign; the prices' static
+        # arbitrage (lsvfpga/chain.py, hestonfpga/reference_free.py)
+        free = res.reference_free()
+        rec["reference_free"] = dict(arbitrage=free["arbitrage"].as_dict(), marginals=free["marginals"])
+        lost = [d for d in free["marginals"] if d["mass_bits"] != 0]
+        if lost:
+            self.raise_("alert", cur, "a march's final marginal does not hold its mass (off by "
+                        + ", ".join(f"{d['mass_bits']} units of 2^-40" for d in lost) + "): the scheme conserves it to "
+                        "the last bit, so a word was lost or the device misbehaves", problems)
+            lsv_ok = False
+        off = [d for d in free["marginals"] if abs(d["forward"]) > FWD_TOL]
+        if off:
+            self.raise_("warn", cur, "a march's final marginal is off the forward (the martingale): E[e^x] - 1 = "
+                        + ", ".join(f"{d['forward']:+.1e}" for d in off), problems)
+        neg = [d for d in free["marginals"] if d["negative"] < -NEG_TOL]
+        if neg:
+            self.raise_("warn", cur, "negative mass in a march's final marginal: "
+                        + ", ".join(f"{d['negative']:.1e}" for d in neg), problems)
+        if not free["arbitrage"].clean():
+            self.raise_("warn", cur, "the LSV prices are not free of static arbitrage: "
+                        + "; ".join(free["arbitrage"].problems()[:2]), problems)
         if res.unpriced:
             self.raise_("warn", cur, "not priced by the engine (their march would need steps under "
                         f"{lf.DT_MIN * 1440 * 365:.0f} min: a local vol at the money several times the usual), the desk "

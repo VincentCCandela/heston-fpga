@@ -62,6 +62,9 @@ def main():
     ap.add_argument("--no-cutoff", action="store_true", help="fit the kernel without its cutoff (lg = 0)")
     ap.add_argument("--no-jumps", action="store_true", help="fit without jumps in the forward")
     ap.add_argument("--plain", action="store_true", help="rough Bergomi alone: --no-cutoff --no-jumps")
+    ap.add_argument("--replicates", type=int, default=client.REPLICATES,
+                    help="the reference-free checks at the end: the solve repeated with this many independent seeds "
+                         "(default %(default)s; 1: no standard errors, 0: no checks)")
     ap.add_argument("--out", default="prices_rb.csv")
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args()
@@ -126,6 +129,13 @@ def main():
     inside = np.abs(r) <= q.half_spread
     print(f"inside the bid-ask spread: {int(np.nansum(inside))} of {int(np.isfinite(q.half_spread).sum())} quotes with "
           f"both sides; {time.time() - t0:.1f} s")
+    if args.replicates > 0:
+        t1 = time.time()
+        free = client.reference_free(cl, sch, p, args.paths, q.k, q.ei, q.is_call, seed=args.seed,
+                                     replicates=args.replicates, lev=args.lev)
+        print(f"reference-free (no closed form, no Black-Scholes, no market), at these parameters "
+              f"({time.time() - t1:.1f} s):")
+        print("  " + client.reference_free_summary(free, q.expiries).replace("\n", "\n  "))
     with open(args.out, "w", newline="") as f:
         wr = csv.writer(f)
         wr.writerow(["instrument", "days", "strike", "forward", "k", "market_iv", "model_iv", "diff_vol_pts",

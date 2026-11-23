@@ -1148,6 +1148,57 @@ def test_usb_link():
         deaf.stop()
 
 
+def test_reference_free():
+    """hestonfpga/reference_free.py, the checks that need no reference, on chains made from discrete
+    distributions with mean 1 (no model at all, arbitrage-free by construction; the later expiry a
+    mean-preserving spread of the earlier): clean as made, and each fault caught by its own check - a
+    butterfly, a calendar spread, a price below intrinsic, put-call parity, a marginal that lost mass, a Monte
+    Carlo mean off the forward."""
+    from hestonfpga import reference_free as rfree
+
+    def prices(atoms, probs, k, call):
+        K = np.exp(k)
+        c = np.array([(probs * np.maximum(atoms - x, 0.0)).sum() for x in K])
+        return np.where(call, c, c - 1.0 + K)
+
+    a1, p1 = np.array([0.8, 1.0, 1.2]), np.array([0.25, 0.5, 0.25])
+    a2, p2 = np.concatenate([a1 - 0.1, a1 + 0.1]), np.concatenate([p1, p1]) / 2.0
+    k = np.linspace(-0.4, 0.4, 33)
+    call = k > 0
+    T = [0.05, 0.10]
+    P = [prices(a1, p1, k, call), prices(a2, p2, k, call)]
+    clean = rfree.chain(T, [k, k], P, [call, call])
+
+    def caught(change, check):
+        Q = [x.copy() for x in P]
+        change(Q)
+        r = rfree.chain(T, [k, k], Q, [call, call])
+        return getattr(r, check).count > 0
+
+    def bump(n, i, d):
+        def f(Q):
+            Q[n][i] += d
+        return f
+    faults = dict(convex=caught(bump(0, 12, 1e-5), "convex"),                 # between two atoms: a straight line
+                  calendar=caught(bump(1, 10, -0.02), "calendar"),
+                  bounds=caught(bump(0, 0, -P[0][0] - 1e-4), "bounds"))
+    k5, c5 = np.array([-0.1, 0.0, 0.0, 0.1]), np.array([False, False, True, True])
+    P5 = prices(a1, p1, k5, c5)
+    P5[2] += 1e-4
+    faults["parity"] = rfree.chain([0.05], [k5], [P5], [c5]).parity.count == 1
+    d0 = rfree.density(np.log(a2), p2)
+    d1 = rfree.density(np.log(a2), p2 * np.r_[1.0, 1, 1, 1, 1, 0.99])
+    faults["mass"] = abs(d0["mass"]) < 1e-15 and abs(d0["forward"]) < 1e-15 and d1["mass"] < -1e-3
+    reps = np.random.default_rng(7).normal(1.0, 1e-3, size=(8, 4))
+    se = rfree.replicates(reps)["se"]
+    faults["martingale"] = bool(np.all(np.abs(rfree.martingale(reps[0], se)) < 6.0)
+                                and np.abs(rfree.martingale(reps[0] + 0.02, se)).min() > 6.0)
+    check("reference-free checks (no model, no Black-Scholes): an arbitrage-free chain is clean, and every kind of "
+          "fault is caught by its own check", clean.clean() and all(faults.values()),
+          clean.summary() + "; caught: " + ", ".join(n for n, ok in faults.items() if ok)
+          + ("; MISSED: " + ", ".join(n for n, ok in faults.items() if not ok) if not all(faults.values()) else ""))
+
+
 def test_desk_surface(quick):
     """The desk surface (hestonfpga/surface.py): real chains against their order books and against Deribit's own
     mark, static arbitrage, a warm start, a known surface recovered from its quotes, quotes that are wrong."""
@@ -1708,6 +1759,7 @@ def main():
     if not args.quick:
         test_serial_path("bates")
     test_usb_link()
+    test_reference_free()
     test_websocket_feeds()
     print(f"\n{sum(results)} of {len(results)} checks passed in {time.time() - t0:.0f} s")
     sys.exit(0 if all(results) else 1)

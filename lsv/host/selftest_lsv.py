@@ -334,6 +334,27 @@ def lock_checks() -> bool:
     return good
 
 
+def reference_free_checks(res) -> bool:
+    """A chain's checks that need no reference (ChainResult.reference_free: no closed form, no Black-Scholes, no
+    market): its prices free of static arbitrage, each march's final marginal holding its mass to the last bit,
+    its mean forward within FWD_TOL of 1, no negative mass; and a marginal that lost one row (a word lost on the
+    link) caught."""
+    import dataclasses
+    from lsvfpga.chain import FWD_TOL, NEG_TOL
+    r = res.reference_free()
+    good = (r["arbitrage"].clean() and len(r["marginals"]) == len(res.marginals) >= 1
+            and all(d["mass_bits"] == 0 and abs(d["forward"]) < FWD_TOL and d["negative"] >= -NEG_TOL
+                    for d in r["marginals"]))
+    bad = dataclasses.replace(res, marginals=[(pf, T, S0.copy()) for pf, T, S0 in res.marginals])
+    bad.marginals[0][2][128] = 0                     # the row at the money, its two words lost
+    caught = bad.reference_free()["marginals"][0]["mass_bits"] != 0
+    fwd = ", ".join(f"{d['forward']:+.1e}" for d in r["marginals"])
+    print(f"[{'ok  ' if good and caught else 'FAIL'}] reference-free: the chain's prices free of static arbitrage, every "
+          f"march's final marginal exact in mass, E[e^x] - 1 within {FWD_TOL:.0e} ({fwd}), no negative mass; a lost "
+          f"row caught: {res.reference_free_brief()}", flush=True)
+    return good and caught
+
+
 def mail_checks() -> bool:
     """lsv_service.Mailer through a made-up day, its messages written to files (LSV_MAIL_DIR)."""
     import datetime as dt
@@ -1101,6 +1122,7 @@ def main():
     ok &= good
     print(f"[{'ok  ' if good else 'FAIL'}] ETH 11 Oct through the client = the model's chain: {res.summary()}",
           flush=True)
+    ok &= reference_free_checks(res)
     # ---- the fit's plumbing --------------------------------------------------------------------------------
     from lsvfpga.calib import fit_heston
     fs, fi = fit_heston(cl, surf, start=sv, steps=30, max_nfev=6, tol=1e-8)

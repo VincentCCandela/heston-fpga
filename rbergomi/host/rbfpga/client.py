@@ -68,7 +68,7 @@ from typing import Optional, Sequence
 import numpy as np
 
 from . import _MODEL, simdev  # noqa: F401  (model path)
-from hestonfpga import link as lk
+from hestonfpga import link as lk, reference_free as rfree
 
 import rb_fixed as rf
 from kernel import Schedule
@@ -549,6 +549,57 @@ class PathSolve:
         c, y = self._sums(s, which)
         E = self.plan.edges(s)
         return E, (E * c[:-1] - y[:-1]) / self.npaths
+
+
+ARB_TOL = 1e-6                      # static arbitrage counted beyond this, in units of the forward
+MARTINGALE_Z = 6.0                  # E[F_T/F_0] - 1 beyond this many standard errors is worth a warning (with
+                                    # the standard error from 6 repeats, a t with 5 degrees of freedom: 0.2 % per
+                                    # expiry by chance)
+REPLICATES = 6
+
+
+def reference_free(cl: "RbClient", sch: Schedule, p: RbParams, npaths: int, k, seg, call, seed: int,
+                   replicates: int = REPLICATES, lev: float = 1.0, tol: float = ARB_TOL) -> dict:
+    """What needs no reference, for one parameter set (hestonfpga/reference_free.py): no closed form, no
+    Black-Scholes, no market.  The solve is repeated with `replicates` independent seeds, the first of them
+    `seed` (so the first repeat is the solve being checked, path for path):
+      arbitrage   the first solve's prices: bounds, call spreads, butterflies, calendar spreads (ChainChecks)
+      forward     per expiry E[F_T/F_0] - 1 of the first solve, its standard error from the repeats' spread,
+                  and the two's ratio (a martingale: within a few)
+      price_se    per quote, the standard error of the first solve's price from the repeats' spread, in units
+                  of the forward, and relative to the price
+    One repeat leaves out the standard errors."""
+    k, seg, call = np.asarray(k, dtype=np.float64), np.asarray(seg), np.asarray(call, dtype=bool)
+    runs = [cl.solve(sch, p, npaths, k=k, seg=seg, call=call, seed=seed + 7919 * j, lev=lev)
+            for j in range(max(1, replicates))]
+    first = runs[0]
+    T = sch.expiries
+    arb = rfree.chain(T, [k[seg == s] for s in range(len(T))], [first.price[seg == s] for s in range(len(T))],
+                      [call[seg == s] for s in range(len(T))], tol=tol)
+    out = dict(arbitrage=arb, forward=first.mean_forward - 1.0, npaths=first.npaths, replicates=len(runs),
+               forward_se=None, z=None, price_se=None, rel_se=None)
+    if len(runs) >= 2:
+        f = rfree.replicates([r.mean_forward for r in runs])
+        q = rfree.replicates([r.price for r in runs])
+        with np.errstate(divide="ignore", invalid="ignore"):
+            out.update(forward_se=f["se"], z=rfree.martingale(first.mean_forward, f["se"]), price_se=q["se"],
+                       rel_se=q["se"] / np.abs(first.price))
+    return out
+
+
+def reference_free_summary(r: dict, T) -> str:
+    lines = [r["arbitrage"].summary()]
+    fw = ", ".join(f"{t * 365:.1f} d {v:+.1e}"
+                   + (f" ({z:+.1f} se{' !' if abs(z) > MARTINGALE_Z else ''})" if r["z"] is not None else "")
+                   for t, v, z in zip(T, r["forward"], r["z"] if r["z"] is not None else r["forward"]))
+    lines.append(f"E[F_T/F_0] - 1 (the martingale; ! beyond {MARTINGALE_Z:g} se): {fw}")
+    if r["price_se"] is not None:
+        se, rel = r["price_se"], r["rel_se"]
+        lines.append(f"Monte Carlo standard error of the prices, from {r['replicates']} independent seeds of "
+                     f"{r['npaths']} paths: median {np.nanmedian(se):.1e}, largest {np.nanmax(se):.1e} of the "
+                     f"forward; relative to the price: median {np.nanmedian(rel) * 100:.2f} %, largest "
+                     f"{np.nanmax(rel) * 100:.1f} %")
+    return "\n".join(lines)
 
 
 def engine_words(inp: rf.EngineInput) -> lk.Batch:

@@ -75,8 +75,8 @@ def watch(a):
             res = price_surface(cl, surf, sv)
             med, rms, mx, ins, dins, n = res.stats()
             print(f"{now:%Y-%m-%d %H:%M} UTC  {len(surf.T)} expiries, {n} quotes  fetch {t1 - t0:.1f} s, surface "
-                  f"{t2 - t1:.1f} s  {fit}marks: rms {rms:.3f} max {mx:.2f} vol pts, inside {ins}/{n} (desk {dins})  "
-                  f"{time.time() - t0:.1f} s", flush=True)
+                  f"{t2 - t1:.1f} s  {fit}marks: rms {rms:.3f} max {mx:.2f} vol pts, inside {ins}/{n} (desk {dins}); "
+                  f"{res.reference_free_brief()}  {time.time() - t0:.1f} s", flush=True)
         k += 1
         if a.cycles and k >= a.cycles:
             return
@@ -159,6 +159,8 @@ def main():
     for r in res.runs:
         print(f"  march: {r.steps} steps, {r.cycles} clocks ({r.cycles / info['clk_hz'] * 1e3:.0f} ms), "
               f"{r.words} words, {r.seconds:.2f} s on the link; flags: {r.flags}")
+    print("reference-free (no closed form, no Black-Scholes, no market):")
+    print("  " + res.reference_free_summary().replace("\n", "\n  "))
     if a.table:
         for n in range(len(res.T)):
             for j in range(len(res.k[n])):

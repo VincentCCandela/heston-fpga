@@ -136,6 +136,16 @@ option takes two backward marches on the engine, with the exercise and
 without, about 0.4 s (`lsv/docs/design.md` section 13), and the service marks
 the account's stock options every few cycles.
 
+**Checks that need no reference** (22 November). Next to the comparisons
+with the bit-accurate models, the closed forms and the market, the LSV and
+rough Bergomi evaluations check their prices against nothing but themselves:
+no closed form, no Black-Scholes, no market (`host/hestonfpga/reference_free.py`).
+- **Static arbitrage**, in strike and expiry, in units of the forward.
+- **LSV:** each march's final marginal has its mass exact to the last bit,
+  its mean forward 1 and no negative mass.
+- **Rough Bergomi:** E[F_T/F_0] is 1 within its standard errors, and every
+  price's Monte Carlo error comes from repeats with independent seeds.
+
 **The better fits of *Fit quality* (below) were made on the board.** Bates
 with a jump law per interval ran on the rebuilt Bates bitstream; on it, the
 one-law fits come out exactly as on the one before. The Bates fit of the

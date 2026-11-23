@@ -21,6 +21,8 @@
  14. jumps: the histograms' price against the exact average over the engine's own paths, and with
      eta = 0 against Merton's formula; repricing = a new solve
  15. the calibrator recovers the cutoff and the jumps from prices the engine made itself
+ 16. the checks that need no reference: static arbitrage of the prices, E[F_T/F_0] = 1 in standard
+     errors from independent seeds, the prices' standard errors from the same seeds
 """
 from __future__ import annotations
 
@@ -561,6 +563,26 @@ def test_calibration_extended():
           f"delta {f.delta:.3f} ({true.delta}); {fit.solves} solves, {time.time() - t0:.0f} s")
 
 
+def test_reference_free():
+    """The checks that need no reference (client.reference_free: no closed form, no Black-Scholes, no market) on
+    the saved short-dated chain: the solve's prices free of static arbitrage, E[F_T/F_0] within MARTINGALE_Z
+    standard errors of 1 at every expiry (the errors from independent seeds), every price's standard error
+    finite and the repeats' first solve the solve itself, path for path."""
+    L, info, cl = small_problem()
+    rows, now = chain.read_snapshot(os.path.join(ROOT, "host", "data", "deribit_btc_options_2026-10-06_short.csv"))
+    q = chain.build_quotes(rows, now, min_days=0.25, max_days=400.0)
+    sch = cl.schedule(q.expiries, per_expiry=16)
+    p = RbParams(H=0.1, eta=1.9, rho=-0.6, xi0=calib.bootstrap_xi0(q))
+    r = client.reference_free(cl, sch, p, 4096, q.k, q.ei, q.is_call, seed=0x5EED1234, replicates=6)
+    same = client.RbClient(L, info).solve(sch, p, 4096, k=q.k, seg=q.ei, call=q.is_call, seed=0x5EED1234)
+    ok = (r["arbitrage"].clean() and bool(np.all(np.abs(r["z"]) < client.MARTINGALE_Z))
+          and bool(np.all(np.isfinite(r["price_se"]) & (r["price_se"] > 0)))
+          and np.array_equal(r["forward"], same.mean_forward - 1.0))
+    check("reference-free: the solve's prices free of static arbitrage, E[F_T/F_0] = 1 within its standard errors "
+          "from 6 independent seeds, every price's standard error from their spread", ok,
+          client.reference_free_summary(r, q.expiries).replace("\n", "; "))
+
+
 def main():
     t0 = time.time()
     test_registers()
@@ -577,6 +599,7 @@ def main():
     test_cutoff()
     test_jumps()
     test_calibration_extended()
+    test_reference_free()
     n_ok = sum(ok for _, ok in RESULTS)
     print(f"\n{n_ok} of {len(RESULTS)} checks passed ({time.time() - t0:.0f} s)")
     print("PASS" if n_ok == len(RESULTS) else "FAIL")
