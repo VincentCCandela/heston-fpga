@@ -1129,28 +1129,35 @@ real-time priority a job is no longer preempted, but its core's other thread
 and the shared cache and memory still slow it down: 1.2 to 2 times with its
 whole core kept free, 2.8 to 8 times without.
 
-**Size.** Quartus' fit of the Bates build, as rebuilt on 10 October with a
-jump law per segment: 16 417 of 29 080 ALMs (56 %), 425 of 446 M10K blocks
-(95 %) and all 150 DSP blocks, with 7.96 ns of setup slack at 50 MHz. The
-table of jump laws takes four of those memory blocks. The Yosys estimate
-(`synth_intel_alm`, `python3 tb/yosys_estimate.py`), for both builds:
+**Size.** Quartus' fits of the four bitstreams on the board, every one with
+the ESP-01S link, as compiled on 22 November (each project's
+`output_files/*.fit.summary` and `*.sta.summary`; Quartus Prime Lite 24.1, a
+5CGXFC5C6F27C7 at 50 MHz):
 
-| | Heston build | Bates build | device |
-|---|---|---|---|
-| LUT cells | 36 800 | 39 900 | 29 080 ALMs of two each |
-| flip-flops | 48 300 | 56 000 | 116 320 |
-| M10K blocks | 374 | 374 | 446 |
-| DSP blocks | 92 | 114 | 150 |
+| | Heston build | Bates build | rough Bergomi build | LSV build | device |
+|---|---|---|---|---|---|
+| engines | PDE; filter 4 x 1024 | PDE with a 32-lane jump unit; filter 2 x 1024 with jumps | Monte Carlo, 6 lanes, 8 factors | LSV marches, forward and backward | |
+| ALMs | 17 874 (61 %) | 17 987 (62 %) | 15 775 (54 %) | 26 424 (91 %) | 29 080 |
+| registers | 26 124 (22 %) | 30 103 (26 %) | 17 938 (15 %) | 21 952 (19 %) | 116 320 |
+| M10K blocks | 415 (93 %) | 425 (95 %) | 316 (71 %) | 442 (99 %) | 446 |
+| block memory bits | 2 759 549 (60 %) | 2 885 612 (63 %) | 1 573 278 (34 %) | 2 827 699 (62 %) | 4 567 040 |
+| DSP blocks | 141 (94 %) | 150 (100 %) | 126 (84 %) | 92 (61 %) | 150 |
+| pins | 31 | 31 | 31 | 31 | 364 |
+| PLLs | 0 | 0 | 0 | 0 | 12 |
+| worst setup slack at 50 MHz | 7.28 ns | 6.74 ns | 5.28 ns | 1.59 ns | |
+| worst hold slack | 0.054 ns | 0.018 ns | 0.081 ns | 0.077 ns | |
+| Fmax, slow 85 C corner | 78.6 MHz | 75.4 MHz | 67.9 MHz | 54.3 MHz | |
 
-Quartus packs the logic much tighter than Yosys, puts more delay lines into
-memory blocks and gives many 18 x 18 products a DSP block of their own, so
-the real fit has fewer ALMs and more memory and DSP blocks than the
-estimate. If a build does not fit, the cheap knobs are in
-`quartus/README.txt`.
-
-The rough Bergomi build, compiled from `rbergomi/quartus/`: 15 859 ALMs
-(55 %), 316 M10K blocks (71 %) and 126 DSP blocks (84 %), with 5.2 ns of
-setup slack at 50 MHz.
+Timing is met in all four corners for every build. The Bates build's table
+of jump laws takes four of its memory blocks, and it needed fitter seed 2 to
+meet hold (`quartus/README.txt`). Before the first fit, Yosys
+(`synth_intel_alm`, `python3 tb/yosys_estimate.py`, `docs/size_estimates.txt`)
+estimated the Heston and Bates builds at 36 800 and 39 900 LUT cells (two to
+an ALM), 374 M10K blocks and 92 and 114 DSP blocks. Quartus packs the logic
+much tighter than Yosys, puts more delay lines into memory blocks and gives
+many 18 x 18 products a DSP block of their own, so the real fits have fewer
+ALMs and more memory and DSP blocks than the estimate. If a build does not
+fit, the cheap knobs are in `quartus/README.txt`.
 
 ## What to expect from it
 

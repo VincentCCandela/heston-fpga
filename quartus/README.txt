@@ -162,7 +162,8 @@ First compilation: what to check
    (python3 tb/yosys_estimate.py [--build bates]; not a fit).  The real fit
    of bates_c5g needs more DSP and memory blocks than this (150 DSP, 425
    M10K: Quartus gives many 18 x 18 products a DSP block of their own) and
-   fewer ALMs (16,417):
+   fewer ALMs (17,987 on 22 November, the ESP-01S link included; the fits of
+   all four bitstreams are in the top README's Size table):
 
                        heston_c5g      bates_c5g       device
      LUT cells           36 800          39 900        29 080 ALMs (two each)
