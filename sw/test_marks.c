@@ -38,7 +38,7 @@ void test_marks(void (*put)(uint32_t), uint64_t (*clock)(void)) {
         q->root = r->root;
         q->bid = r->bid ? r->bid / 10000.0 : 0.0;
         q->ask = r->ask ? r->ask / 10000.0 : 0.0;
-        q->bid_size = r->bid_size; q->ask_size = r->ask_size; q->oi = r->oi; q->volume = r->volume;
+        q->oi = r->oi; q->volume = r->volume;
         q->last = 0.0; q->last_time = 0;
     }
     memcpy(ch.sym, TEST_SYM, 8);

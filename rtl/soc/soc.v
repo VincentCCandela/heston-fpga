@@ -23,8 +23,11 @@
 //   0x8002  the loader's base, a word address in the SRAM
 //   0x8003  the orders ring's write pointer (read); 0x8004 its read pointer (read and write)
 //   0x8005  progress (read)
+//   0x8008  the module's receive buffer: the bytes it holds (read), of 1024
 //   0x9000 .. 0x9FFF   the loader's window: word i is SRAM word base + i (write; read back while stopped,
 //                      one read behind)
+//   0xB000 .. 0xBFFF   into the module's receive buffer: a word written anywhere here is its four bytes, the low one
+//                      first, as if the ESP-01S had sent them (a recorded cycle replayed: the processor cannot tell)
 //   0xA000 .. 0xA1FF   the orders ring (read)
 `default_nettype none
 module soc #(
@@ -127,13 +130,18 @@ module soc #(
     // ---- UART to the ESP-01S ---------------------------------------------------------------------------
     wire [7:0] u_rx_byte, u_fifo_q;
     wire       u_rx_valid, u_fifo_empty, u_fifo_ovf, u_tx_ready;
+    wire [10:0] u_level;
     reg        u_fifo_rd, u_tx_valid;
     reg  [7:0] u_tx_byte;
     reg        u_lost;
+    // the host's bytes for the buffer (0xB000 window): four a word, one a clock, after any the module sends
+    reg [31:0] inj_word;
+    reg [2:0]  inj_n;
+    wire       inj = (inj_n != 3'd0) && !u_rx_valid;
     uart_rx #(.DIV(DIV)) u_rx (.clk(clk), .rst(rst), .rxd(esp_rxd), .data(u_rx_byte), .valid(u_rx_valid));
     sync_fifo #(.DW(8), .AW(10)) u_rxq (
-        .clk(clk), .rst(rst), .wr(u_rx_valid), .din(u_rx_byte), .rd(u_fifo_rd), .dout(u_fifo_q),
-        .empty(u_fifo_empty), .full(), .overflow(u_fifo_ovf));
+        .clk(clk), .rst(rst), .wr(u_rx_valid | inj), .din(u_rx_valid ? u_rx_byte : inj_word[7:0]), .rd(u_fifo_rd),
+        .dout(u_fifo_q), .empty(u_fifo_empty), .full(), .overflow(u_fifo_ovf), .level(u_level));
     uart_tx #(.DIV(DIV)) u_tx (.clk(clk), .rst(rst), .data(u_tx_byte), .valid(u_tx_valid), .ready(u_tx_ready),
                               .txd(esp_txd));
 
@@ -268,6 +276,7 @@ module soc #(
     always @(posedge clk) begin
         if (rst) begin
             run <= 1'b0; ring_r <= {RING_AW{1'b0}}; load_base <= 17'd0; load_req <= 1'b0; load_pending <= 1'b0;
+            inj_n <= 3'd0;
         end else begin
             if (load_req && ram_ready && host_ram) begin
                 load_req <= 1'b0;
@@ -288,6 +297,8 @@ module soc #(
                 default: ;
                 endcase
             end
+            if (inj) begin inj_word <= {8'd0, inj_word[31:8]}; inj_n <= inj_n - 3'd1; end
+            if (h_we && h_addr[15:12] == 4'hB) begin inj_word <= h_wdata; inj_n <= 3'd4; end
             if (h_re && h_addr[15:12] == 4'h9 && !run) begin
                 load_req <= 1'b1; load_we <= 1'b0; load_addr <= load_base + {5'd0, h_addr[11:0]};
             end
@@ -309,6 +320,7 @@ module soc #(
                 4'h3: h_q <= {{(32-RING_AW){1'b0}}, ring_w};
                 4'h4: h_q <= {{(32-RING_AW){1'b0}}, ring_r};
                 4'h5: h_q <= progress;
+                4'h8: h_q <= {21'd0, u_level};
                 default: h_q <= 32'd0;
             endcase
             4'h9: h_q <= load_q;

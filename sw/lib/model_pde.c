@@ -2,6 +2,7 @@
 #include "model_pde.h"
 #include "black.h"
 #include "lm.h"
+#include "strategy.h"
 #include "mlib.h"
 #include "tm.h"
 
@@ -232,7 +233,8 @@ int pde_model_fit(pde_client *cl, const desk_t *d, int model, const double *star
 }
 
 /* ---- pricing (pricing.price_rows: a point per (expiry, x) and one either side for the delta) -------------------- */
-#define PT_MAX 1280
+#define CHUNK 32                  /* legs priced together (the tables below are for one chunk) */
+#define PT_MAX (CHUNK * 4 * 3 + PDE_FIT_EXP * 3)
 typedef struct { int k; double x; } pt_t;
 static pt_t pts[PT_MAX];
 static double ptp[PT_MAX];
@@ -269,20 +271,37 @@ static void req_value(const req_t *rq, double *usd, double *delta) {
     *delta = unit * d1 + (rq->call ? 1.0 : 0.0);
 }
 
-static req_t reqs[4 * 96 + PDE_FIT_EXP];
+static req_t reqs[4 * CHUNK + PDE_FIT_EXP];
 static int fit_exp_of(const pde_fit_t *fit, int64_t e) {
     for (int k = 0; k < fit->cs.nexp; k++) if (fit->cs.exp[k] == e) return k;
     return -1;
 }
 
+static int price_chunk(pde_client *cl, const desk_t *d, const pde_fit_t *fit, double x, pde_leg_t *legs, int nlegs,
+                       int with_atm, double *atm_T, double *atm_w);
+
+/* the legs in chunks of CHUNK (the at-the-money calls with the first) */
 int pde_model_price(pde_client *cl, const desk_t *d, const pde_fit_t *fit, double x, pde_leg_t *legs, int nlegs,
                     double *atm_T, double *atm_w) {
+    int natm = 0;
+    for (int s = 0; s < nlegs || s == 0; s += CHUNK) {
+        int n = nlegs - s < CHUNK ? nlegs - s : CHUNK;
+        int r = price_chunk(cl, d, fit, x, legs + s, n > 0 ? n : 0, s == 0, atm_T, atm_w);
+        if (r < 0) return r;
+        if (s == 0) natm = r;
+        if (nlegs <= 0) break;
+    }
+    return natm;
+}
+
+static int price_chunk(pde_client *cl, const desk_t *d, const pde_fit_t *fit, double x, pde_leg_t *legs, int nlegs,
+                       int with_atm, double *atm_T, double *atm_w) {
     npts = 0;
     double lim = 0.74 * pde_x_limit(cl) / 0.75;
     double max_abs_x = lim < 1.0 ? lim : 1.0;
     int nr = 0;
-    static int base[512];
-    for (int i = 0; i < nlegs && i < 96; i++) {
+    static int base[CHUNK];
+    for (int i = 0; i < nlegs && i < CHUNK; i++) {
         pde_leg_t *l = &legs[i];
         l->fair0 = l->fair1 = l->delta = l->above = M_NAN;
         base[i] = -1;
@@ -301,7 +320,7 @@ int pde_model_price(pde_client *cl, const desk_t *d, const pde_fit_t *fit, doubl
         }
     }
     int atm0 = nr, natm = 0;
-    for (int k = 0; k < fit->cs.nexp; k++) {
+    for (int k = 0; k < fit->cs.nexp && with_atm; k++) {
         double T = fit->cs.T[k], F = carry_F(&d->cr, T);
         double iv = desk_iv(d, T, F);
         if (!add_req(&reqs[nr++], k, F, F, 1, iv > 0.05 ? iv : 0.05, T)) return -3;
@@ -332,7 +351,7 @@ int pde_model_price(pde_client *cl, const desk_t *d, const pde_fit_t *fit, doubl
         for (int i = 0; i < n; i++) ptp[s + i] = pp[i];
     }
     /* the legs: the engine's European price, plus the desk's early-exercise premium */
-    for (int i = 0; i < nlegs && i < 96; i++) {
+    for (int i = 0; i < nlegs && i < CHUNK; i++) {
         pde_leg_t *l = &legs[i];
         if (base[i] < 0) continue;
         double F = carry_F(&d->cr, l->T), D = carry_D(&d->cr, l->T);

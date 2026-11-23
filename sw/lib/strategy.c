@@ -185,7 +185,7 @@ int st_book(strategy_t *s, const chain_t *ch, desk_t *d, double S1, int session_
             const double *closes, int nclose, const int64_t *listed_day, int nlisted, st_price_fn price, void *pctx) {
     const st_config *cfg = &s->cfg;
     if (s->nbooks >= ST_SYMBOLS) return -1;
-    book_t *b = &s->books[s->nbooks];
+    book_t *b = &s->work;
     memset(b, 0, sizeof *b);
     memcpy(b->sym, ch->sym, 8);
     b->chain_now = ch->now;
@@ -204,14 +204,44 @@ int st_book(strategy_t *s, const chain_t *ch, desk_t *d, double S1, int session_
         if (cfg->min_days <= days && days <= cfg->max_days && surf_index(&d->sf, ch->exp[i]) >= 0)
             b->win[b->nwin++] = ch->exp[i];
     }
-    /* every two-sided option out of the money in the window, then the legs held */
+    /* every two-sided option out of the money in the window, then the legs held; beyond LEG_MAX (less the room for
+       the held) the most out of the money by the desk's delta with the stock now are left out (they are far below
+       the band the legs are narrowed to) */
+    static desk_t d1;
+    desk_moved(&d1, d, b->S1);
+    static const quote_t *cand[512];
+    static double cdl[512];
+    static int ckeep[512];
+    int nc = 0;
     for (int w = 0; w < b->nwin; w++) {
         int64_t e = b->win[w];
         double T = desk_T(d, e), F = carry_F(&d->cr, T);
-        for (int i = 0; i < ch->nq && b->nlegs < LEG_MAX; i++) {
+        for (int i = 0; i < ch->nq && nc < 512; i++) {
             const quote_t *q = &ch->q[i];
             if (q->expiry != e || q->root || !(q->bid > 0.0 && q->ask > 0.0)) continue;
             if (q->call ? !(q->strike >= F) : !(q->strike <= F)) continue;
+            cand[nc++] = q;
+        }
+    }
+    int room = LEG_MAX - (nkeep < LEG_MAX / 2 ? nkeep : LEG_MAX / 2);
+    for (int i = 0; i < nc; i++) ckeep[i] = 1;
+    if (nc > room) {
+        for (int i = 0; i < nc; i++) {
+            const quote_t *q = cand[i];
+            cdl[i] = m_fabs(desk_delta(&d1, desk_T(d, q->expiry), q->strike, q->call));
+        }
+        for (int drop = nc - room; drop > 0; drop--) {          /* the smallest |delta| out, one at a time */
+            int k = -1;
+            for (int i = 0; i < nc; i++) if (ckeep[i] && (k < 0 || cdl[i] < cdl[k])) k = i;
+            ckeep[k] = 0;
+        }
+    }
+    for (int c = 0; c < nc; c++) {
+        if (!ckeep[c]) continue;
+        {
+            const quote_t *q = cand[c];
+            int64_t e = q->expiry;
+            double T = desk_T(d, e);
             leg_t *l = &b->legs[b->nlegs++];
             memset(l, 0, sizeof *l);
             l->id = (opt_id){(int32_t)q->day, q->strike_milli, (uint8_t)q->call};
@@ -240,8 +270,6 @@ int st_book(strategy_t *s, const chain_t *ch, desk_t *d, double S1, int session_
     for (int i = 0; i < d->cr.ndiv && b->nex < DIV_MAX; i++)
         if (d->cr.div[i].ex > ch->now) b->exdates[b->nex++] = d->cr.div[i].ex;
     /* the model's prices; the desk's where it has none */
-    static desk_t d1;
-    desk_moved(&d1, d, b->S1);
     b->board = 0;
     if (cfg->model != M_DESK && price && b->nlegs) {
         uint64_t t0 = s->clock ? s->clock() : 0;
@@ -306,9 +334,41 @@ int st_book(strategy_t *s, const chain_t *ch, desk_t *d, double S1, int session_
         }
     }
     b->ok = 1;
-    s->nbooks++;
-    st_candidates(s, s->nbooks - 1, d);
+    st_candidates(s, d);
+    st_keep_book(s);
     return 0;
+}
+
+static int leg_in(const leg_t *legs, int n, const opt_id *id) {
+    for (int i = 0; i < n; i++) if (same_id(&legs[i].id, id)) return i;
+    return -1;
+}
+
+/* the book into s->books: its held legs and its passing candidates' (which then index the kept legs) */
+void st_keep_book(strategy_t *s) {
+    const book_t *b = &s->work;
+    kbook_t *k = &s->books[s->nbooks];
+    memset(k, 0, sizeof *k);
+    memcpy(k->sym, b->sym, 8);
+    k->ok = b->ok; k->chain_now = b->chain_now; k->spot = b->spot; k->S1 = b->S1; k->rv = b->rv;
+    k->nev = b->nev; memcpy(k->ev, b->ev, sizeof k->ev);
+    k->nex = b->nex; memcpy(k->exdates, b->exdates, sizeof k->exdates);
+    k->board = b->board;
+    static int map[LEG_MAX];
+    for (int i = 0; i < b->nlegs; i++) map[i] = -1;
+    for (int i = 0; i < b->nlegs && k->nlegs < LEG_KEEP; i++)
+        if (b->legs[i].held) { map[i] = k->nlegs; k->legs[k->nlegs++] = b->legs[i]; }
+    for (int c = 0; c < s->nkeep; c++) {
+        cand_t *cd = &s->keep[c];
+        if (cd->kept || cd->book != s->nbooks) continue;
+        for (int j = 0; j < cd->nl; j++) {
+            int i = cd->leg[j];
+            if (map[i] < 0 && k->nlegs < LEG_KEEP) { map[i] = k->nlegs; k->legs[k->nlegs++] = b->legs[i]; }
+            cd->leg[j] = map[i];
+        }
+        cd->kept = 1;
+    }
+    s->nbooks++;
 }
 
 /* ---- the candidates ------------------------------------------------------------------------------------------ */
@@ -375,9 +435,10 @@ static void keep_or_emit(strategy_t *s, cand_t *c) {
     s->keep[s->nkeep++] = *c;
 }
 
-void st_candidates(strategy_t *s, int bi, const desk_t *d) {
+void st_candidates(strategy_t *s, const desk_t *d) {
     const st_config *cfg = &s->cfg;
-    book_t *b = &s->books[bi];
+    book_t *b = &s->work;
+    int bi = s->nbooks;                                   /* the slot it will be kept in */
     static cand_t verts[2][VERT_MAX];
     int nv[2];
     for (int w = 0; w < b->nwin; w++) {
@@ -460,7 +521,7 @@ void st_cycle_begin(strategy_t *s, int64_t now, int trading) {
     for (int i = 0; i < st->nord; i++) st->ord[i].cur_ok = 0;
 }
 
-static const book_t *book_of(const strategy_t *s, const char *sym) {
+static const kbook_t *book_of(const strategy_t *s, const char *sym) {
     for (int i = 0; i < s->nbooks; i++) if (!strncmp(s->books[i].sym, sym, 8) && s->books[i].ok) return &s->books[i];
     return 0;
 }
@@ -581,7 +642,7 @@ static void settle(strategy_t *s, const st_closes *cl, int ncl) {
         double S = M_NAN;
         for (int c = 0; c < ncl; c++) if (!strncmp(cl[c].sym, p->sym, 8))
             for (int k = 0; k < cl[c].n; k++) if (cl[c].day[k] == day) S = cl[c].close[k];
-        const book_t *b = book_of(s, p->sym);
+        const kbook_t *b = book_of(s, p->sym);
         if (!m_isfinite(S) && b && b->chain_now >= p->expiry && tm_ny_days(b->chain_now) == day) S = b->spot;
         if (!m_isfinite(S)) { st_say(s, SAY_WAIT_CLOSE, p->sym, (double)p->id, (double)day); continue; }
         double debit = 0.0;
@@ -628,10 +689,10 @@ static void manage(strategy_t *s) {
     for (int i = 0; i < st->npos; i++) {
         position_t *p = &st->pos[i];
         if (!p->open) continue;
-        const book_t *b = book_of(s, p->sym);
+        const kbook_t *b = book_of(s, p->sym);
         if (!b) continue;
         int li[4], all = 1;
-        for (int j = 0; j < p->nl; j++) { li[j] = leg_of(b, &p->legs[j].id); all &= li[j] >= 0; }
+        for (int j = 0; j < p->nl; j++) { li[j] = leg_in(b->legs, b->nlegs, &p->legs[j].id); all &= li[j] >= 0; }
         if (!all) continue;
         double close0 = 0, close1 = 0, mid0 = 0, nat0 = 0;
         for (int j = 0; j < p->nl; j++) {
@@ -732,7 +793,7 @@ static void enter(strategy_t *s) {
     }
     for (int i = 0; i < s->nkeep; i++) {
         cand_t *c = &s->keep[i];
-        const book_t *b = &s->books[c->book];
+        const kbook_t *b = &s->books[c->book];
         int per_name = 0, count = 0, taken = 0;
         for (int k = 0; k < st->npos; k++) if (st->pos[k].open) {
             count++;

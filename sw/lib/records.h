@@ -16,7 +16,7 @@ enum {
     REC_STOCK = 5,      /* char sym[8], i64 price (0: none), i64 time */
     REC_CLOSES = 6,     /* char sym[8], u16 n, then n x (i32 day, i64 close) */
     REC_DIVS = 7,       /* char sym[8], u16 n, then n x (i32 ex_day, i64 amount in millionths) */
-    REC_CURVE = 8,      /* i32 day, u16 n, then n x (u16 tenor in days of a 365-day year x 1, i32 yield, or
+    REC_CURVE = 8,      /* i32 day, u16 n, then n x (u16 tenor: an index into REC_TENORS, i32 yield, or
                            INT32_MIN: none) */
     REC_CLOCK = 9,      /* u8 is_open, i64 next_open, i64 next_close */
     REC_EVENT = 10,     /* char sym[8], i32 day, char note[24] */
@@ -24,6 +24,9 @@ enum {
 };
 
 #define REC_NONE INT32_MIN
+/* the Treasury's tenors (host/hestonfpga/equity.py TENORS: 1 Mo, 1.5 Month, 2 Mo, 3 Mo, 4 Mo, 6 Mo, 1 Yr ... 30 Yr) */
+#define REC_TENORS {1 / 12.0, 1.5 / 12.0, 2 / 12.0, 0.25, 4 / 12.0, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 20.0, 30.0}
+#define REC_NTENOR 14
 
 typedef struct __attribute__((packed)) {
     int32_t day;                /* the expiry date, days since 1970 */

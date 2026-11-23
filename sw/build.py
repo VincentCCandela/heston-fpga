@@ -47,6 +47,8 @@ def main():
     ap.add_argument("-I", action="append", default=[], dest="incs")
     ap.add_argument("--soft-float", action="store_true", help="libgcc's soft-float routines, not the board's unit")
     ap.add_argument("--lib", default="", help="the pipeline's library parts to link: black,carry,...,m (comma)")
+    ap.add_argument("--small", default="", help="sources (base names, comma) compiled for size (-Os): run once a "
+                    "cycle, not in the numerics' loops")
     a = ap.parse_args()
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     elf = a.out + ".elf"
@@ -59,7 +61,8 @@ def main():
         obj = os.path.join(objdir, os.path.basename(src).rsplit(".", 1)[0] + ".o")
         inc = ["-I", MLIB] if os.path.dirname(os.path.abspath(src)) == MLIB else \
               [f"-I{i}" for i in a.incs] + ["-I", os.path.join(ROOT, "sw"), "-I", LIB]
-        subprocess.run([CC] + COMMON + [f"-D{d}" for d in a.defines] + inc + ["-c", src, "-o", obj], check=True)
+        opt = ["-Os"] if os.path.basename(src).rsplit(".", 1)[0] in a.small.split(",") else []
+        subprocess.run([CC] + COMMON + opt + [f"-D{d}" for d in a.defines] + inc + ["-c", src, "-o", obj], check=True)
         objs.append(obj)
     subprocess.run([CC] + COMMON + LINK + objs + ["-o", elf, "-lm", "-lgcc"], check=True)
     subprocess.run([OBJCOPY, "-O", "binary", elf, a.out + ".bin"], check=True)

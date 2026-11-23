@@ -6,17 +6,16 @@
 
 #define CHAIN_EXP_MAX 64
 
-typedef struct {
+typedef struct {                /* 64 bytes: a chain of QUOTE_MAX of them is the board's largest array */
     int64_t expiry;             /* 16:00 New York on the expiry date, UTC seconds (equity.expiry_time) */
-    int64_t day;                /* the expiry date, days since 1970 */
-    int32_t strike_milli;       /* the OCC symbol's strike, in thousandths */
+    int64_t last_time;          /* the last trade's time, 0: none */
     double strike;              /* strike_milli / 1000.0, as equity.parse_occ */
-    int call;
-    int root;                   /* 0: the underlying's own root; else an adjusted option's (a different deliverable) */
     double bid, ask;            /* 0.0: none (the Python's None) */
-    double bid_size, ask_size, oi, volume;
     double last;                /* NaN: none */
-    int64_t last_time;          /* 0: none */
+    int32_t day;                /* the expiry date, days since 1970 */
+    int32_t strike_milli;       /* the OCC symbol's strike, in thousandths */
+    uint32_t oi, volume;        /* open interest, the day's volume (contracts) */
+    uint8_t call, root;         /* root 0: the underlying's own; else an adjusted option's (a different deliverable) */
 } quote_t;
 
 typedef struct {

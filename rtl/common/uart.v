@@ -111,13 +111,15 @@ module sync_fifo #(
     output wire [DW-1:0] dout,
     output wire          empty,
     output wire          full,
-    output reg           overflow    // sticky
+    output reg           overflow,   // sticky
+    output wire [AW:0]   level       // bytes held
 );
     reg [DW-1:0] mem [0:(1<<AW)-1];
     reg [AW:0]   wp, rp;
     assign empty = (wp == rp);
     assign full  = (wp[AW] != rp[AW]) && (wp[AW-1:0] == rp[AW-1:0]);
     assign dout  = mem[rp[AW-1:0]];
+    assign level = wp - rp;
     initial begin wp = 0; rp = 0; overflow = 1'b0; end
     always @(posedge clk) begin
         if (rst) begin

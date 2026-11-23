@@ -13,11 +13,12 @@
 #include "desk.h"
 
 #define ST_SYMBOLS 6
-#define LEG_MAX 96
+#define LEG_MAX 128                /* the book being built: the legs priced (beyond, the most out of the money go) */
+#define LEG_KEEP 48                /* a book kept for the rest of the cycle: its held legs and the passing candidates' */
 #define KEEP_MAX 64
 #define VERT_MAX 32
 #define POS_MAX 32
-#define ORD_MAX 48
+#define ORD_MAX 24
 #define ATT_MAX 128
 #define WIN_MAX 8
 
@@ -48,14 +49,13 @@ typedef struct {
 typedef struct { int32_t day, strike_milli; uint8_t call; } opt_id;    /* an option of the underlying's own root */
 
 typedef struct {
-    opt_id id;
     int64_t expiry;
     double T, K;
-    int call;
-    double bid, ask, oi, vol;     /* 0: no bid, no ask */
-    int held;
+    double bid, ask;              /* 0: no bid, no ask */
     double fair0, fair1, delta;   /* NaN: none */
-    int source;                   /* 0 the desk, 1 the model */
+    opt_id id;
+    uint32_t oi, vol;
+    uint8_t call, held, source;   /* source 0 the desk, 1 the model */
 } leg_t;
 
 typedef struct { int64_t expiry; double move; int listed; } st_event;
@@ -78,7 +78,8 @@ typedef struct {
 } book_t;
 
 typedef struct {
-    int book;
+    int book;                     /* the kept book's index (s->books) */
+    int kept;                     /* 0: leg[] indexes the book being built (s->work); 1: the kept book's legs */
     int64_t expiry;
     int kind;
     int nl; int side[4]; int leg[4];
@@ -87,6 +88,19 @@ typedef struct {
     int qty, decision;
     double limit, room;
 } cand_t;
+
+/* a book kept for the rest of the cycle (_manage, _enter, _settle, the records) */
+typedef struct {
+    char sym[8];
+    int ok;
+    int64_t chain_now;
+    double spot, S1;
+    int nlegs; leg_t legs[LEG_KEEP];
+    double rv;
+    int nev; st_event ev[EVENT_MAX];
+    int nex; int64_t exdates[DIV_MAX];
+    int board;
+} kbook_t;
 
 typedef struct { int side; opt_id id; double K; int call; } pleg_t;
 
@@ -150,7 +164,8 @@ struct strategy {
     st_emit_fn emit;
     uint64_t (*clock)(void); uint64_t clock_per_ms;
     int64_t now; int trading;
-    int nbooks; book_t books[ST_SYMBOLS];
+    book_t work;                  /* the book being built */
+    int nbooks; kbook_t books[ST_SYMBOLS];
     int nkeep; cand_t keep[KEEP_MAX];
 };
 
@@ -162,7 +177,8 @@ int  st_held(const st_state *st, const char *sym, opt_id *out, int max);
    (0: none), its daily closes, the dates listed as events (events.csv) */
 int  st_book(strategy_t *s, const chain_t *ch, desk_t *d, double S1, int session_open, const opt_id *keep, int nkeep,
              const double *closes, int nclose, const int64_t *listed_day, int nlisted, st_price_fn price, void *pctx);
-void st_candidates(strategy_t *s, int book, const desk_t *d);
+void st_candidates(strategy_t *s, const desk_t *d);     /* on the book being built (s->work) */
+void st_keep_book(strategy_t *s);                         /* it into s->books, its kept candidates remapped */
 /* the rest of the cycle: the orders polled, expired positions settled, exits, entries, the records */
 void st_cycle_end(strategy_t *s, const st_closes *closes, int ncl);
 void st_say(strategy_t *s, int code, const char *sym, double a, double b);

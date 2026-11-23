@@ -221,15 +221,53 @@ def bench(a):
     return True
 
 
+def inject(a):
+    """Bytes fed into the module's receive buffer over the USB pins (cpu.feed_batches) and read by the processor."""
+    out = os.path.join(BUILD, "inject")
+    build_sw(os.path.join(ROOT, "sw", "inject_test.c"), out)
+    words = cp.read_words(out + ".words")
+    data = bytes((i * 37 + 11) & 0xFF for i in range(256))
+    loads = cp.load_batches(words, verify=False)
+    batches = loads + [cp.start_batch()] + cp.feed_batches(data, 256) + [None, cp.report_batch(n_ring=5)]
+    d = os.path.join(BUILD, "tv_inject")
+    os.makedirs(d, exist_ok=True)
+    nrx = 0
+    with open(os.path.join(d, "stream.txt"), "w") as f:
+        for b in batches:
+            if b is None:
+                f.write("P\n")
+                continue
+            for tx, n in b.transfers():
+                f.write("".join(f"T {x:02x}\n" for x in tx))
+                nrx += n
+                f.write(f"E {nrx}\n")
+    log = simulate(a.sim, [f"+dir={d}", f"+cycles={max(a.cycles, 40_000_000)}"])
+    rx = bytes(int(line, 16) for line in open(os.path.join(d, "rx.txt")) if line.strip())
+    L = lk.Link(_Replies(rx))
+    for b in batches:
+        if b is not None and b is not batches[-1]:
+            L.run(b)
+    st, prog, (rw, rr), ring = L.run(batches[-1])
+    h = 2166136261
+    for x in data:
+        h = ((h ^ x) * 16777619) & 0xFFFFFFFF
+    ok = (len(ring) == 5 and ring[0] == 0x214A4E49 and ring[1] == 256 and ring[2] == h
+          and ring[3] == int.from_bytes(data[:4], "little") and not trapped(log))
+    print(f"[{'ok  ' if ok else 'FAIL'}] inject: 256 bytes fed into the module's receive buffer over the USB pins "
+          f"(0xB000), read by the processor as the module's: {ring[1] if len(ring) > 1 else '?'} bytes, hash "
+          f"{'as sent' if ok else 'DIFFERENT'}")
+    return ok
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sim", choices=["iverilog", "verilator"], default="verilator")
     ap.add_argument("--cycles", type=int, default=2_000_000)
-    ap.add_argument("--test", choices=["fpu", "smoke", "replay", "loader", "bench", "all"], default="all")
+    ap.add_argument("--test", choices=["fpu", "smoke", "replay", "loader", "inject", "bench", "all"], default="all")
     ap.add_argument("--fpu-n", type=int, default=4000, help="random vectors per operation (fpu)")
     a = ap.parse_args()
     ok = True
-    for name, fn in (("fpu", fpu), ("smoke", smoke), ("replay", replay), ("loader", loader)):
+    for name, fn in (("fpu", fpu), ("smoke", smoke), ("replay", replay), ("loader", loader), ("inject", inject)):
         if a.test in (name, "all"):
             ok &= fn(a)
     if a.test == "bench":

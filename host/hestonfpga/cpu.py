@@ -8,8 +8,10 @@ The registers are in the host's window of the register bus (rtl/soc/soc.v):
     0x8002  the loader's base (an SRAM word address)
     0x8003  the orders ring's write pointer (the processor's); 0x8004 its read pointer (the host's)
     0x8005  progress: a word the program sets; sw/crt0.S sets bit 31 when main returns, with its value below
+    0x8008  the module's receive buffer: the bytes it holds, of 1024
     0x9000  the loader's window, 4096 words from the base; reads answer one read behind
     0xA000  the orders ring, 512 words
+    0xB000  into the module's receive buffer: each word written, four bytes (feed: a recorded cycle replayed)
 
 Programs come from sw/build.py: OUT.words, one 32-bit word per line in hex, loaded at address 0.
 """
@@ -66,6 +68,18 @@ def check_load(words: Sequence[int], replies: List[List[List[int]]]) -> List[int
     return bad
 
 
+FEED, FEED_WORDS, LEVEL, BUFFER = 0xB000, 0x1000, 0x8008, 1024
+
+
+def feed_batches(data: bytes, room: int = 1024) -> List[Batch]:
+    """The bytes into the module's receive buffer (as if the ESP-01S had sent them), in batches of at most `room`
+    bytes (the buffer's free space: a caller that does not know it sends one batch, reads LEVEL, and so on)."""
+    data = bytes(data) + b"\0" * (-len(data) % 4)
+    words = [int.from_bytes(data[i:i + 4], "little") for i in range(0, len(data), 4)]
+    step = max(room // 4, 1)
+    return [Batch().write(FEED, words[i:i + step]) for i in range(0, len(words), step)]
+
+
 def start_batch() -> Batch:
     return Batch().write(RING_R, [0]).write(CTRL, [1])
 
@@ -110,6 +124,19 @@ class Cpu:
             if s["done"] or s["trapped"] or time.monotonic() > t_end:
                 return s
             time.sleep(poll)
+
+    def feed(self, data: bytes, poll: float = 0.002):
+        """The bytes into the module's receive buffer, never more than it has room for (the processor drains it)."""
+        data = bytes(data) + b"\0" * (-len(data) % 4)
+        pos = 0
+        while pos < len(data):
+            free = BUFFER - self.link.read(LEVEL, 1)[0] - 16
+            if free < 64:
+                time.sleep(poll)
+                continue
+            n = min(free // 4 * 4, len(data) - pos)
+            self.link.run(feed_batches(data[pos:pos + n], n)[0])
+            pos += n
 
     def orders(self) -> List[int]:
         """The words the processor has put into the ring since the last call (the read pointer follows)."""
