@@ -1,8 +1,14 @@
-// The C5G's SRAM (IS61WV25616BLL-10: 256 K x 16, asynchronous, 10 ns) as 128 K words of 32 bits: two
-// accesses of 16 bits per word, the low half at the even address.  At 50 MHz a read half takes two clocks
-// (address out; data in, 20 ns later against a 10 ns access time), a write half three (address and data out;
-// WE low for a whole clock against the 8 ns the part needs; WE high again, data held).  ready is one clock wide.
-// The data pins are split (dq_out, dq_oe, dq_in): the board's top level makes them bidirectional.
+// The C5G's SRAM (IS61WV25616BLL-10: 256 K x 16, asynchronous, 10 ns; Terasic's C5G manual, table 3-10) as
+// 128 K words of 32 bits: two accesses of 16 bits per word, the low half at the even address.  Every pin is
+// driven from a register, and at 50 MHz every edge has at least a whole clock of margin:
+//   a read half puts the address out and samples the data two clocks later: 40 ns against the part's 10 ns,
+//     which leaves room for the FPGA's output and input delays and the board's traces (about 20 ns at worst
+//     with core registers);
+//   a write half puts the address and data out, pulls WE low for one clock (20 ns against the 8 ns the part
+//     needs) a clock later, and holds the address and data for a clock after WE rises.
+// From req to ready: 4 clocks for a word read, 6 for a write.  ready is one clock wide; req must fall the
+// clock after it (it may still be high in S_DONE, which ignores it).  The data pins are split (dq_out, dq_oe,
+// dq_in): the board's top level makes them bidirectional.
 `default_nettype none
 module sram_ctrl (
     input  wire        clk,
@@ -25,20 +31,24 @@ module sram_ctrl (
     output reg         sram_ub_n
 );
     localparam [2:0] S_IDLE = 3'd0, S_RD = 3'd1, S_WA = 3'd2, S_WP = 3'd3, S_WH = 3'd4, S_DONE = 3'd5;
-    reg [2:0] state;
-    reg       half;
-    reg       r_we;
+    reg [2:0]  state;
+    reg        half;
+    reg        settle;                                  // a read half's first clock: the data is on its way
     reg [31:0] r_wdata;
     reg [3:0]  r_wstrb;
+    initial begin                                       // power-up: the SRAM deselected, the pins not driven
+        state = S_IDLE; sram_ce_n = 1'b1; sram_oe_n = 1'b1; sram_we_n = 1'b1; sram_lb_n = 1'b1; sram_ub_n = 1'b1;
+        dq_oe = 1'b0; ready = 1'b0; settle = 1'b0;
+    end
 
     always @(posedge clk) begin
         ready <= 1'b0;
         if (rst) begin
             state <= S_IDLE; sram_ce_n <= 1'b1; sram_oe_n <= 1'b1; sram_we_n <= 1'b1; sram_lb_n <= 1'b1;
-            sram_ub_n <= 1'b1; dq_oe <= 1'b0;
+            sram_ub_n <= 1'b1; dq_oe <= 1'b0; settle <= 1'b0;
         end else case (state)
         S_IDLE: if (req) begin
-            r_we <= we; r_wdata <= wdata; r_wstrb <= wstrb; half <= 1'b0;
+            r_wdata <= wdata; r_wstrb <= wstrb; half <= 1'b0; settle <= 1'b0;
             sram_addr <= {addr, 1'b0};
             sram_ce_n <= 1'b0;
             if (we) begin
@@ -50,13 +60,16 @@ module sram_ctrl (
                 state <= S_RD;
             end
         end
-        S_RD: begin                                     // the address has been out a whole clock
-            if (!half) begin
-                rdata[15:0] <= dq_in; half <= 1'b1; sram_addr[0] <= 1'b1;
-            end else begin
-                rdata[31:16] <= dq_in; sram_oe_n <= 1'b1; sram_ce_n <= 1'b1; ready <= 1'b1; state <= S_DONE;
+        S_RD: if (!settle) settle <= 1'b1;
+            else begin                                  // the address has been out two clocks
+                settle <= 1'b0;
+                if (!half) begin
+                    rdata[15:0] <= dq_in; half <= 1'b1; sram_addr[0] <= 1'b1;
+                end else begin
+                    rdata[31:16] <= dq_in; sram_oe_n <= 1'b1; sram_ce_n <= 1'b1; sram_lb_n <= 1'b1;
+                    sram_ub_n <= 1'b1; ready <= 1'b1; state <= S_DONE;
+                end
             end
-        end
         S_WA: begin sram_we_n <= ~(half ? |r_wstrb[3:2] : |r_wstrb[1:0]); state <= S_WP; end
         S_WP: begin sram_we_n <= 1'b1; state <= S_WH; end
         S_WH: if (!half) begin                          // the second half
@@ -67,7 +80,7 @@ module sram_ctrl (
                 dq_oe <= 1'b0; sram_ce_n <= 1'b1; sram_lb_n <= 1'b1; sram_ub_n <= 1'b1; ready <= 1'b1;
                 state <= S_DONE;
             end
-        S_DONE: state <= S_IDLE;                        // req is still up this clock: no second access
+        S_DONE: state <= S_IDLE;
         default: state <= S_IDLE;
         endcase
     end

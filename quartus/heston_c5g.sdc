@@ -22,3 +22,13 @@ set_false_path -to [get_ports {LEDG[*] LEDR[*]}]
 # cover it.
 set_false_path -from [get_ports {SW[*] KEY[*] ESP_RX ESP_RUN_n ESP_GPIO0}]
 set_false_path -to [get_ports {ESP_TX ESP_GPIO0 ESP_RST_n}]
+
+# The board's own processor's SRAM (rtl/soc/sram_ctrl.v; only the revisions with WITH_SOC have these pins).
+# Every pin is driven from a register or sampled into one with at least a whole clock of margin on every edge by
+# construction: a read samples the data 40 ns after the address changes, against the part's 10 ns and some 20 ns
+# of the FPGA's and the board's delays at worst; a write moves WE a clock after the address and data and holds
+# them a clock after WE rises.  So the paths to and from these pins are not timed.
+if {[get_collection_size [get_ports -nowarn {SRAM_*}]] > 0} {
+    set_false_path -to [get_ports {SRAM_*}]
+    set_false_path -from [get_ports {SRAM_D[*]}]
+}

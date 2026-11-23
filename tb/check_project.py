@@ -14,7 +14,10 @@ any tool:
   - every Verilog file under rtl/ is in the project (rtl/top/sys_pll.v, which
     is optional, as a comment), and every listed file exists;
   - the simulations and the Yosys estimate read the same files;
-  - every `include of the RTL is a generated file that exists.
+  - every `include of the RTL is a generated file that exists;
+  - the revisions with the board's processor (branch all-on-board) are their base revisions plus its block:
+    the WITH_SOC macro, every file under rtl/soc/ and rtl/third_party/, and the SRAM's pins as Terasic's C5G
+    user manual gives them (table 3-10).
 
     python3 tb/check_project.py
 """
@@ -32,6 +35,17 @@ sys.path.insert(0, os.path.join(ROOT, "tb"))
 OPTIONAL = {"rtl/top/sys_pll.v"}                 # needs the USE_PLL macro
 BOARD_ONLY = {"rtl/top/c5g_top.v"} | OPTIONAL    # not part of the simulated top level
 REVISIONS = {"heston": "heston_c5g", "bates": "bates_c5g"}
+SOC_REVISIONS = {"heston": "heston_soc_c5g", "bates": "bates_soc_c5g"}
+SOC_DIRS = ("rtl/soc/", "rtl/third_party/")      # the board's processor: only in the revisions with it
+# the SRAM's pins, Terasic's C5G user manual, table 3-10 (every one 3.3 V)
+SRAM_PINS = {"SRAM_A[0]": "B25", "SRAM_A[1]": "B26", "SRAM_A[2]": "H19", "SRAM_A[3]": "H20", "SRAM_A[4]": "D25",
+             "SRAM_A[5]": "C25", "SRAM_A[6]": "J20", "SRAM_A[7]": "J21", "SRAM_A[8]": "D22", "SRAM_A[9]": "E23",
+             "SRAM_A[10]": "G20", "SRAM_A[11]": "F21", "SRAM_A[12]": "E21", "SRAM_A[13]": "F22", "SRAM_A[14]": "J25",
+             "SRAM_A[15]": "J26", "SRAM_A[16]": "N24", "SRAM_A[17]": "M24", "SRAM_D[0]": "E24", "SRAM_D[1]": "E25",
+             "SRAM_D[2]": "K24", "SRAM_D[3]": "K23", "SRAM_D[4]": "F24", "SRAM_D[5]": "G24", "SRAM_D[6]": "L23",
+             "SRAM_D[7]": "L24", "SRAM_D[8]": "H23", "SRAM_D[9]": "H24", "SRAM_D[10]": "H22", "SRAM_D[11]": "J23",
+             "SRAM_D[12]": "F23", "SRAM_D[13]": "G22", "SRAM_D[14]": "L22", "SRAM_D[15]": "K21", "SRAM_CE_n": "N23",
+             "SRAM_OE_n": "M22", "SRAM_WE_n": "G25", "SRAM_LB_n": "H25", "SRAM_UB_n": "M25"}
 ESP_PINS = ("SW[0]", "SW[1]", "KEY[0]", "KEY[1]", "ESP_RX", "ESP_TX", "ESP_RUN_n", "ESP_GPIO0", "ESP_RST_n")
 PULLED_UP = ("ESP_RX", "ESP_RUN_n", "ESP_GPIO0", "ESP_RST_n")    # the link reads idle without the module
 
@@ -42,9 +56,16 @@ def read(path):
 
 
 def split_qsf(text):
-    """-> (parameters of the build block, everything else without the header comment).  The build block may
-    also set the fitter's seed, which can differ between revisions (quartus/README.txt)."""
+    """-> (parameters of the build block, the processor's block or None, everything else without the header
+    comment).  The build block may also set the fitter's seed, which can differ between revisions
+    (quartus/README.txt)."""
     lines = text.splitlines()
+    soc = None
+    if "# >>> soc" in "\n".join(lines):
+        c = next(k for k, l in enumerate(lines) if l.startswith("# >>> soc"))
+        d = next(k for k, l in enumerate(lines) if l.startswith("# <<< soc"))
+        soc = [re.sub(r"(?<=\S)[ \t]+", " ", l.rstrip()) for l in lines[c + 1:d]]
+        lines = lines[:c] + lines[d + 1:]
     a = next(k for k, l in enumerate(lines) if l.startswith("# >>> build"))
     b = next(k for k, l in enumerate(lines) if l.startswith("# <<< build"))
     assert all(l.startswith("#") for l in lines[:a]), "something other than comments before the build block"
@@ -64,7 +85,7 @@ def split_qsf(text):
             continue
         l = re.sub(r"(?<=\S)[ \t]+", " ", l.rstrip()) if not l.startswith("#") else l.rstrip()
         rest.append(l.replace("-name TIMEQUEST_", "-name TIMING_ANALYZER_"))
-    return params, "\n".join(rest).rstrip("\n")
+    return params, soc, "\n".join(rest).rstrip("\n")
 
 
 def main():
@@ -77,11 +98,14 @@ def main():
 
     rtl = {os.path.relpath(p, ROOT).replace(os.sep, "/") for p in glob.glob(os.path.join(ROOT, "rtl", "**", "*.v"),
                                                                              recursive=True)}
+    soc_rtl = {f for f in rtl if f.startswith(SOC_DIRS)}
+    base_rtl = rtl - soc_rtl
     qpf = read("quartus/heston_c5g.qpf")
     bodies = {}
     for build, rev in REVISIONS.items():
         check(f'PROJECT_REVISION = "{rev}"' in qpf, f"revision {rev} is not in quartus/heston_c5g.qpf")
-        params, body = split_qsf(read(f"quartus/{rev}.qsf"))
+        params, soc, body = split_qsf(read(f"quartus/{rev}.qsf"))
+        check(soc is None, f"quartus/{rev}.qsf has the processor's block")
         bodies[build] = body
         want = dict(JUMP_LNL=BUILDS[build]["jump_lnl"], PF_P=BUILDS[build]["pf_p"], PF_JUMPS=int(BUILDS[build]["pf_jumps"]))
         check(params == want, f"quartus/{rev}.qsf sets {params}, the simulator's {build} build is {want}")
@@ -89,8 +113,8 @@ def main():
                   for m in re.findall(r"^set_global_assignment -name VERILOG_FILE (\S+)", body, re.M)}
         commented = {os.path.normpath(os.path.join("quartus", m)).replace(os.sep, "/")
                      for m in re.findall(r"^#set_global_assignment -name VERILOG_FILE (\S+)", body, re.M)}
-        check(listed == rtl - OPTIONAL, f"quartus/{rev}.qsf: sources differ from rtl/: "
-              f"missing {sorted(rtl - OPTIONAL - listed)}, unknown {sorted(listed - rtl)}")
+        check(listed == base_rtl - OPTIONAL, f"quartus/{rev}.qsf: sources differ from rtl/: "
+              f"missing {sorted(base_rtl - OPTIONAL - listed)}, unknown {sorted(listed - base_rtl)}")
         check(commented == OPTIONAL, f"quartus/{rev}.qsf: optional sources {sorted(commented)}, expected {sorted(OPTIONAL)}")
         for m in re.findall(r"^set_global_assignment -name (?:SDC_FILE|SEARCH_PATH) (\S+)", body, re.M):
             check(os.path.exists(os.path.join(ROOT, "quartus", m)), f"quartus/{rev}.qsf refers to {m}, which does not exist")
@@ -99,6 +123,34 @@ def main():
         for pin in PULLED_UP:
             check(f"WEAK_PULL_UP_RESISTOR ON -to {pin}" in body, f"quartus/{rev}.qsf: {pin} has no pull-up")
     check(bodies["heston"] == bodies["bates"], "the two settings files differ outside header and build block")
+
+    # the revisions with the board's processor: their base revision, and the processor's block
+    for build, rev in SOC_REVISIONS.items():
+        check(f'PROJECT_REVISION = "{rev}"' in qpf, f"revision {rev} is not in quartus/heston_c5g.qpf")
+        params, soc, body = split_qsf(read(f"quartus/{rev}.qsf"))
+        base_params, _, _ = split_qsf(read(f"quartus/{REVISIONS[build]}.qsf"))
+        check(params == base_params, f"quartus/{rev}.qsf sets {params}, {REVISIONS[build]} {base_params}")
+        check(body == bodies[build], f"quartus/{rev}.qsf differs from {REVISIONS[build]}.qsf outside the processor's block")
+        if soc is None:
+            check(False, f"quartus/{rev}.qsf has no processor block")
+            continue
+        soc = [l for l in soc if l and not l.startswith("#")]
+        files = {os.path.normpath(os.path.join("quartus", m)).replace(os.sep, "/")
+                 for m in (re.fullmatch(r"set_global_assignment -name VERILOG_FILE (\S+)", l) for l in soc) if m
+                 for m in [m.group(1)]}
+        check(files == soc_rtl, f"quartus/{rev}.qsf: the processor's sources {sorted(files)}, rtl/ has {sorted(soc_rtl)}")
+        check('set_global_assignment -name VERILOG_MACRO "WITH_SOC=1"' in soc, f"quartus/{rev}.qsf: no WITH_SOC macro")
+        pins = dict(m.groups() for m in (re.fullmatch(r"set_location_assignment PIN_(\w+) -to (\S+)", l) for l in soc)
+                    if m)
+        pins = {v: k for k, v in pins.items()}
+        check(pins == SRAM_PINS, f"quartus/{rev}.qsf: the SRAM's pins differ from the C5G manual's: "
+              f"{sorted(set(pins.items()) ^ set(SRAM_PINS.items()))}")
+        std = {m.group(1) for m in (re.fullmatch(r'set_instance_assignment -name IO_STANDARD "3\.3-V LVTTL" -to (\S+)', l)
+                                    for l in soc) if m}
+        check(std == set(SRAM_PINS), f"quartus/{rev}.qsf: not every SRAM pin is 3.3-V LVTTL")
+        others = [l for l in soc if not re.match(r"set_(global_assignment -name (VERILOG_FILE|VERILOG_MACRO)|"
+                                                 r"location_assignment|instance_assignment -name IO_STANDARD)", l)]
+        check(not others, f"quartus/{rev}.qsf: unexpected lines in the processor's block: {others}")
 
     # defaults of the board wrapper = the Heston build
     top = read("rtl/top/c5g_top.v")
@@ -109,12 +161,15 @@ def main():
     # the simulated top level and the Yosys estimate read every file
     import run_top
     import yosys_estimate
+    import run_soc
     sim = {s for s in run_top.RTL if s.startswith("rtl/")}
-    check(sim == rtl - BOARD_ONLY, f"tb/run_top.py: sources differ from rtl/: missing {sorted(rtl - BOARD_ONLY - sim)}, "
-          f"unknown {sorted(sim - rtl)}")
+    check(sim == base_rtl - BOARD_ONLY, f"tb/run_top.py: sources differ from rtl/: missing "
+          f"{sorted(base_rtl - BOARD_ONLY - sim)}, unknown {sorted(sim - base_rtl)}")
+    sim_soc = {s for s in run_soc.SOC if s.startswith("rtl/")}
+    check(sim_soc == soc_rtl, f"tb/run_soc.py: the processor's sources {sorted(sim_soc)}, rtl/ has {sorted(soc_rtl)}")
     est = set(yosys_estimate.SOURCES)
-    check(est == rtl - OPTIONAL, f"tb/yosys_estimate.py: sources differ from rtl/: missing {sorted(rtl - OPTIONAL - est)}, "
-          f"unknown {sorted(est - rtl)}")
+    check(est == base_rtl - OPTIONAL, f"tb/yosys_estimate.py: sources differ from rtl/: missing "
+          f"{sorted(base_rtl - OPTIONAL - est)}, unknown {sorted(est - base_rtl)}")
 
     # includes
     gen = {os.path.basename(p) for d in ("rtl/pde/gen", "rtl/pf/gen") for p in glob.glob(os.path.join(ROOT, d, "*"))}
@@ -132,9 +187,12 @@ def main():
         print("FAIL")
         sys.exit(1)
     print(f"Quartus project: 2 revisions, identical apart from their build parameters "
-          f"({', '.join(f'{b}: {BUILDS[b]}' for b in REVISIONS)})")
-    print(f"{len(rtl)} Verilog files under rtl/: {len(rtl - OPTIONAL)} in both revisions and in the Yosys estimate, "
-          f"{len(rtl - BOARD_ONLY)} in the simulated top level; {n_inc} includes, {len(hexes)} ROM images, all generated")
+          f"({', '.join(f'{b}: {BUILDS[b]}' for b in REVISIONS)}); 2 more with the board's processor "
+          f"({', '.join(SOC_REVISIONS.values())}), each its base revision plus the processor's {len(soc_rtl)} files "
+          f"and the SRAM's {len(SRAM_PINS)} pins")
+    print(f"{len(rtl)} Verilog files under rtl/: {len(base_rtl - OPTIONAL)} in both revisions and in the Yosys estimate, "
+          f"{len(base_rtl - BOARD_ONLY)} in the simulated top level, {len(soc_rtl)} the processor's; {n_inc} includes, "
+          f"{len(hexes)} ROM images, all generated")
     print("PASS")
 
 

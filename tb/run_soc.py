@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""The board's processor (rtl/soc/soc.v) in the Heston build, in simulation: build a program (sw/build.py),
-load it into the SRAM model, start the processor as the host does, and check what it reports.
+"""The board's processor (rtl/soc/soc.v) in the Heston build, in simulation (tb/soc/tb_soc.v, the SRAM model):
 
-    python3 tb/run_soc.py                    # the smoke test (sw/smoke.c)
-    python3 tb/run_soc.py --sim verilator
+  smoke    sw/smoke.c from the SRAM: its address map, the M extension, soft float, the ring, the module's line
+           (looped back: what it sends comes back)
+  replay   a Heston solve recorded on the simulator (tb/soc/session_to_c.py), replayed by the processor on the
+           PDE engine's RTL, every word read compared with the simulator's
+  loader   sw/smoke.c again, but loaded, checked, started and read out over the USB pins with the host's own
+           code (host/hestonfpga/cpu.py), as host/cpu.py does on the board
+
+    python3 tb/run_soc.py [--test smoke|replay|loader|all] [--sim verilator|iverilog]
 """
 import argparse
 import os
@@ -13,87 +18,184 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tb"))
+sys.path.insert(0, os.path.join(ROOT, "host"))
 from run_top import RTL  # noqa: E402
+from hestonfpga import cpu as cp  # noqa: E402
+from hestonfpga import link as lk  # noqa: E402
 
 SOC = ["rtl/third_party/picorv32/picorv32.v", "rtl/soc/soc.v", "rtl/soc/sram_ctrl.v", "rtl/soc/bus_arb.v",
        "tb/soc/sram_model.v", "tb/soc/tb_soc.v"]
+BUILD = os.path.join(ROOT, "build", "soc")
 
 
 def build_sw(src, out, incs=()):
     subprocess.run([sys.executable, os.path.join(ROOT, "sw", "build.py"), src, "--out", out] +
-                   [f"-I{i}" for i in incs], check=True, cwd=ROOT)
+                   [f"-I{i}" for i in incs], check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
 
 
-def simulate(sim, hexfile, cycles, build):
+_built = {}
+
+
+def simulate(sim, plusargs):
     srcs = [os.path.join(ROOT, s) for s in RTL + SOC]
     incs = [f"-I{ROOT}/rtl/pde/gen", f"-I{ROOT}/rtl/pf/gen"]
     defs = ["-DWITH_SOC"]
-    os.makedirs(build, exist_ok=True)
+    os.makedirs(BUILD, exist_ok=True)
     if sim == "iverilog":
-        exe = os.path.join(build, "tb_soc.vvp")
-        subprocess.run(["iverilog", "-g2005", "-s", "tb_soc", "-o", exe] + incs + defs + srcs, check=True, cwd=ROOT)
-        cmd = ["vvp", "-n", exe, f"+sram={hexfile}", f"+cycles={cycles}"]
+        exe = os.path.join(BUILD, "tb_soc.vvp")
+        if sim not in _built:
+            subprocess.run(["iverilog", "-g2005", "-s", "tb_soc", "-o", exe] + incs + defs + srcs, check=True,
+                           cwd=ROOT)
+        cmd = ["vvp", "-n", exe]
     else:
-        mdir = os.path.join(build, "obj_soc")
-        subprocess.run(["verilator", "--binary", "--timing", "-Wno-fatal", "-Wno-WIDTH", "-Wno-TIMESCALEMOD",
-                        "-Wno-STMTDLY", "-Wno-INITIALDLY", "-Wno-MULTIDRIVEN", "-O3", "--top-module", "tb_soc",
-                        "--Mdir", mdir, "-o", "tb_soc"] + incs + defs + srcs, check=True, cwd=ROOT,
-                       stdout=subprocess.DEVNULL)
-        cmd = [os.path.join(mdir, "tb_soc"), f"+sram={hexfile}", f"+cycles={cycles}"]
-    return subprocess.run(cmd, capture_output=True, text=True, cwd=ROOT).stdout
+        mdir = os.path.join(BUILD, "obj_soc")
+        if sim not in _built:
+            subprocess.run(["verilator", "--binary", "--timing", "-Wno-fatal", "-Wno-WIDTH", "-Wno-TIMESCALEMOD",
+                            "-Wno-STMTDLY", "-Wno-INITIALDLY", "-Wno-MULTIDRIVEN", "-O3", "--top-module", "tb_soc",
+                            "--Mdir", mdir, "-o", "tb_soc"] + incs + defs + srcs, check=True, cwd=ROOT,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        cmd = [os.path.join(mdir, "tb_soc")]
+    _built[sim] = True
+    return subprocess.run(cmd + plusargs, capture_output=True, text=True, cwd=ROOT).stdout
+
+
+def ring_of(log):
+    return [int(w, 16) for w in re.findall(r"^W ([0-9a-f]{8})$", log, re.M)]
+
+
+def esp_of(log):
+    return bytes(int(b, 16) for b in re.findall(r"^ESP ([0-9a-f]{2})$", log, re.M))
+
+
+def trapped(log):
+    m = re.search(r"^TRAP (\d)", log, re.M)
+    return m is None or m.group(1) != "0"
+
+
+def smoke_ok(w):
+    """sw/smoke.c's ring, with the module's line looped back."""
+    return (len(w) == 10 and w[0] == 0x534F4321 and w[1] == w[2] == 0x48535431 and w[3] == 50_000_000
+            and w[4] == 1414213562 and w[6] == 0 and w[7] == 3 and w[8] == 0x4F4B0A and w[9] & 4 == 0)
+
+
+def smoke(a):
+    out = os.path.join(BUILD, "smoke")
+    build_sw(os.path.join(ROOT, "sw", "smoke.c"), out)
+    log = simulate(a.sim, [f"+sram={out}.sram.hex", "+loop", f"+cycles={a.cycles}"])
+    w = ring_of(log)
+    prog = re.search(r"^PROGRESS ([0-9a-f]{8})", log, re.M)
+    ok = (not trapped(log) and prog and int(prog.group(1), 16) == 0x80000000 and smoke_ok(w)
+          and esp_of(log) == b"OK\n")
+    print(f"[{'ok  ' if ok else 'FAIL'}] smoke: the processor boots from the SRAM, reads the build's ID through its "
+          f"own register and the engines' bus, the M extension, soft float, the cycle counter "
+          f"({w[5] if len(w) > 5 else '?'} cycles for an empty loop of 100), the orders ring, the module's line "
+          f"both ways ({esp_of(log)!r} out, {w[7] if len(w) > 7 else '?'} bytes back)")
+    if not ok:
+        print(log.strip()[-1500:])
+    return ok
+
+
+def replay(a):
+    subprocess.run([sys.executable, "-s", os.path.join(ROOT, "tb", "soc", "session_to_c.py"), "--out",
+                    os.path.join(BUILD, "session.h")], check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
+    out = os.path.join(BUILD, "replay")
+    build_sw(os.path.join(ROOT, "sw", "replay.c"), out, incs=[BUILD])
+    log = simulate(a.sim, [f"+sram={out}.sram.hex", f"+cycles={max(a.cycles, 20_000_000)}"])
+    w = ring_of(log)
+    ok = (not trapped(log) and len(w) == 5 and w[0] == 0x52504C59 and w[1] == 22 and w[2] == 0
+          and esp_of(log) == b"OK\n")
+    print(f"[{'ok  ' if ok else 'FAIL'}] replay: the processor drives the PDE engine as the host does, a Heston "
+          f"solve recorded on the simulator replayed on the register bus: "
+          + (f"{w[1]} words read, {w[2]} differ from the simulator's, {w[4]:,} cycles" if len(w) == 5
+             else log.strip()[-800:]))
+    return ok
+
+
+class _Replies:
+    """A transport that hands back the bytes the testbench recorded, for Link.run to parse."""
+    def __init__(self, rx: bytes):
+        self.rx = bytearray(rx)
+
+    def send(self, data: bytes):
+        pass
+
+    def recv(self, n: int) -> bytes:
+        d = bytes(self.rx[:n])
+        del self.rx[:n]
+        return d
+
+
+def loader(a):
+    out = os.path.join(BUILD, "smoke")
+    build_sw(os.path.join(ROOT, "sw", "smoke.c"), out)
+    words = cp.read_words(out + ".words")
+    batches = [cp.load_batch(words, verify=True), cp.start_batch(), None, cp.report_batch(n_ring=10)]
+    d = os.path.join(BUILD, "tv_loader")
+    os.makedirs(d, exist_ok=True)
+    nrx = 0
+    with open(os.path.join(d, "stream.txt"), "w") as f:
+        for b in batches:
+            if b is None:
+                f.write("P\n")
+                continue
+            for tx, n in b.transfers():
+                f.write("".join(f"T {x:02x}\n" for x in tx))
+                nrx += n
+                f.write(f"E {nrx}\n")
+    log = simulate(a.sim, [f"+dir={d}", "+loop", f"+cycles={max(a.cycles, 40_000_000)}"])
+    rx = bytes(int(line, 16) for line in open(os.path.join(d, "rx.txt")) if line.strip())
+    L = lk.Link(_Replies(rx))
+    try:
+        bad = cp.check_load(words, L.run(batches[0]))
+        L.run(batches[1])
+        st, prog, (rw, rr), ring = L.run(batches[3])
+    except Exception as e:                                  # short of replies
+        print(f"[FAIL] loader: {e}; {len(rx)} reply bytes of {nrx}")
+        print(log.strip()[-800:])
+        return False
+    ok = (not bad and len(rx) == nrx and st[0] & 3 == 1 and prog[0] == 0x80000000 and rw == 10 and rr == 0
+          and smoke_ok(ring) and not trapped(log))
+    print(f"[{'ok  ' if ok else 'FAIL'}] loader: over the USB pins with host/hestonfpga/cpu.py, {len(words)} words "
+          f"loaded into the SRAM and read back ({len(bad)} differ), the processor started, main returned "
+          f"{prog[0] & 0x7FFFFFFF}, its 10 ring words read out as host/cpu.py does: "
+          f"{'as the smoke test expects' if smoke_ok(ring) else [hex(x) for x in ring]}")
+    if not ok:
+        print(log.strip()[-800:])
+    return ok
+
+
+BENCH = {1: "double add", 2: "double multiply", 3: "double divide", 4: "sqrt", 5: "exp", 6: "log", 7: "erfc",
+         8: "a Black-Scholes call", 9: "float add", 10: "float multiply", 11: "expf", 12: "an engine register read"}
+
+
+def bench(a):
+    """Not a check: the processor's cycles per operation (sw/bench.c), from the RTL."""
+    out = os.path.join(BUILD, "bench")
+    build_sw(os.path.join(ROOT, "sw", "bench.c"), out)
+    log = simulate(a.sim, [f"+sram={out}.sram.hex", f"+cycles={max(a.cycles, 40_000_000)}"])
+    w = ring_of(log)
+    if trapped(log) or len(w) < 2 or w[0] != 0x424E4348:
+        print("[FAIL] bench: " + log.strip()[-800:])
+        return False
+    print(f"bench: the processor at 50 MHz, from the RTL (the empty loop's {w[1]} cycles taken off):")
+    for code, cyc in zip(w[2::2], w[3::2]):
+        print(f"  {BENCH.get(code, code):24s} {cyc:8,d} cycles  {cyc / 50:10.1f} us")
+    return True
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--sim", choices=["iverilog", "verilator"], default="iverilog")
+    ap.add_argument("--sim", choices=["iverilog", "verilator"], default="verilator")
     ap.add_argument("--cycles", type=int, default=2_000_000)
-    ap.add_argument("--test", choices=["smoke", "replay", "all"], default="all")
+    ap.add_argument("--test", choices=["smoke", "replay", "loader", "bench", "all"], default="all")
     a = ap.parse_args()
-    build = os.path.join(ROOT, "build", "soc")
     ok = True
-    if a.test in ("smoke", "all"):
-        ok &= smoke(a, build)
-    if a.test in ("replay", "all"):
-        ok &= replay(a, build)
+    for name, fn in (("smoke", smoke), ("replay", replay), ("loader", loader)):
+        if a.test in (name, "all"):
+            ok &= fn(a)
+    if a.test == "bench":
+        ok &= bench(a)
     sys.exit(0 if ok else 1)
-
-
-def replay(a, build):
-    """A Heston solve recorded on the simulator, replayed by the processor on the PDE engine's RTL."""
-    os.makedirs(build, exist_ok=True)
-    subprocess.run([sys.executable, "-s", os.path.join(ROOT, "tb", "soc", "session_to_c.py"), "--out",
-                    os.path.join(build, "session.h")], check=True, cwd=ROOT)
-    out = os.path.join(build, "replay")
-    build_sw(os.path.join(ROOT, "sw", "replay.c"), out, incs=[build])
-    log = simulate(a.sim, out + ".sram.hex", max(a.cycles, 20_000_000), build)
-    words = [int(w, 16) for w in re.findall(r"^W ([0-9a-f]{8})$", log, re.M)]
-    esp = bytes(int(b, 16) for b in re.findall(r"^ESP ([0-9a-f]{2})$", log, re.M))
-    trap = re.search(r"^TRAP (\d)", log, re.M)
-    ok = bool(trap and trap.group(1) == "0" and len(words) == 5 and words[0] == 0x52504C59 and words[1] == 22
-              and words[2] == 0 and esp == b"OK\n")
-    print(f"[{'ok  ' if ok else 'FAIL'}] the processor drives the PDE engine as the host does: a Heston solve "
-          f"recorded on the simulator, replayed on the register bus: "
-          + (f"{words[1]} words read, {words[2]} differ from the simulator's, {words[4]:,} cycles"
-             if len(words) == 5 else log.strip()[-800:]))
-    return ok
-
-
-def smoke(a, build):
-    out = os.path.join(build, "smoke")
-    build_sw(os.path.join(ROOT, "sw", "smoke.c"), out)
-    log = simulate(a.sim, out + ".sram.hex", a.cycles, build)
-    words = [int(w, 16) for w in re.findall(r"^W ([0-9a-f]{8})$", log, re.M)]
-    esp = bytes(int(b, 16) for b in re.findall(r"^ESP ([0-9a-f]{2})$", log, re.M))
-    trap = re.search(r"^TRAP (\d)", log, re.M)
-    prog = re.search(r"^PROGRESS ([0-9a-f]{8})", log, re.M)
-    ok = (trap and trap.group(1) == "0" and prog and int(prog.group(1), 16) == 0x80000000 and len(words) == 7
-          and words[0] == 0x534F4321 and words[1] == words[2] == 0x48535431 and words[3] == 50_000_000
-          and words[4] == 1414213562 and words[6] == 0 and esp == b"OK\n")
-    print(f"[{'ok  ' if ok else 'FAIL'}] the processor in the Heston build: boots from the SRAM, reads the build's ID "
-          f"through its own register and the engines' bus, the M extension, soft float, the cycle counter "
-          f"({words[5] if len(words) > 5 else '?'} cycles for an empty loop of 100), the orders ring, the UART to "
-          f"the ESP-01S ({esp!r})")
-    return ok
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ OBJCOPY = os.path.join(TOOLS, "riscv32-unknown-elf-objcopy")
 SIZE = os.path.join(TOOLS, "riscv32-unknown-elf-size")
 FLAGS = ["-march=rv32im", "-mabi=ilp32", "-O2", "-ffunction-sections", "-fdata-sections", "-nostartfiles",
          "-Wall", "-Wextra", "-Wno-unused-parameter", "-T", os.path.join(ROOT, "sw", "link.ld"),
-         "-Wl,--gc-sections", "-specs=nano.specs", "-specs=nosys.specs"]
+         "-Wl,--gc-sections", "-Wl,--no-warn-rwx-segments", "-specs=nano.specs", "-specs=nosys.specs"]
 
 
 def main():

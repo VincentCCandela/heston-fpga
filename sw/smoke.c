@@ -1,5 +1,7 @@
 /* The board's processor, first light: every part of its address map once.  The results go into the orders ring
-   (the host reads them) and "OK" or "BAD" out of the UART to the ESP-01S. */
+   (the host reads them): "SOC!", the build's ID from the system registers and through the engines' bus, the
+   clock, sqrt(2) * 1e9, the cycles of an empty loop, the failures (a bit each), then what came back on the
+   module's line after "OK" or "BAD" went out on it (how many bytes, the bytes, the UART's status). */
 #include <math.h>
 #include "soc.h"
 
@@ -30,6 +32,17 @@ int main(void) {
     soc_put(dt);
     soc_put(bad);
     soc_uart_puts(bad ? "BAD\n" : "OK\n");
+    /* what comes back on the module's line within 0.4 ms: with the testbench's loopback the bytes just sent; on
+       the board whatever the ESP-01S sends (nothing, from the relay firmware with no client) */
+    uint32_t n_echo = 0, echo = 0;
+    uint64_t t1 = soc_cycles();
+    while (n_echo < 4 && soc_cycles() - t1 < 20000u) {
+        uint32_t c = SOC_UART_RX;
+        if (c & 0x100u) { echo = (echo << 8) | (c & 0xFFu); n_echo++; }
+    }
+    soc_put(n_echo);
+    soc_put(echo);
+    soc_put(SOC_UART_STATUS);
     SOC_PROGRESS = 0x600D;
     return (int)bad;
 }

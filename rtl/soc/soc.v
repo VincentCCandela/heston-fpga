@@ -14,12 +14,14 @@
 //                                host sees it); +24 the build's ID; 0x3000_1000 + 4 i: the orders ring, word i
 //
 // The host's window (bus addresses, the USB interpreter's 'W' and 'R'):
-//   0x8000  control: bit 0 runs the processor (0 holds it in reset; the loader works only then)
+//   0x8000  control: bit 0 runs the processor (0 holds it in reset; the loader works only then; a start
+//           clears the ring's write pointer and the progress word)
 //   0x8001  status (read): bit 0 running, bit 1 trapped; bits 31:16 the progress word's low half
 //   0x8002  the loader's base, a word address in the SRAM
 //   0x8003  the orders ring's write pointer (read); 0x8004 its read pointer (read and write)
 //   0x8005  progress (read)
-//   0x9000 .. 0x9FFF   the loader's window: word i is SRAM word base + i (write; read back while stopped)
+//   0x9000 .. 0x9FFF   the loader's window: word i is SRAM word base + i (write; read back while stopped,
+//                      one read behind)
 //   0xA000 .. 0xA1FF   the orders ring (read)
 `default_nettype none
 module soc #(
@@ -43,7 +45,7 @@ module soc #(
     input  wire        h_re,
     input  wire [15:0] h_addr,
     input  wire [31:0] h_wdata,
-    output reg  [31:0] h_rdata,         // valid the cycle after h_re
+    output wire [31:0] h_rdata,         // valid the cycle after h_re
     // the SRAM controller
     output reg         ram_req,
     output reg         ram_we,
@@ -59,8 +61,10 @@ module soc #(
     localparam DIV = CLK_HZ / BAUD;
 
     // ---- control -----------------------------------------------------------------------------------------
-    reg run;
+    reg run, run_q;
     wire cpu_resetn = run & ~rst;
+    wire starting = run & ~run_q;               // a run's first clock: the ring and progress start afresh
+    always @(posedge clk) run_q <= rst ? 1'b0 : run;
 
     // ---- the processor --------------------------------------------------------------------------------------
     wire        mem_valid, mem_instr, trap;
@@ -88,7 +92,7 @@ module soc #(
     reg  [7:0] u_tx_byte;
     reg        u_lost;
     uart_rx #(.DIV(DIV)) u_rx (.clk(clk), .rst(rst), .rxd(esp_rxd), .data(u_rx_byte), .valid(u_rx_valid));
-    sync_fifo #(.DW(8), .AW(11)) u_rxq (
+    sync_fifo #(.DW(8), .AW(10)) u_rxq (
         .clk(clk), .rst(rst), .wr(u_rx_valid), .din(u_rx_byte), .rd(u_fifo_rd), .dout(u_fifo_q),
         .empty(u_fifo_empty), .full(), .overflow(u_fifo_ovf));
     uart_tx #(.DIV(DIV)) u_tx (.clk(clk), .rst(rst), .data(u_tx_byte), .valid(u_tx_valid), .ready(u_tx_ready),
@@ -98,9 +102,16 @@ module soc #(
     reg [63:0] cycles;
     reg [RING_AW-1:0] ring_w, ring_r;
     reg [31:0] progress;
-    reg [31:0] ring [0:(1 << RING_AW) - 1];
+    reg [31:0] ring [0:(1 << RING_AW) - 1];     // a block RAM: the processor writes it, the host reads it
     reg [31:0] ring_q;
+    reg               ring_we;
+    reg [RING_AW-1:0] ring_wa;
+    reg [31:0]        ring_wd;
     reg [16:0] load_base;
+    always @(posedge clk) begin
+        if (ring_we) ring[ring_wa] <= ring_wd;
+        ring_q <= ring[h_addr[RING_AW-1:0]];
+    end
 
     always @(posedge clk) begin
         if (rst) cycles <= 64'd0;
@@ -122,6 +133,7 @@ module soc #(
         mem_ready  <= 1'b0;
         eng_we     <= 1'b0;
         eng_re     <= 1'b0;
+        ring_we    <= 1'b0;
         if (rst || !cpu_resetn) begin
             mstate  <= M_IDLE;
             if (rst) begin
@@ -129,6 +141,11 @@ module soc #(
                 progress <= 32'd0;
                 u_lost   <= 1'b0;
             end
+        end else if (starting) begin            // the processor's first fetch comes later
+            mstate   <= M_IDLE;
+            ring_w   <= {RING_AW{1'b0}};
+            progress <= 32'd0;
+            u_lost   <= 1'b0;
         end else begin
             if (u_fifo_ovf) u_lost <= 1'b1;
             case (mstate)
@@ -160,7 +177,7 @@ module soc #(
                 end
                 4'h3: begin
                     if (mem_addr[12]) begin
-                        if (|mem_wstrb) ring[mem_addr[RING_AW+1:2]] <= mem_wdata;
+                        ring_we <= |mem_wstrb; ring_wa <= mem_addr[RING_AW+1:2]; ring_wd <= mem_wdata;
                         mem_rdata <= 32'd0;
                     end else case (mem_addr[4:2])
                         3'd0: mem_rdata <= {24'd0, eng_busy};
@@ -238,24 +255,27 @@ module soc #(
                 load_req <= 1'b1; load_we <= 1'b0; load_addr <= load_base + {5'd0, h_addr[11:0]};
             end
         end
-        ring_q <= ring[h_addr[RING_AW-1:0]];
     end
-    // reads: valid the cycle after h_re; the loader's read-back gives the word read by the previous access
-    // (read the window twice), which is enough to check a load
+    // reads: valid the cycle after h_re (the ring's word straight from its block RAM's output register); the
+    // loader's read-back gives the word of the previous read of the window (read one word more and drop the
+    // first), which is enough to check a load
+    reg [31:0] h_q;
+    reg        h_ring;
+    assign h_rdata = h_ring ? ring_q : h_q;
     always @(posedge clk) begin
+        h_ring <= (h_addr[15:12] == 4'hA);
         case (h_addr[15:12])
             4'h8: case (h_addr[3:0])
-                4'h0: h_rdata <= {31'd0, run};
-                4'h1: h_rdata <= {progress[15:0], 14'd0, trap, run};
-                4'h2: h_rdata <= {15'd0, load_base};
-                4'h3: h_rdata <= {{(32-RING_AW){1'b0}}, ring_w};
-                4'h4: h_rdata <= {{(32-RING_AW){1'b0}}, ring_r};
-                4'h5: h_rdata <= progress;
-                default: h_rdata <= 32'd0;
+                4'h0: h_q <= {31'd0, run};
+                4'h1: h_q <= {progress[15:0], 14'd0, trap, run};
+                4'h2: h_q <= {15'd0, load_base};
+                4'h3: h_q <= {{(32-RING_AW){1'b0}}, ring_w};
+                4'h4: h_q <= {{(32-RING_AW){1'b0}}, ring_r};
+                4'h5: h_q <= progress;
+                default: h_q <= 32'd0;
             endcase
-            4'h9: h_rdata <= load_q;
-            4'hA: h_rdata <= ring[h_addr[RING_AW-1:0]];
-            default: h_rdata <= 32'd0;
+            4'h9: h_q <= load_q;
+            default: h_q <= 32'd0;
         endcase
     end
 endmodule

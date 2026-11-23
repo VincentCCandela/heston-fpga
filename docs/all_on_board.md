@@ -71,6 +71,35 @@ The same chains through both versions:
 3. **The four builds** with the processor, stripped where needed; on the board.
 4. **The comparison**, and a report.
 
+## The processor's speed, measured
+
+`sw/bench.c` on the RTL (`python3 tb/run_soc.py --test bench`; the design is cycle-exact, so the board gives the
+same counts): PicoRV32 at 50 MHz, running from the SRAM, with floating point in software (RV32IM has none).
+
+| | cycles | time | this computer |
+|---|---|---|---|
+| double add | 1,229 | 24.6 us | |
+| double multiply | 2,865 | 57.3 us | |
+| double divide | 3,193 | 63.9 us | |
+| sqrt | 12,921 | 258 us | |
+| exp | 48,931 | 979 us | |
+| log | 45,460 | 909 us | |
+| erfc | 54,689 | 1,094 us | |
+| a Black-Scholes call | 232,501 | 4,650 us | 18.6 ns in C, 26 ns in numpy, 271 ns in Python's math module |
+| float add, multiply, expf | 819, 1,418, 28,624 | | |
+
+A Black-Scholes price takes about 180,000 times as long as numpy's and 17,000 times as long as plain Python's.
+The computer's side of a cycle is mostly such arithmetic:
+
+- the European equivalents: per quote a 300-step tree (about 45,000 nodes) for the early-exercise premium,
+  inside a root search (`host/hestonfpga/equity.py`, `TREE_STEPS`, `premium(rounds=2)`);
+- the implied vols by 80 to 90 steps of bisection per quote (`implied_w`): 0.4 s per quote on the processor;
+- the desk surface: several trust-region least-squares fits per chain, up to 400 evaluations each
+  (`host/hestonfpga/surface.py`);
+- for 6 names, about 780 quotes.
+
+As the computer does it, that is many hours per cycle on this processor, against the strategy's 15 minutes.
+
 ## Status
 
 Phase 0 begun, 23 November 2026.
