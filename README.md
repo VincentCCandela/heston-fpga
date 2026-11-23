@@ -284,6 +284,60 @@ against float64, the closed forms, Monte Carlo and the market:
 | LSV and rough Bergomi prices | nothing: no model, no market (`host/hestonfpga/reference_free.py`) | no static arbitrage; LSV's marginals exact in mass and E[e^x] = 1; rough Bergomi's E[F_T/F_0] = 1 within its standard errors | *Checks that need no reference* (*Status*) |
 | the computer's C jobs (*Timing*) | the float64 models: `tools/cjobs.py` | within 1e-15 | [docs/jitter_report.txt](docs/jitter_report.txt) |
 
+**The checks as figures** (`docs/correctness/`, 23 November). Four of them come
+from runs on the board that day, each on its build (`tools/correctness.py pde`,
+`lsv` and `rb` write the data next to the figures); the Monte Carlo one is drawn
+from `lsv/docs/products_validation.txt`. `python3 -s tools/correctness.py plot`
+redraws them all without a board.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/correctness/pde_closed_form-dark.png">
+  <img alt="The PDE engine's smiles on the board against the closed form, and its worst error at every expiry on both grids" src="docs/correctness/pde_closed_form.png">
+</picture>
+
+The PDE engine's Heston and Bates prices on the board fall on the closed form's
+smiles. The worst error at each expiry is the table in *Numbers*: 0.63 vol
+points at one day on the short grid and 1.92 on the wide one in exact implied
+vols, 0.7 and 2.4 measured to first order as the table does. All 2,708 prices
+are the simulator's, bit for bit.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/correctness/pde_error_budget-dark.png">
+  <img alt="The PDE engine's error split into the board's fixed point and the grid and time steps" src="docs/correctness/pde_error_budget.png">
+</picture>
+
+Of that error the board's fixed point is at most 4.6e-7 of the strike, under
+the 2e-6 the table gives; the rest is the grid and the time steps, which float64
+has as well.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/correctness/lsv_vs_market-dark.png">
+  <img alt="LSV on the board against the market's bid and ask and the desk's marks, BTC 11 October" src="docs/correctness/lsv_vs_market.png">
+</picture>
+
+LSV on the board reprices the desk's marks to 0.027 vol points rms, and 396 of
+the 400 two-sided BTC quotes come out inside the market's spread (ETH: 0.025,
+349 of 349).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/correctness/lsv_monte_carlo-dark.png">
+  <img alt="LSV barrier options against a Monte Carlo of the same model, at 120 and 400 time steps" src="docs/correctness/lsv_monte_carlo.png">
+</picture>
+
+The barrier products against a Monte Carlo of the same model: at 400 steps every
+knock-out within 2.0 basis points of the forward and every no-touch probability
+within 0.33 points; at 120 steps up to 4.3 basis points and 0.87 points.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/correctness/reference_free-dark.png">
+  <img alt="Checks that need no reference: LSV's final marginals, the chain's calls, rough Bergomi's martingale" src="docs/correctness/reference_free.png">
+</picture>
+
+With nothing to compare against: each LSV march's final marginal holds its mass
+to the last bit and its forward to 8.4e-7, the chain's 433 prices break no
+static-arbitrage bound, and rough Bergomi's forward averages to 1 within 2.3
+standard errors at every expiry.
+
 ## Getting started on Ubuntu 24.04
 
     ./host/setup_ubuntu.sh --check     # what is installed, what is missing; changes nothing
@@ -1056,10 +1110,12 @@ a free shape per expiry, which the computer fits next to the engines
     tools/      spread.py: runs a long job with its busy threads moved from core to core
                 jitter.py: the engines' timing stability, on the board and on the computer;
                 cjobs.c, cjobs.py: its jobs in C
+                correctness.py, correctness_plots.py: the figures of Correctness, their data from the board
     docs/       design.md: how everything works, register maps, what the tests cover;
                 test_report.txt: the last full regression; size_estimates.txt: the Yosys numbers;
                 pin_layouts.html: the ESP-01S's wiring to the board's header JP9;
-                jitter_report.txt, jitter.png: timing stability, the board against the computer
+                jitter_report.txt, jitter.png: timing stability, the board against the computer;
+                correctness/: the figures of Correctness (light and dark) and their data
     jitter_runs/ the samples behind docs/jitter_report.txt, one JSON file per run
     rbergomi/   the rough Bergomi Monte Carlo engine, separate from the rest: model/, rtl/, tb/, host/,
                 quartus/, docs/ (design notes, test and board reports), data/; README.md
