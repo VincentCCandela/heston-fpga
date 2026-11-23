@@ -38,11 +38,11 @@ def build():
     objs = []
     for f in m:
         o = os.path.join(BUILD, "pic_" + os.path.basename(f)[:-2] + ".o")
-        subprocess.run(["gcc", "-O2", "-fPIC", "-ffp-contract=off", "-fno-fast-math", "-I",
+        subprocess.run(["gcc", "-O2", "-fPIC", "-ffp-contract=off", "-fno-fast-math", "-DTREE_MAX=400", "-I",
                         os.path.join(ROOT, "sw", "lib", "m"), "-c", f, "-o", o], check=True)
         objs.append(o)
     srcs = [os.path.join(ROOT, "sw", "host", "testlib.c")] + [os.path.join(ROOT, "sw", "lib", f) for f in LIB_SRC]
-    subprocess.run(["gcc", "-O2", "-fPIC", "-shared", "-ffp-contract=off", "-fno-fast-math", "-Wall", "-Wextra",
+    subprocess.run(["gcc", "-O2", "-fPIC", "-shared", "-ffp-contract=off", "-fno-fast-math", "-DTREE_MAX=400", "-Wall", "-Wextra",
                     "-Wno-unused-parameter", "-I", os.path.join(ROOT, "sw"), "-I", os.path.join(ROOT, "sw", "lib"),
                     "-o", so] + srcs + objs + ["-lm"], check=True)
     lib = C.CDLL(so)

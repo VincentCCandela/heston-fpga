@@ -232,7 +232,7 @@ int pde_model_fit(pde_client *cl, const desk_t *d, int model, const double *star
 }
 
 /* ---- pricing (pricing.price_rows: a point per (expiry, x) and one either side for the delta) -------------------- */
-#define PT_MAX 2048
+#define PT_MAX 1280
 typedef struct { int k; double x; } pt_t;
 static pt_t pts[PT_MAX];
 static double ptp[PT_MAX];
@@ -269,7 +269,7 @@ static void req_value(const req_t *rq, double *usd, double *delta) {
     *delta = unit * d1 + (rq->call ? 1.0 : 0.0);
 }
 
-static req_t reqs[4 * 256 + PDE_FIT_EXP];
+static req_t reqs[4 * 96 + PDE_FIT_EXP];
 static int fit_exp_of(const pde_fit_t *fit, int64_t e) {
     for (int k = 0; k < fit->cs.nexp; k++) if (fit->cs.exp[k] == e) return k;
     return -1;
@@ -282,7 +282,7 @@ int pde_model_price(pde_client *cl, const desk_t *d, const pde_fit_t *fit, doubl
     double max_abs_x = lim < 1.0 ? lim : 1.0;
     int nr = 0;
     static int base[512];
-    for (int i = 0; i < nlegs && i < 256; i++) {
+    for (int i = 0; i < nlegs && i < 96; i++) {
         pde_leg_t *l = &legs[i];
         l->fair0 = l->fair1 = l->delta = l->above = M_NAN;
         base[i] = -1;
@@ -332,7 +332,7 @@ int pde_model_price(pde_client *cl, const desk_t *d, const pde_fit_t *fit, doubl
         for (int i = 0; i < n; i++) ptp[s + i] = pp[i];
     }
     /* the legs: the engine's European price, plus the desk's early-exercise premium */
-    for (int i = 0; i < nlegs && i < 256; i++) {
+    for (int i = 0; i < nlegs && i < 96; i++) {
         pde_leg_t *l = &legs[i];
         if (base[i] < 0) continue;
         double F = carry_F(&d->cr, l->T), D = carry_D(&d->cr, l->T);

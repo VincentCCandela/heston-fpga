@@ -24,8 +24,8 @@ double svi_w(const svi_t *s, double k) {
 /* the fit of one expiry */
 typedef struct {
     int n;                         /* quotes */
-    double k[512], iv[512], s[512], ask_iv[512];
-    int two[512];
+    double k[128], iv[128], s[128], ask_iv[128];
+    int two[128];
     double T;
     double grid[NGRID];
     const svi_t *prev;             /* the expiry before (calendar), or none */
@@ -103,7 +103,7 @@ int surface_fit(surface_t *sf, const row_t *rows, int nrows, const int64_t *exps
         c->n = 0;
         double kmin = 1e9, kmax = -1e9, F = 0.0;
         int ntwo = 0;
-        for (int i = 0; i < nrows && c->n < 512; i++) {
+        for (int i = 0; i < nrows && c->n < 128; i++) {
             const row_t *r = &rows[i];
             if (r->expiry != exps[x]) continue;
             c->T = r->T;

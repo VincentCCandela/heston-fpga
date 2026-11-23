@@ -83,7 +83,7 @@ int select_expiries(const chain_t *ch, int max_n, double min_days, double max_da
 /* thin(): at most max_two two-sided quotes evenly over the strikes, and on each side the wing_asks quotes with an
    ask alone nearest the money; marks kept[i] for the quotes kept (qs: the expiry's candidates, any order) */
 static void thin(const quote_t *const *qs, int n, double F, int max_two, int wing_asks, int *kept) {
-    static int two[512], lo[512], hi[512];
+    static int two[256], lo[256], hi[256];
     int nt = 0, nl = 0, nh = 0;
     for (int i = 0; i < n; i++) {
         kept[i] = 0;
@@ -115,9 +115,9 @@ static void thin(const quote_t *const *qs, int n, double F, int max_two, int win
 int european_rows(const chain_t *ch, const carry_t *cr, const int64_t *exps, int nexp, double max_abs_k,
                   int max_two, int wing_asks, const quote_t *const *keep, int nkeep, int steps, row_t *rows,
                   int max_rows) {
-    static const quote_t *qs[512];                      /* one expiry's quotes */
-    static int kept[512], call[512], ok[512];
-    static double k[512], mid[512], eep[512];
+    static const quote_t *qs[256];                      /* one expiry's quotes */
+    static int kept[256], call[256], ok[256];
+    static double k[256], mid[256], eep[256];
     int nr = 0;
     for (int x = 0; x < nexp; x++) {
         int64_t e = exps[x];
@@ -125,7 +125,7 @@ int european_rows(const chain_t *ch, const carry_t *cr, const int64_t *exps, int
         if (T <= 0) continue;
         double F = carry_F(cr, T), unit = carry_D(cr, T) * F;
         int n = 0;
-        for (int i = 0; i < ch->nq && n < 512; i++) {
+        for (int i = 0; i < ch->nq && n < 256; i++) {
             const quote_t *q = &ch->q[i];
             if (q->expiry != e || !(q->ask > 0.0) || m_fabs(m_log(q->strike / F)) > max_abs_k) continue;
             if ((q->strike >= F) != (q->call != 0)) continue;           /* out of the money */

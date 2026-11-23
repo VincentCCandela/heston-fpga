@@ -8,7 +8,7 @@
 #define ATM_MIN 3
 #define FORWARD_ROUNDS 3
 #define IMPLIED_SPOT_DAYS 10.0
-#define PAIR_MAX 256                 /* the large arrays are static: the board's stack is 8 KB */
+#define PAIR_MAX 128                 /* the large arrays are static: the board's stack is 8 KB */
 
 /* np.interp: linear between the nodes (slope (y1 - y0) / (x1 - x0) times (x - x0) plus y0), flat beyond them */
 static double interp(const double *X, const double *Y, int n, double x) {

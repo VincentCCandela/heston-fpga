@@ -1,0 +1,102 @@
+/* The strategy's candidates in C (sw/lib/strategy.c st_candidates) on books the Python built (tools/
+   check_strategy_c.py writes them): the legs with their prices and deltas, the chances, the at-the-money vols,
+   the realized vol, the events and ex-dates.  Prints every candidate: its book, expiry, kind, legs, numbers and
+   the bits of what keeps it out.
+       test_strategy_logic BOOKS */
+#include <stdio.h>
+#include <string.h>
+#include "lib/strategy.h"
+
+static strategy_t S;
+static chain_t chs[ST_SYMBOLS];
+static desk_t desks[ST_SYMBOLS];
+
+static void emit(int type, const void *data, int len) {
+    if (type == OUT_ORDER) {
+        const order_t *o = data;
+        printf("O %s %lld %d %d %d %.17g %.17g", o->sym, (long long)o->expiry, o->kind, o->qty, o->nl, o->limit, o->width);
+        for (int i = 0; i < o->nl; i++)
+            printf(" %d:%d:%d:%.17g", o->legs[i].side, o->legs[i].call, o->legs[i].id.strike_milli, o->targets[i]);
+        printf("\n");
+        return;
+    }
+    if (type != OUT_CANDIDATE) return;
+    const cand_t *c = data;
+    const book_t *b = &S.books[c->book];
+    printf("C %s %lld %d %d", b->sym, (long long)c->expiry, c->kind, c->nl);
+    for (int i = 0; i < c->nl; i++) {
+        const leg_t *l = &b->legs[c->leg[i]];
+        printf(" %d:%d:%d", c->side[i], l->call, l->id.strike_milli);
+    }
+    printf(" %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %u\n", c->mid0, c->nat0, c->fair0, c->fair1,
+           c->width, c->p_max, c->p_loss, c->p_full, c->vrp, c->why);
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2) return 2;
+    FILE *f = fopen(argv[1], "r");
+    if (!f) { perror(argv[1]); return 2; }
+    st_config cfg;
+    st_default_config(&cfg);
+    st_init(&S, &cfg, emit, 0, 1);
+    char tag[16];
+    while (fscanf(f, " %15s", tag) == 1) {
+        if (!strcmp(tag, "BOOK")) {
+            book_t *b = &S.books[S.nbooks];
+            memset(b, 0, sizeof *b);
+            long long now;
+            if (fscanf(f, " %7s %lld %lf %lf %lf", b->sym, &now, &b->spot, &b->S1, &b->rv) != 5) return 3;
+            b->chain_now = now;
+            chs[S.nbooks].now = now;
+            desks[S.nbooks].ch = &chs[S.nbooks];
+            b->ok = 1;
+        } else if (!strcmp(tag, "WIN")) {
+            book_t *b = &S.books[S.nbooks];
+            long long e;
+            if (fscanf(f, " %lld", &e) != 1) return 3;
+            b->win[b->nwin++] = e;
+        } else if (!strcmp(tag, "LEG")) {
+            book_t *b = &S.books[S.nbooks];
+            leg_t *l = &b->legs[b->nlegs++];
+            memset(l, 0, sizeof *l);
+            long long e;
+            int day, sm, call, held, src;
+            if (fscanf(f, " %d %d %d %lld %lf %lf %lf %lf %lf %lf %d %lf %lf %lf %d", &day, &sm, &call, &e, &l->T, &l->K,
+                       &l->bid, &l->ask, &l->oi, &l->vol, &held, &l->fair0, &l->fair1, &l->delta, &src) != 15) return 3;
+            l->id = (opt_id){day, sm, (uint8_t)call};
+            l->expiry = e; l->call = call; l->held = held; l->source = src;
+        } else if (!strcmp(tag, "ABOVE")) {
+            book_t *b = &S.books[S.nbooks];
+            long long e;
+            if (fscanf(f, " %lld %lf %lf", &e, &b->ab_K[b->nab], &b->ab_P[b->nab]) != 3) return 3;
+            b->ab_e[b->nab++] = e;
+        } else if (!strcmp(tag, "ATM")) {
+            book_t *b = &S.books[S.nbooks];
+            if (fscanf(f, " %lf %lf", &b->atm_T[b->natm], &b->atm_w[b->natm]) != 2) return 3;
+            b->natm++;
+        } else if (!strcmp(tag, "EVENT")) {
+            book_t *b = &S.books[S.nbooks];
+            long long e;
+            if (fscanf(f, " %lld", &e) != 1) return 3;
+            b->ev[b->nev++] = (st_event){e, 0.0, 0};
+        } else if (!strcmp(tag, "EXDATE")) {
+            book_t *b = &S.books[S.nbooks];
+            long long e;
+            if (fscanf(f, " %lld", &e) != 1) return 3;
+            b->exdates[b->nex++] = e;
+        } else if (!strcmp(tag, "END")) {
+            S.nbooks++;
+            st_candidates(&S, S.nbooks - 1, &desks[S.nbooks - 1]);
+        }
+    }
+    if (argc > 2) {                                     /* the entries at this moment (New York, trading) */
+        long long now = 0;
+        sscanf(argv[2], "%lld", &now);
+        S.now = now;
+        S.trading = 1;
+        st_cycle_end(&S, 0, 0);                          /* polls, settles, manages nothing yet: the entries */
+        return 0;
+    }
+    for (int i = 0; i < S.nkeep; i++) emit(OUT_CANDIDATE, &S.keep[i], sizeof S.keep[i]);
+    return 0;
+}

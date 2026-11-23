@@ -4,7 +4,9 @@
 #define SW_LIB_AMERICAN_H
 #include "carry.h"
 
-#define TREE_MAX 400
+#ifndef TREE_MAX
+#define TREE_MAX 100            /* the board's trees: 50 steps; the checks on this computer build 400 */
+#endif
 
 /* the carry's factors a(t), b(t) at the tree's times t = n T / N, n = 0..N */
 void tree_factors(const carry_t *cr, double T, int N, double *fa, double *fb);

@@ -12,9 +12,10 @@
 #include <stdint.h>
 #include "desk.h"
 
-#define ST_SYMBOLS 8
-#define LEG_MAX 128
+#define ST_SYMBOLS 6
+#define LEG_MAX 96
 #define KEEP_MAX 64
+#define VERT_MAX 32
 #define POS_MAX 32
 #define ORD_MAX 48
 #define ATT_MAX 128
@@ -102,6 +103,7 @@ typedef struct {
     int qty; double limit, width;
     int64_t placed, life, seen; int status;                  /* 0 open, 1 filled, 2 cancelled */
     double fill_price; int64_t filled; int fill_how;         /* 1 the quotes, 2 trades or quotes at the targets */
+    int reason_code; double reason_a;                        /* closing: CLOSE_*; opening: the edge */
     /* its legs in the latest chain of its underlying (taken while that is loaded) */
     int cur_ok; int64_t cur_now; double cur_bid[4], cur_ask[4], cur_last[4]; int64_t cur_last_t[4]; int cur_have[4];
 } order_t;
@@ -117,10 +119,57 @@ typedef struct {
     int stopped;
 } st_state;
 
-/* the records the strategy sends the computer (the board's orders ring) */
+/* the records the strategy sends the computer (the board's orders ring); the computer writes the Python's words */
 enum { OUT_SAY = 1, OUT_ORDER = 2, OUT_CANCEL = 3, OUT_OPENED = 5, OUT_CLOSED = 6, OUT_CANDIDATE = 7,
        OUT_EQUITY = 8, OUT_BOOK = 9 };
+enum { SAY_STALE = 1, SAY_DESK_PRICES = 2, SAY_WAIT_CLOSE = 3, SAY_STOP = 4, SAY_DAY_LOSS = 5, SAY_NO_BOOK = 6 };
+enum { CLOSE_ORDER = 1, CLOSE_EXPIRED = 2, CLOSE_EXPIRY_NEAR = 3, CLOSE_EVENT = 4, CLOSE_EXDIV = 5, CLOSE_PROFIT = 6,
+       CLOSE_STOP = 7 };
+typedef struct { int code; char sym[8]; double a, b; int64_t now; } out_say;
+typedef struct { int position, qty; double debit, fees, pnl; int reason; double a; int64_t now; } out_closed;
+typedef struct { int position, order, qty; double credit, fees; int how; int64_t now; } out_opened;
+typedef struct { int order; int64_t now; } out_cancel;
+typedef struct {
+    int64_t now; double realized, fees, unrealized, open_risk; int positions, orders, new_today; double capital;
+    uint32_t board_mask;
+} out_equity;
 typedef void (*st_emit_fn)(int type, const void *data, int len);
 
+/* the daily closes of an underlying (its realized vol, the settlement of an expired position) */
+#define CLOSE_MAX 64
+typedef struct { char sym[8]; int n; int64_t day[CLOSE_MAX]; double close[CLOSE_MAX]; } st_closes;
+
+typedef struct strategy strategy_t;
+/* the model's prices of a book's legs (fair0, fair1, delta, source 1), its chances (ab_*) and the expiries' ATM
+   variances (natm, atm_*): 0, or non-zero when the engine fails (the desk's prices then) */
+typedef int (*st_price_fn)(void *ctx, strategy_t *s, book_t *b, const desk_t *d, const desk_t *d1);
+
+struct strategy {
+    st_config cfg;
+    st_state st;
+    st_emit_fn emit;
+    uint64_t (*clock)(void); uint64_t clock_per_ms;
+    int64_t now; int trading;
+    int nbooks; book_t books[ST_SYMBOLS];
+    int nkeep; cand_t keep[KEEP_MAX];
+};
+
 void st_default_config(st_config *c);
+void st_init(strategy_t *s, const st_config *cfg, st_emit_fn emit, uint64_t (*clock)(void), uint64_t per_ms);
+void st_cycle_begin(strategy_t *s, int64_t now, int trading);
+int  st_held(const st_state *st, const char *sym, opt_id *out, int max);
+/* one underlying's book and candidates: the chain and its desk (built with the held options kept), the stock now
+   (0: none), its daily closes, the dates listed as events (events.csv) */
+int  st_book(strategy_t *s, const chain_t *ch, desk_t *d, double S1, int session_open, const opt_id *keep, int nkeep,
+             const double *closes, int nclose, const int64_t *listed_day, int nlisted, st_price_fn price, void *pctx);
+void st_candidates(strategy_t *s, int book, const desk_t *d);
+/* the rest of the cycle: the orders polled, expired positions settled, exits, entries, the records */
+void st_cycle_end(strategy_t *s, const st_closes *closes, int ncl);
+void st_say(strategy_t *s, int code, const char *sym, double a, double b);
+double st_risk(const st_state *st, const char *sym);
+double book_p_above(const book_t *b, int64_t e, double x);
+double cand_credit(const cand_t *c);
+double cand_natural(const cand_t *c);
+double cand_max_loss(const cand_t *c);
+double cand_score(const cand_t *c);
 #endif

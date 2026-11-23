@@ -2,7 +2,8 @@
 #include "lm.h"
 #include "mlib.h"
 
-static double J[LM_MMAX * LM_NMAX], r0[LM_MMAX], r1[LM_MMAX], rt[LM_MMAX];
+#define J_MAX 4096                /* m n at most: the SVI fits (178 x 5), the PDE fits (256 x 8) */
+static double J[J_MAX], r0[LM_MMAX], r1[LM_MMAX], rt[LM_MMAX];
 
 static double half_sq(const double *r, int m) {
     double s = 0.0;
@@ -64,6 +65,7 @@ int lm_solve(lm_fn f, lm_jac_fn jac, void *ctx, int n, int m, double *x, const d
              const double *scale, const lm_opts *o, lm_info *info) {
     info->iters = info->evals = info->refused = 0;
     info->stop = 0;
+    if (n > LM_NMAX || m > LM_MMAX || m * n > J_MAX) return -1;
     for (int j = 0; j < n; j++) x[j] = x[j] < lo[j] ? lo[j] : x[j] > hi[j] ? hi[j] : x[j];
     info->evals++;
     if (f(ctx, x, r0)) { info->refused++; return -1; }
