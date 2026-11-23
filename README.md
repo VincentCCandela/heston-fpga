@@ -244,29 +244,43 @@ buffer in the board's LPDDR2.
 
 ## Timing: the board against the computer
 
-Each engine's job run again and again with the same inputs, on the board alone
-(the engine's own count of its clock cycles from start to end) and on the
-computer alone (the same job in C on one core of an i9-14900K,
-`tools/cjobs.c`). Mean ± standard deviation of the run time:
+Each engine's job run again and again with the same inputs, on the board and on
+the computer alone. **The board** (23 November, over USB): the whole job there
+and back as the computer timed it, and its three parts - the computer's own
+work (building the words to send, reading the reply), the link (the bytes on
+the wire and the USB bridge) and the engine (its own count of its clock
+cycles). **The computer**: the same job alone, in C on one core of an
+i9-14900K (`tools/cjobs.c`), unloaded (22 November, no other programs open).
+Mean ± standard deviation of the run time:
 
-| job | board | computer, quiet | computer, every core busy | computer, its core reserved, the rest busy |
-|---|---|---|---|---|
-| filter observation | 83.02 µs ± 0 | 65.14 µs ± 42.6 µs | 104.6 µs ± 25 µs | 54.5 µs ± 17.4 µs |
-| Heston solve | 35.052 ms ± 0 | 2.501 ms ± 0.105 ms | 21.95 ms ± 10 ms | 3.396 ms ± 1.01 ms |
-| Bates solve | 100.04 ms ± 0 | 12.28 ms ± 0.214 ms | 110 ms ± 24.1 ms | 20.75 ms ± 2.66 ms |
-| rough Bergomi solve | 5.8753 ms ± 0 | 19.37 ms ± 0.109 ms | 309.2 ms ± 47.9 ms | 39.22 ms ± 2.42 ms |
-| LSV fine march | 93.54 ms ± 0 | 12.07 ms ± 0.0835 ms | 87.63 ms ± 32.6 ms | 18.76 ms ± 2.6 ms |
-| LSV coarse march | 156.93 ms ± 0 | 19.51 ms ± 0.181 ms | 165.4 ms ± 62.2 ms | 31.67 ms ± 4.13 ms |
+| job | board, there and back | the computer's work | the link | the engine | computer alone (C), unloaded |
+|---|---|---|---|---|---|
+| filter observation | 2.111 ms ± 315 µs | 53.75 µs ± 15.4 µs | 1.974 ms ± 315 µs | 83.02 µs ± 0 | 65.14 µs ± 42.6 µs |
+| Heston solve | 40.96 ms ± 45.9 µs | 182.9 µs ± 22.6 µs | 5.725 ms ± 50 µs | 35.052 ms ± 0 | 2.501 ms ± 105 µs |
+| Bates solve | 105.9 ms ± 95.2 µs | 214.7 µs ± 37.5 µs | 5.656 ms ± 94.8 µs | 100.04 ms ± 0 | 12.28 ms ± 214 µs |
+| rough Bergomi solve | 47.04 ms ± 471 µs | 12.35 ms ± 483 µs | 28.81 ms ± 180 µs | 5.8753 ms ± 0 | 19.37 ms ± 109 µs |
+| LSV fine march | 98.91 ms ± 72.8 µs | 489.2 µs ± 45.9 µs | 4.879 ms ± 84.7 µs | 93.54 ms ± 0 | 12.07 ms ± 83.5 µs |
+| LSV coarse march | 163.9 ms ± 341 µs | 785.6 µs ± 301 µs | 6.167 ms ± 82 µs | 156.93 ms ± 0 | 19.51 ms ± 181 µs |
 
-The board's standard deviation is zero: every run of a job took the same
-number of clock cycles (6 310 runs), with other parameters and with the
-computer busy. Quiet, the computer is faster for every job but rough Bergomi;
-it varies from run to run, much more when its other cores are busy, and its
-mean is then above the board's time for four of the six jobs. Every
-condition, with medians, percentiles and the slowest runs:
-[docs/timing.md](docs/timing.md) (in seconds: [docs/timing.csv](docs/timing.csv));
-the report: [docs/jitter_report.txt](docs/jitter_report.txt); the samples:
-`jitter_runs/`.
+Unloaded, the computer is faster for every job once the board's whole round
+trip is counted; for rough Bergomi, whose engine alone is faster (5.9 ms
+against 19.4), the link (28.8 ms, its histograms coming back at 1 Mbaud) and
+the computer's work (12.4 ms) decide it. The engine itself never varies: every
+run of a job took the same number of clock cycles (6 310 runs), with other
+parameters and with the computer busy. Around it the link and the computer's
+own work vary by 0.07 to 1 % of the mean for the solves and marches, and by
+15 % for the filter observation, whose 2.1 ms round trip is nearly all link.
+With every core of the computer busy, the board's round trip still varies by
+under 3 % for the PDE and LSV jobs, while the computer alone varies by 15 to
+46 %; its slowest run is then longer than the board's slowest round trip for
+Bates, rough Bergomi and the LSV marches, not for the Heston solve or the
+filter observation. That table, and every condition with medians,
+percentiles and the slowest runs: [docs/timing.md](docs/timing.md) (in
+seconds: [docs/timing.csv](docs/timing.csv)); the report:
+[docs/jitter_report.txt](docs/jitter_report.txt); the samples: `jitter_runs/`.
+Over Wi-Fi the link takes longer and varies more (one filter observation:
+8.4 ms at the median against 2.0 over USB); the engine's clock counts are the
+same.
 
 ## Correctness: how the results are checked
 
@@ -1110,12 +1124,14 @@ histogram entries, and a path-dependent solve reads whole histograms
 
 **Timing stability** (`docs/jitter_report.txt`, measured with
 `tools/jitter.py`; the samples are in `jitter_runs/`). Each job again and
-again with the same inputs: on the board alone - the engine's own count of
-its clocks, so that neither the link nor the network is in it - and on the
-computer alone, the same job in C on one core (`tools/cjobs.c`, checked
-against the float64 models to 1e-15). The board took the same number of
-clocks in every one of 6 310 runs, with other parameters and with the
-computer busy: a standard deviation of zero. The computer:
+again with the same inputs: on the board over USB - the whole job there and
+back, and in it the engine's own count of its clocks - and on the computer
+alone, the same job in C on one core (`tools/cjobs.c`, checked against the
+float64 models to 1e-15). The engine took the same number of clocks in every
+one of 6 310 runs, with other parameters and with the computer busy: a
+standard deviation of zero. The round trip around it varies by 0.07 to 1 %
+of the mean for the solves and marches, 15 % for the filter observation. The
+computer:
 
 (The means and standard deviations: *Timing: the board against the computer*,
 above.)
@@ -1124,7 +1140,7 @@ Quiet, the computer's solves and marches vary by 0.2 to 4 % (standard
 deviation over mean); its 38 us filter step takes about 3.5 times as long in
 a third of the runs, when its core has gone into a deep idle state since the
 last one. With every core busy, the Heston, Bates and LSV runs took longer
-than the board's fixed time in 16 to 44 % of cases. Pinned to a P-core at
+than the board's engine time in 16 to 44 % of cases. Pinned to a P-core at
 real-time priority a job is no longer preempted, but its core's other thread
 and the shared cache and memory still slow it down: 1.2 to 2 times with its
 whole core kept free, 2.8 to 8 times without.
@@ -1167,10 +1183,12 @@ handle one grid point, one particle or one path-step per element per clock,
 at 50 MHz, and one core of a desktop processor does better with the same
 algorithms in compiled code: the same jobs in C on a core of an i9-14900K held
 at 4.5 GHz took 2.5 ms for the Heston solve of the sample chain (the engine 35
-ms), 12 ms for an LSV march (94) and 38 us for a filter observation (83).
-Rough Bergomi is the exception: 19 ms against the engine's 5.9, its six lanes
-each finishing a path-step - three random numbers, an exponential, a square
-root - every clock (*Timing stability*, above). For Heston and Bates a
+ms, 41 ms there and back over USB), 12 ms for an LSV march (94; 99) and 38 us
+for a filter observation (83 us; 2.1 ms). Rough Bergomi's engine is the
+exception: 5.9 ms against the computer's 19, its six lanes each finishing a
+path-step - three random numbers, an exponential, a square root - every clock;
+there and back, its histograms over the 1 Mbaud link make it 47 ms
+(*Timing: the board against the computer*, above). For Heston and Bates a
 semi-analytic pricer on a PC calibrates faster than any PDE solver. What the
 PDE route buys is generality (the same machine prices under models with no
 closed form). Rough Bergomi has neither a closed form nor a PDE, so its

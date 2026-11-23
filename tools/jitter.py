@@ -846,8 +846,9 @@ IMPL_NAMES = {"c": "C (tools/cjobs.c, one core)", "numpy": "Python and numpy (th
 
 
 def summary(runs: List[dict], say=print):
-    """The comparison: each job on the board alone - the engine's own count of its clocks from start to end, kept
-    on the board, so that neither the link nor the network is in it - against the same job on the computer
+    """The comparison: each job's engine on the board - its own count of its clocks from start to end, kept on the
+    board, which neither the link nor the computer touches (the job there and back, and its parts: sd_table) -
+    against the same job on the computer
     alone, timed on the computer: in C, and in Python with numpy (one table each)."""
     board, by_impl = {}, {}
     for r in runs:
@@ -861,9 +862,10 @@ def summary(runs: List[dict], say=print):
                 b["cycles"] += s["cycles"]
             else:
                 by_impl.setdefault(s.get("impl", "numpy"), {}).setdefault(key, {})[s["condition"]] = sorted(s["wall_ns"])
-    say("Each job again and again with the same inputs: on the board alone (the engine's own count of its clocks,")
-    say("start to end, on the board) and on the computer alone.  Under 'every core busy' and 'its core reserved',")
-    say("the factor is the run's time over the quiet computer's median.")
+    say("Each job again and again with the same inputs: on the board (here its engine alone: its own count of its")
+    say("clocks, start to end, on the board; the job there and back with its parts follows below) and on the")
+    say("computer alone.  Under 'every core busy' and 'its core reserved', the factor is the run's time over the")
+    say("quiet computer's median.")
     for impl in [i for i in ("c", "numpy") if i in by_impl] or [None]:
         say("")
         say(f"  the computer's version: {IMPL_NAMES.get(impl, '-')}")
@@ -872,7 +874,7 @@ def summary(runs: List[dict], say=print):
 
 def _summary_table(board: dict, comp: dict, say):
     w = 16
-    say(f"  {'':20s}  {'board alone':<29s}  {'computer alone':<s}")
+    say(f"  {'':20s}  {'board, the engine':<29s}  {'computer alone':<s}")
     say(f"  {'':20s}  {'':29s}  {'quiet':<32s}  {'every core busy':<{2 * w + 1}s}  its core reserved, others busy")
     say(f"  {'job':20s}  {'runs':>5s} {'every run':>11s} {'spread':>11s}  {'median':>10s} {'p99':>10s} {'worst':>10s}"
         f"  {'median':>{w}s} {'worst':>{w}s}  {'median':>{w}s} {'worst':>{w}s}")
@@ -908,6 +910,33 @@ def pm(mean: float, sd: float) -> str:
     return f"{mean / f:.4g} +- {sd / f:.3g} {unit}" if sd else f"{mean / f:.5g} +- 0 {unit}"
 
 
+PARTS = (("overall", "there and back"), ("computer", "the computer's work"), ("link", "the link"),
+         ("engine", "the engine"))
+LINK_NAMES = {"wifi": "Wi-Fi", "usb": "USB"}
+
+
+def board_parts(runs: List[dict]) -> Dict[tuple, dict]:
+    """Per (build, job) and board condition: the job there and back as the computer timed it (overall), and its
+    parts - the computer's own work (building the words before the first byte goes out, reading the reply after
+    the last one comes in), the link (from the first byte out to the last byte back, less the engine: the wire
+    and the USB bridge), the engine (its own clock count).  {"overall": [ns], ..., "link_name": "USB"}."""
+    out: Dict[tuple, dict] = {}
+    for r in runs:
+        clk = r.get("board", {}).get("clk_hz", 50_000_000)
+        name = LINK_NAMES.get(r.get("board", {}).get("link", ""), "")
+        for s in r["series"]:
+            if s["where"] != "board" or s["job"] == "link" or not s.get("xfer_ns"):
+                continue
+            eng = [c * 1e9 / clk for c in s["cycles"]]
+            d = out.setdefault((r["build"], s["job"]), {}).setdefault(
+                s["condition"], dict(overall=[], computer=[], link=[], engine=[], link_name=name))
+            d["overall"] += list(s["wall_ns"])
+            d["computer"] += [w - x for w, x in zip(s["wall_ns"], s["xfer_ns"])]
+            d["link"] += [x - e for x, e in zip(s["xfer_ns"], eng)]
+            d["engine"] += eng
+    return out
+
+
 def sd_table(runs: List[dict], say=print):
     """The standard deviation of the run times (and their mean) for every job: the board alone (its clock count:
     every run of a job alike), and the computer under each condition, one table per version of its jobs."""
@@ -924,15 +953,32 @@ def sd_table(runs: List[dict], say=print):
                 by_impl.setdefault(s.get("impl", "numpy"), {}).setdefault(key, {})[s["condition"]] = s["wall_ns"]
     names = {"default": "quiet", "tuned": "tuned", "busy": "every core busy", "blas1_busy": "one BLAS thread",
              "tuned_busy": "tuned, busy", "reserved_busy": "core reserved"}
+    parts = board_parts(runs)
+    if parts:
+        say("")
+        say("The board's jobs there and back, as the computer timed them, and their parts: mean +- standard")
+        say("deviation (n - 1).  The computer's work: the words built before the first byte goes out and the reply")
+        say("read after the last one comes in; the link: the rest of the round trip but the engine; the engine: its")
+        say("own clock count.  'idle': the computer driving the board did nothing else; 'busy': every core busy.")
+        for cond in ("idle", "busy"):
+            rows_ = [(k, v[cond]) for k, v in sorted(parts.items(), key=lambda kv: job_order(kv[0])) if cond in v]
+            if not rows_:
+                continue
+            say("")
+            say(f"  the board over {rows_[0][1]['link_name'] or 'its link'}, the computer {cond}")
+            say(f"  {'job':20s}" + "".join(f" {label:>24s}" for _, label in PARTS))
+            for key, d in rows_:
+                say(f"  {JOB_NAMES.get(key[1], key[1]):20s}" + "".join(
+                    f" {pm(sum(d[p]) / len(d[p]), stats(d[p])['sd']):>24s}" for p, _ in PARTS))
     say("")
     say("Standard deviation of the run times: mean +- standard deviation of all runs (the sample's, n - 1).  The")
-    say("board alone: its clock count, the same in every run of a job, so 0; the computer alone, per condition.")
+    say("board's engine: its clock count, the same in every run of a job, so 0; the computer alone, per condition.")
     for impl in [i for i in ("c", "numpy") if i in by_impl]:
         comp = by_impl[impl]
         conds = [c for c in CONDITIONS if any(c in v for v in comp.values())]
         say("")
         say(f"  the computer's version: {IMPL_NAMES[impl]}")
-        say(f"  {'job':20s} {'board alone':>20s}" + "".join(f" {names[c]:>21s}" for c in conds))
+        say(f"  {'job':20s} {'board, the engine':>20s}" + "".join(f" {names[c]:>21s}" for c in conds))
         for key in sorted(set(board) | set(comp), key=job_order):
             b = board.get(key)
             cell = pm(sum(b) / len(b), stats(b)["sd"]) if b else "-"
@@ -1035,17 +1081,23 @@ def summary_rows(runs: List[dict]) -> List[dict]:
             else:
                 comp.setdefault(key, {})[(s.get("impl", "numpy"), s["condition"])] = s["wall_ns"]
                 labels.setdefault(key, s.get("label", ""))
+    parts = board_parts(runs)
     rows = []
 
-    def row(key, where, impl, cond, v):
+    def row(key, where, impl, cond, v, part="overall"):
         st = stats(v)
         rows.append(dict(job=JOB_NAMES.get(key[1], key[1]), build=key[0], label=labels.get(key, ""), where=where,
-                         implementation=impl, condition=cond, runs=st["n"], mean_s=st["mean"] / 1e9,
+                         implementation=impl, condition=cond, part=part, runs=st["n"], mean_s=st["mean"] / 1e9,
                          sd_s=st["sd"] / 1e9, min_s=st["min"] / 1e9, median_s=st["p50"] / 1e9,
                          p99_s=(pct(sorted(v), 99) / 1e9) if st["n"] >= 100 else None, max_s=st["max"] / 1e9))
     for key in sorted(set(board) | set(comp), key=job_order):
+        for cond in ("idle", "busy"):
+            d = parts.get(key, {}).get(cond)
+            if d:
+                for p, _ in PARTS:
+                    row(key, "board", f"FPGA engine over {d['link_name']}", cond, d[p], p)
         if key in board:
-            row(key, "board", "FPGA engine", "any", board[key])
+            row(key, "board", "FPGA engine", "any", board[key], "engine, every run")
         for impl in ("c", "numpy"):
             for c in CONDITIONS:
                 v = comp.get(key, {}).get((impl, c))
@@ -1057,8 +1109,8 @@ def summary_rows(runs: List[dict]) -> List[dict]:
 def write_csv(runs: List[dict], path: str):
     import csv
     rows = summary_rows(runs)
-    cols = ["job", "build", "where", "implementation", "condition", "runs", "mean_s", "sd_s", "min_s", "median_s",
-            "p99_s", "max_s"]
+    cols = ["job", "build", "where", "implementation", "condition", "part", "runs", "mean_s", "sd_s", "min_s",
+            "median_s", "p99_s", "max_s"]
     with open(path, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(cols)
@@ -1067,50 +1119,69 @@ def write_csv(runs: List[dict], path: str):
 
 
 def write_markdown(runs: List[dict], path: str):
-    """docs/timing.md: mean and standard deviation of the run times, the board against the computer, as tables."""
+    """docs/timing.md: mean and standard deviation of the run times, the board against the computer, as tables: the
+    board's jobs there and back over its link with their parts (the computer's work, the link, the engine), and the
+    computer alone."""
     rows = summary_rows(runs)
     jobs = list(dict.fromkeys(r["job"] for r in rows))
+    link = next((r["implementation"].split(" over ")[-1] for r in rows
+                 if r["where"] == "board" and " over " in r["implementation"]), "its link")
+    days = sorted({r_["date"][:10] for r_ in runs if r_.get("board", {}).get("link")})
 
-    def unit(job):
-        b = [r for r in rows if r["job"] == job and r["where"] == "board"]
-        ref = b[0]["mean_s"] if b else min(r["median_s"] for r in rows if r["job"] == job)
-        return ("µs", 1e6) if ref < 1e-3 else ("ms", 1e3)
-
-    def num(x, job, digits=4):
+    def num(x, digits=4):
         if x is None:
             return "-"
-        u, f = unit(job)
-        return f"{x * f:.{digits}g} {u}" if x else "0"
+        if x == 0:
+            return "0"
+        u, f = ("µs", 1e6) if x < 1e-3 else (("ms", 1e3) if x < 1.0 else ("s", 1.0))
+        return f"{x * f:.{digits}g} {u}"
 
-    def get(job, where, impl=None, cond=None):
+    def pmc(r, digits=4):
+        return f"{num(r['mean_s'], digits)} ± {num(r['sd_s'], 3)}" if r else "-"
+
+    def get(job, where, impl=None, cond=None, part="overall"):
         for r in rows:
             if r["job"] == job and r["where"] == where and (impl is None or r["implementation"] == impl) and \
-                    (cond is None or r["condition"] == cond):
+                    (cond is None or r["condition"] == cond) and r["part"] == part:
                 return r
         return None
 
+    def board(job, cond, part):
+        return next((r for r in rows if r["job"] == job and r["where"] == "board" and r["condition"] == cond
+                     and r["part"] == part), None)
+
     L = ["# Timing: the board against the computer", "",
-         "Each engine's job run again and again with the same inputs (22 November 2026). **The board**: the engine's "
-         "own count of its clock cycles from the start of the job to its end, on the board (50 MHz), so that neither the "
-         "link nor the network is in it. **The computer**: the same job in C on one core of an Intel Core i9-14900K "
+         f"Each engine's job run again and again with the same inputs. **The board** ({', '.join(days)}): the job there "
+         f"and back over {link} as the computer timed it, from the first word built to the last word of the reply "
+         "read, and its parts: **the computer's work** (building the words before the first byte goes out, reading "
+         "the reply after the last one comes in), **the link** (the rest of the round trip but the engine: the bytes "
+         "on the wire, at 1 Mbaud or the LSV build's 2 Mbaud, and the USB bridge) and **the engine** (its own count "
+         "of its clock cycles from start to end, at 50 MHz). **The computer**: the same job alone, in C on one core of an Intel Core i9-14900K "
          "(P-cores held at 4.5 GHz), timed on the computer (`tools/cjobs.c`, checked against the float64 models to "
-         "1e-15). Mean and standard deviation of the run time over all runs. The full report: "
-         "[jitter_report.txt](jitter_report.txt); the samples: [jitter_runs/](../jitter_runs/); every number here: "
-         "`python3 tools/jitter.py --report jitter_runs --markdown docs/timing.md --csv docs/timing.csv` "
+         "1e-15), on 22 November with no other programs open. Mean ± standard deviation over all runs. The full "
+         "report: [jitter_report.txt](jitter_report.txt); the samples: [jitter_runs/](../jitter_runs/); every number "
+         "here: `python3 tools/jitter.py --report jitter_runs --markdown docs/timing.md --csv docs/timing.csv` "
          "([timing.csv](timing.csv) has them all in seconds).", "",
-         "## Mean ± standard deviation of the run time", "",
-         "| job | board | computer, quiet | computer, every core busy | computer, its core reserved, the rest busy |",
-         "|---|---|---|---|---|"]
+         f"## The board over {link} against the computer, unloaded", "",
+         "| job | board, there and back | the computer's work | the link | the engine | computer alone (C), unloaded |",
+         "|---|---|---|---|---|---|"]
     for job in jobs:
-        b = get(job, "board")
-        cells = [f"{num(b['mean_s'], job, 5)} ± 0" if b else "-"]
-        for cond in ("default", "busy", "reserved_busy"):
-            r = get(job, "computer", "C", cond) or get(job, "computer", "numpy", cond)
-            cells.append(f"{num(r['mean_s'], job)} ± {num(r['sd_s'], job, 3)}" if r else "-")
+        cells = [pmc(board(job, "idle", p), 5 if p == "engine" else 4) for p, _ in PARTS]
+        cells.append(pmc(get(job, "computer", "C", "default")))
         L.append(f"| {job} | " + " | ".join(cells) + " |")
-    L += ["", "The board's standard deviation is zero: every run of a job took the same number of clock cycles, "
-          "with other parameters and with the computer busy. In seconds a run is its clock count over the board's "
-          "50 MHz oscillator, the same from run to run.", ""]
+    L += ["", "The engine's standard deviation is zero: every run of a job took the same number of clock cycles, "
+          "with other parameters and with the computer busy. What varies on the board's side is the link and the "
+          "computer's own work around it.", "",
+          "## With every core of the computer busy", "",
+          "| job | board, there and back | the computer's work | the link | the engine | computer alone (C), every core "
+          "busy | computer alone (C), its core reserved |",
+          "|---|---|---|---|---|---|---|"]
+    for job in jobs:
+        cells = [pmc(board(job, "busy", p), 5 if p == "engine" else 4) for p, _ in PARTS]
+        cells += [pmc(get(job, "computer", "C", "busy")), pmc(get(job, "computer", "C", "reserved_busy"))]
+        L.append(f"| {job} | " + " | ".join(cells) + " |")
+    L.append("")
+    names = dict(PARTS)
     for impl, title in (("C", "Every condition: the computer in C"),
                         ("numpy", "Every condition: the computer in Python and numpy (the float64 models; measured "
                                   "earlier the same day, with other programs open)")):
@@ -1120,20 +1191,26 @@ def write_markdown(runs: List[dict], path: str):
               "| job | where | runs | mean | standard deviation | sd / mean | median | 99th percentile | slowest run |",
               "|---|---|---|---|---|---|---|---|---|"]
         for job in jobs:
-            sel = [r for r in rows if r["job"] == job and (r["where"] == "board" or r["implementation"] == impl)]
+            sel = [r for r in rows if r["job"] == job and r["where"] == "board" and r["part"] != "engine, every run"
+                   and (r["condition"] == "idle" or r["part"] == "overall")]
+            sel += [r for r in rows if r["job"] == job and r["where"] == "computer" and r["implementation"] == impl]
             for k, r in enumerate(sel):
-                where = "board" if r["where"] == "board" else f"computer, {COND_NAMES[r['condition']]}"
-                d = 5 if r["where"] == "board" else 4
-                L.append(f"| {job if k == 0 else ''} | {where} | {r['runs']:,} | {num(r['mean_s'], job, d)} | "
-                         f"{num(r['sd_s'], job, 3)} | {100.0 * r['sd_s'] / r['mean_s']:.2f} % | "
-                         f"{num(r['median_s'], job, d)} | {num(r['p99_s'], job, d)} | {num(r['max_s'], job, d)} |")
+                if r["where"] == "board":
+                    where = (f"board over {link}, " + ("the computer idle" if r["condition"] == "idle" else
+                                                        "every core of the computer busy") + f": {names[r['part']]}")
+                else:
+                    where = f"computer, {COND_NAMES[r['condition']]}"
+                d = 5 if r["part"] == "engine" else 4
+                L.append(f"| {job if k == 0 else ''} | {where} | {r['runs']:,} | {num(r['mean_s'], d)} | "
+                         f"{num(r['sd_s'], 3)} | {100.0 * r['sd_s'] / r['mean_s']:.2f} % | {num(r['median_s'], d)} | "
+                         f"{num(r['p99_s'], d)} | {num(r['max_s'], d)} |")
         L.append("")
     L += ["## The jobs and the conditions", ""]
     for job in jobs:
         lab = next((r["label"] for r in rows if r["job"] == job and r["where"] == "board"), "")
         L.append(f"- **{job}**: {lab}")
-    L += ["", "- **quiet**: as the tools run, on any core at normal priority; nothing else open for the C runs, a "
-          "Java program and a web browser for the numpy runs",
+    L += ["", "- **unloaded / quiet**: as the tools run, on any core at normal priority; nothing else open for the C "
+          "runs, a Java program and a web browser for the numpy runs",
           "- **pinned at real-time priority**: on one P-core thread (CPU 14), SCHED_FIFO 49",
           "- **every core busy**: one more process per CPU (30), each streaming through 16 MB and computing in turn",
           "- **its physical core reserved**: pinned at real-time priority, both threads of its core left free of the "
@@ -1261,7 +1338,7 @@ def plot(runs: List[dict], path: str, network: bool = False, impl: Optional[str]
                 curves = []
                 if s["where"] == "board":
                     if s["condition"] == "idle":
-                        curves.append(("board alone (the engine's clocks)", [c * 1e9 / clk for c in s["cycles"]],
+                        curves.append(("board, the engine (its clocks)", [c * 1e9 / clk for c in s["cycles"]],
                                        "k", "-", 2.2))
                     if network:
                         curves.append((f"board, there and back ({link})"
