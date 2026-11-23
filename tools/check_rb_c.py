@@ -27,6 +27,64 @@ BUILD = os.path.join(ROOT, "build", "sw_host")
 LN2 = math.log(2.0)
 
 
+def build_solve():
+    exe = os.path.join(BUILD, "test_rb_solve")
+    m = [os.path.join(ROOT, "sw", "lib", "m", f) for f in sorted(os.listdir(os.path.join(ROOT, "sw", "lib", "m")))
+         if f.endswith(".c")]
+    subprocess.run(["gcc", "-O2", "-ffp-contract=off", "-fno-fast-math", "-Wall", "-Wextra", "-Wno-unused-parameter",
+                    "-Wno-sign-compare", "-I", os.path.join(ROOT, "sw"), "-I", os.path.join(ROOT, "sw", "lib"), "-I",
+                    os.path.join(ROOT, "sw", "lib", "m"), "-o", exe, os.path.join(ROOT, "sw", "host", "test_rb_solve.c"),
+                    os.path.join(ROOT, "sw", "lib", "rb.c"), os.path.join(ROOT, "sw", "lib", "black.c"),
+                    os.path.join(ROOT, "sw", "host", "bus_host.c")] + m + ["-lm"], check=True)
+    return exe
+
+
+def solve_check(cfg, T, xi0, H, eta, rho, quotes, npaths, seed):
+    """The same solve by the C (sw/host/test_rb_solve.c) and by the Python client, each on the bit-accurate
+    simulator, the Python given the C's exponentials: the prices the same to the implied vols' inversion."""
+    exe = build_solve()
+    lines = [f"CFG {cfg.P} {cfg.NF} {cfg.LNM}", f"P {H.hex()} {eta.hex()} {rho.hex()}"]
+    lines += [f"E {float(t).hex()} {float(x).hex()}" for t, x in zip(T, xi0)]
+    lines += [f"Q {s} {float(k).hex()} {int(c)}" for s, k, c in quotes]
+    lines.append(f"RUN 32 {npaths} {seed}")
+    out = subprocess.run([exe, "sim:rb"], input="\n".join(lines) + "\n", capture_output=True, text=True, check=True,
+                         env=dict(os.environ, HESTON_FPGA_ROOT=ROOT)).stdout
+    px, lam, w = [], None, None
+    for ln in out.splitlines():
+        f = ln.split()
+        if f[0] == "RC":
+            rc = int(f[1])
+        elif f[0] == "SOE":
+            nf = int(f[1])
+            v = [float.fromhex(x) for x in f[3:]]
+            lam, w = np.array(v[0::2][:nf]), np.array(v[1::2][:nf])
+        elif f[0] == "PX":
+            px.append((float.fromhex(f[1]), float.fromhex(f[2])))
+    from rbfpga import session
+    L, info = session.connect("sim")
+    cl = rcl.RbClient(L, info)
+    sch = kn.make_schedule(T, per_expiry=32, min_steps=max(cfg.P, 4))
+    k = np.array([q[1] for q in quotes]); sg = np.array([q[0] for q in quotes]); cs = np.array([q[2] for q in quotes])
+    hist = rcl.plan_hist(sch, np.array(xi0), k, sg)
+    hmin = float(sch.h.min())
+    tau_max, tau_min = float(sch.expiries[-1]), hmin
+    soe = kn.Soe(H=H, lam=lam, w=w, tau_min=tau_min if tau_min < tau_max else 0.5 * tau_max, tau_max=tau_max,
+                 max_rel_err=0.0)
+    orig = rf.scheme_coefs
+    rf.scheme_coefs = lambda s_, h_, nf_, soe_=None, lg=0.0: orig(s_, h_, nf_, soe=soe, lg=lg)
+    try:
+        res = cl.solve(sch, rfl.RbParams(H=H, eta=eta, rho=rho, xi0=np.array(xi0, dtype=float)), npaths, k=k, seg=sg,
+                       call=cs, seed=seed, anti=True, lev=1.0, hist=hist)
+    finally:
+        rf.scheme_coefs = orig
+    dp = max(abs(a - b * math.exp(kk)) for (a, _), b, kk in zip(px, res.price, k))   # the client's: per unit of K
+    div = [abs(a - b) for (_, a), b in zip(px, res.iv) if math.isfinite(a) and math.isfinite(b)]
+    ok = rc == 0 and dp < 1e-7 and max(div) < 1e-6
+    print(f"[{'ok  ' if ok else 'FAIL'}] a solve of {len(quotes)} quotes on the simulator, the C's against the Python "
+          f"client's: prices to {dp:.1e} (units of the forward), vols to {max(div):.1e}; the C's status {rc}")
+    return ok
+
+
 def build():
     exe = os.path.join(BUILD, "test_rb")
     os.makedirs(BUILD, exist_ok=True)
@@ -142,6 +200,8 @@ def main():
         print(f"[{'ok  ' if ok else 'FAIL'}] {name}: {len(words)} words the same (the kernel's 8 exponentials: worst "
               f"relative error {c['soe_err']:.1e} on the board's fit, {py_soe.max_rel_err:.1e} on the computer's)"
               + ("" if ok else ":\n         " + "\n         ".join(bad)))
+        if name.startswith("an equity"):
+            ok_all &= solve_check(cfg, T, xi0, H, eta, rho, quotes, npaths, seed)
     sys.exit(0 if ok_all else 1)
 
 

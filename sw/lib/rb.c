@@ -352,19 +352,19 @@ int rb_solve(const rb_cfg *cfg, const rb_sched *sch, const rb_params *p, int npa
             double c = (double)ent[q][side][0];
             double sj = (double)(((uint64_t)ent[q][side][2] << 32) | ent[q][side][1]);
             double k2 = x0 + jj * w, e2 = m_exp(-k2 * LN2);
-            double put = (c - e2 * sj / ff) / ntot;
+            double put = (c - e2 * sj / ff) / ntot;               /* per unit of strike (the client's) */
             double cl = (e2 * (stot - sj) / ff - (ntot - c)) / ntot;
             ke[side] = k2 * LN2;
             pe[side] = call[q] ? cl : put;
-            ive[side] = ivol(pe[side], ke[side], T, call[q]);
+            ive[side] = ivol(pe[side] * m_exp(ke[side]), ke[side], T, call[q]);   /* in the forward's units */
         }
         double t = (k[q] - ke[0]) / (ke[1] - ke[0]);
         double v = (1.0 - t) * ive[0] + t * ive[1];
         if (m_isfinite(v)) {
             price[q] = black(m_exp(k[q]), v * v * T, call[q]);
             iv[q] = v;
-        } else {
-            price[q] = (1.0 - t) * pe[0] + t * pe[1];
+        } else {                                                    /* an edge without a vol: the price itself */
+            price[q] = ((1.0 - t) * pe[0] + t * pe[1]) * m_exp(k[q]);
             iv[q] = ivol(price[q], k[q], T, call[q]);
         }
     }
