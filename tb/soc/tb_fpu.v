@@ -5,6 +5,7 @@
 `timescale 1ns/1ps
 `default_nettype none
 module tb_fpu;
+    parameter NARROW = 0;            // rtl/soc/fpu.v NARROW: the LSV build's unit
     reg clk = 1'b0;
     always #10 clk = ~clk;
     reg resetn = 1'b0;
@@ -12,7 +13,7 @@ module tb_fpu;
     reg [31:0] insn = 32'd0, rs1 = 32'd0, rs2 = 32'd0;
     wire       pcpi_wr, pcpi_wait, pcpi_ready;
     wire [31:0] pcpi_rd;
-    fpu dut (.clk(clk), .resetn(resetn), .pcpi_valid(pcpi_valid), .pcpi_insn(insn), .pcpi_rs1(rs1), .pcpi_rs2(rs2),
+    fpu #(.NARROW(NARROW)) dut (.clk(clk), .resetn(resetn), .pcpi_valid(pcpi_valid), .pcpi_insn(insn), .pcpi_rs1(rs1), .pcpi_rs2(rs2),
              .pcpi_wr(pcpi_wr), .pcpi_rd(pcpi_rd), .pcpi_wait(pcpi_wait), .pcpi_ready(pcpi_ready));
 
     integer clocks;

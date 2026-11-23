@@ -5,6 +5,7 @@ board's own processor:
     python3 -s tools/run_cycle.py --where host     # build/sw_host/strategy, the engine on the board over USB
     python3 -s tools/run_cycle.py --where board    # the board's processor (load, feed the records, read the ring)
     ... --model bates                              # build/sw_host/strategy_bates, build/soc/strategy_bates.words
+    ... --model lsv                                # the LSV build (2 Mbaud): build/sw_host/strategy_lsv, ...
 
 The inputs: recorded Cboe chains (~/lsv_runs/equities), closes from a fixed random walk, a Treasury row, at
 11:00 New York on the chains' day, the market open.  Prints each book (its stages' times, its fit), the
@@ -58,7 +59,8 @@ def run_host(data, model):
     with open(fin, "wb") as f:
         f.write(data)
     t0 = time.time()
-    env = dict(os.environ, IO_IN=fin, IO_OUT=fout, BUS=os.environ.get("BUS", "/dev/ttyUSB0"))
+    env = dict(os.environ, IO_IN=fin, IO_OUT=fout,
+               BUS=os.environ.get("BUS", "/dev/ttyUSB0@2000000" if model == "lsv" else "/dev/ttyUSB0"))
     subprocess.run([exe], env=env, check=True)
     secs = time.time() - t0
     raw = open(fout, "rb").read()
@@ -66,10 +68,10 @@ def run_host(data, model):
     return words, secs
 
 
-def run_board(data, program):
+def run_board(data, program, model):
     from hestonfpga import cpu as cp
     from hestonfpga import link as lk
-    L = lk.Link(lk.SerialTransport("/dev/ttyUSB0", timeout=10.0))
+    L = lk.Link(lk.SerialTransport("/dev/ttyUSB0", baud=2000000 if model == "lsv" else 1000000, timeout=10.0))
     L.sync()
     c = cp.Cpu(L)
     c.load(cp.read_words(program))
@@ -101,13 +103,13 @@ def run_board(data, program):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--where", choices=["host", "board"], default="host")
-    ap.add_argument("--model", choices=["heston", "bates"], default="heston")
+    ap.add_argument("--model", choices=["heston", "bates", "lsv"], default="heston")
     ap.add_argument("--program", help="the board's program (default build/soc/strategy_<model>.words)")
     a = ap.parse_args()
     a.program = a.program or os.path.join(ROOT, "build", "soc", f"strategy_{a.model}.words")
     data, at = inputs()
     print(f"{len(data)} bytes of input records: {len(SYMBOLS)} chains, at {at.astimezone(eq.NY):%Y-%m-%d %H:%M} New York")
-    words, secs = run_host(data, a.model) if a.where == "host" else run_board(data, a.program)
+    words, secs = run_host(data, a.model) if a.where == "host" else run_board(data, a.program, a.model)
     recs, rest = br.decode_out(words)
     os.makedirs(OUT, exist_ok=True)
     with open(os.path.join(OUT, f"{a.model}_{a.where}.json"), "w") as f:

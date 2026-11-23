@@ -1,7 +1,8 @@
 # ---------------------------------------------------------------------------
 # Revision lsv_soc_c5g: the LSV build with the board's own processor (branch all-on-board, docs/all_on_board.md).
 # The settings of lsv_c5g, the engine forward-only (FWD_ONLY: no backward march, no second density) and, between
-# the "soc" marks at the end, the processor: the WITH_SOC macro, its sources and its SRAM's pins.
+# the "soc" marks at the end, the processor (its floating-point unit narrow, no integer divider: rtl/soc/soc.v
+# FPU_NARROW, CPU_DIV; the program built with sw/build.py --lite): the WITH_SOC macro, its sources, its SRAM's pins.
 # ---------------------------------------------------------------------------
 set_parameter -name FWD_ONLY 1
 # ---------------------------------------------------------------------------
@@ -34,7 +35,8 @@ set_global_assignment -name SEARCH_PATH ../rtl/gen
 
 # ---- synthesis and fitting ------------------------------------------------
 # One fitter processor: with several, Quartus 24.1 crashed on the Bates build (quartus/README.txt)
-set_global_assignment -name OPTIMIZATION_MODE "HIGH PERFORMANCE EFFORT"
+# the room for the processor: balanced, not "HIGH PERFORMANCE EFFORT" (lsv_c5g's), and the processor for area
+set_global_assignment -name OPTIMIZATION_MODE BALANCED
 set_global_assignment -name AUTO_SHIFT_REGISTER_RECOGNITION AUTO
 set_global_assignment -name AUTO_RAM_RECOGNITION ON
 set_global_assignment -name AUTO_ROM_RECOGNITION ON
@@ -182,6 +184,7 @@ set_global_assignment -name VERILOG_FILE ../../rtl/soc/bus_arb.v
 # the floating-point unit's registers stay where they are: its results are taken on a multicycle path
 # (lsv/quartus/lsv_c5g.sdc), which register retiming would move them off
 set_instance_assignment -name ADV_NETLIST_OPT_ALLOWED "NEVER ALLOW" -to "lsv_top:u_top|soc:u_soc|fpu:u_fpu"
+set_instance_assignment -name OPTIMIZATION_TECHNIQUE AREA -to "lsv_top:u_top|soc:u_soc"
 # its SRAM, IS61WV25616BLL-10 (Terasic's C5G user manual, table 3-10: every pin 3.3 V)
 set_location_assignment PIN_B25  -to SRAM_A[0]
 set_location_assignment PIN_B26  -to SRAM_A[1]

@@ -34,6 +34,8 @@ module soc #(
     parameter CLK_HZ  = 50000000,
     parameter BAUD    = 1000000,
     parameter [31:0] ID = 32'h0,
+    parameter        FPU_NARROW = 0,       // rtl/soc/fpu.v NARROW (the LSV build)
+    parameter        CPU_DIV = 1,          // 0: no divider (the program built with -mno-div: sw/build.py --lite)
     parameter RING_AW = 9,
     parameter CACHE_LINES_LOG2 = 9,             // the cache: 2^n lines of 16 bytes (9: 8 KB)
     parameter SCRATCH_AW = 11                   // the fast RAM: 2^n words (11: 8 KB)
@@ -91,7 +93,7 @@ module soc #(
     picorv32 #(
         .ENABLE_COUNTERS(1), .ENABLE_REGS_16_31(1), .ENABLE_REGS_DUALPORT(1), .BARREL_SHIFTER(1),
         .TWO_CYCLE_COMPARE(0), .TWO_CYCLE_ALU(0), .COMPRESSED_ISA(0), .CATCH_MISALIGN(1), .CATCH_ILLINSN(1),
-        .ENABLE_PCPI(1), .ENABLE_MUL(1), .ENABLE_FAST_MUL(0), .ENABLE_DIV(1), .ENABLE_IRQ(0), .ENABLE_TRACE(0),
+        .ENABLE_PCPI(1), .ENABLE_MUL(1), .ENABLE_FAST_MUL(0), .ENABLE_DIV(CPU_DIV), .ENABLE_IRQ(0), .ENABLE_TRACE(0),
         .PROGADDR_RESET(32'h0000_0000), .STACKADDR(32'h4000_0000 + (32'd4 << SCRATCH_AW))
     ) u_cpu (
         .clk(clk), .resetn(cpu_resetn), .trap(trap),
@@ -101,7 +103,7 @@ module soc #(
         .pcpi_valid(pcpi_valid), .pcpi_insn(pcpi_insn), .pcpi_rs1(pcpi_rs1), .pcpi_rs2(pcpi_rs2),
         .pcpi_wr(pcpi_wr), .pcpi_rd(pcpi_rd), .pcpi_wait(pcpi_wait), .pcpi_ready(pcpi_ready),
         .irq(32'd0), .eoi(), .trace_valid(), .trace_data());
-    fpu u_fpu (.clk(clk), .resetn(cpu_resetn), .pcpi_valid(pcpi_valid), .pcpi_insn(pcpi_insn),
+    fpu #(.NARROW(FPU_NARROW)) u_fpu (.clk(clk), .resetn(cpu_resetn), .pcpi_valid(pcpi_valid), .pcpi_insn(pcpi_insn),
                .pcpi_rs1(pcpi_rs1), .pcpi_rs2(pcpi_rs2), .pcpi_wr(pcpi_wr), .pcpi_rd(pcpi_rd),
                .pcpi_wait(pcpi_wait), .pcpi_ready(pcpi_ready));
 

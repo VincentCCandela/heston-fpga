@@ -6,6 +6,7 @@
 #define SW_LIB_MODEL_PDE_H
 #include "desk.h"
 #include "pde.h"
+#include "strategy.h"
 
 enum { MODEL_HESTON = 0, MODEL_BATES = 1 };
 #define PDE_FIT_EXP 12
@@ -38,4 +39,13 @@ int pde_model_fit(pde_client *cl, const desk_t *d, int model, const double *star
    (atm_T, atm_w: the fit's expiries; returns how many, or a negative error) */
 int pde_model_price(pde_client *cl, const desk_t *d, const pde_fit_t *fit, double x, pde_leg_t *legs, int nlegs,
                     double *atm_T, double *atm_w);
+/* the strategy's pricer on the PDE engine (st_price_fn; strategy._pde_fit, _price_pde) */
+typedef struct {
+    pde_client cl;
+    int model;                                 /* MODEL_HESTON, MODEL_BATES */
+    int nwarm; char warm_sym[ST_SYMBOLS][8]; double warm[ST_SYMBOLS][8]; int warm_n[ST_SYMBOLS];
+    pde_fit_t fit;
+} pde_pricer;
+
+int st_price_pde(void *ctx, strategy_t *s, book_t *b, const desk_t *d, const desk_t *d1);
 #endif

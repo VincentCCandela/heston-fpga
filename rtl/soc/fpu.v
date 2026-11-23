@@ -16,10 +16,13 @@
 // Out of range, conversions to integers saturate (NaN to the largest), as RISC-V's fcvt does; NaNs come out as
 // RISC-V's canonical one.  Timing: the inputs and the operation are registered, the result is taken LAT + 1
 // clocks later (a multicycle path, quartus/heston_c5g.sdc); the divider and square root take one bit a clock.
+// NARROW = 1 leaves out operations 8, 9, 12 .. 15 (64-bit integers, single precision): sw/fpu.c built with
+// FPU_NARROW leaves those to libgcc's exact soft-float routines (the LSV build: room for the engine).
 `include "HardFloat_consts.vi"
 `default_nettype none
 module fpu #(
-    parameter LAT = 3
+    parameter LAT = 3,
+    parameter NARROW = 0
 ) (
     input  wire        clk,
     input  wire        resetn,
@@ -59,26 +62,38 @@ module fpu #(
                          (op_r == OP_U2D) ? {32'd0, b_r[31:0]} : b_r;
     fNToRecFN #(11, 53) u_ra (.in(a_r), .out(ra));
     fNToRecFN #(11, 53) u_rb (.in(b_r), .out(rb));
-    fNToRecFN #(8, 24)  u_rs (.in(b_r[31:0]), .out(rs));
     addRecFN #(11, 53) u_add (.control(`flControl_tininessAfterRounding), .subOp(sub), .a(ra), .b(rb),
                               .roundingMode(`round_near_even), .out(add_o), .exceptionFlags());
     mulRecFN #(11, 53) u_mul (.control(`flControl_tininessAfterRounding), .a(ra), .b(rb),
                               .roundingMode(`round_near_even), .out(mul_o), .exceptionFlags());
     compareRecFN #(11, 53) u_cmp (.a(ra), .b(rb), .signaling(1'b0), .lt(lt), .eq(eq), .gt(gt), .unordered(un),
                                   .exceptionFlags());
-    iNToRecFN #(64, 11, 53) u_i2d (.control(`flControl_tininessAfterRounding), .signedIn(l_signed), .in(i2d_in),
-                                   .roundingMode(`round_near_even), .out(i2d_o), .exceptionFlags());
-    recFNToIN #(11, 53, 64) u_d2l (.control(`flControl_tininessAfterRounding), .in(ra),
-                                   .roundingMode(`round_minMag), .signedOut(op_r == OP_D2L), .out(d2l_o),
-                                   .intExceptionFlags());
+    generate if (NARROW) begin : g_narrow
+        iNToRecFN #(32, 11, 53) u_i2d (.control(`flControl_tininessAfterRounding), .signedIn(op_r == OP_I2D),
+                                       .in(b_r[31:0]), .roundingMode(`round_near_even), .out(i2d_o),
+                                       .exceptionFlags());
+        assign d2l_o = 64'd0;
+        assign s2d_o = 65'd0;
+        assign d2s_f = 32'd0;
+        assign rs = 33'd0;
+        assign d2s_o = 33'd0;
+    end else begin : g_wide
+        iNToRecFN #(64, 11, 53) u_i2d (.control(`flControl_tininessAfterRounding), .signedIn(l_signed),
+                                       .in(i2d_in), .roundingMode(`round_near_even), .out(i2d_o),
+                                       .exceptionFlags());
+        recFNToIN #(11, 53, 64) u_d2l (.control(`flControl_tininessAfterRounding), .in(ra),
+                                       .roundingMode(`round_minMag), .signedOut(op_r == OP_D2L), .out(d2l_o),
+                                       .intExceptionFlags());
+        fNToRecFN #(8, 24) u_rs (.in(b_r[31:0]), .out(rs));
+        recFNToRecFN #(8, 24, 11, 53) u_s2d (.control(`flControl_tininessAfterRounding), .in(rs),
+                                             .roundingMode(`round_near_even), .out(s2d_o), .exceptionFlags());
+        recFNToRecFN #(11, 53, 8, 24) u_d2s (.control(`flControl_tininessAfterRounding), .in(ra),
+                                             .roundingMode(`round_near_even), .out(d2s_o), .exceptionFlags());
+        recFNToFN #(8, 24) u_d2s_f (.in(d2s_o), .out(d2s_f));
+    end endgenerate
     recFNToIN #(11, 53, 32) u_d2i (.control(`flControl_tininessAfterRounding), .in(ra),
                                    .roundingMode(`round_minMag), .signedOut(op_r == OP_D2I), .out(d2i_o),
                                    .intExceptionFlags());
-    recFNToRecFN #(8, 24, 11, 53) u_s2d (.control(`flControl_tininessAfterRounding), .in(rs),
-                                         .roundingMode(`round_near_even), .out(s2d_o), .exceptionFlags());
-    recFNToRecFN #(11, 53, 8, 24) u_d2s (.control(`flControl_tininessAfterRounding), .in(ra),
-                                         .roundingMode(`round_near_even), .out(d2s_o), .exceptionFlags());
-    recFNToFN #(8, 24) u_d2s_f (.in(d2s_o), .out(d2s_f));
     reg [64:0] sel;
     always @(*) begin
         case (op_r)

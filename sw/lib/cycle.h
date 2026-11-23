@@ -3,20 +3,12 @@
    book built as soon as its chain is complete - and the end of the cycle (sw/lib/strategy.c), its records out. */
 #ifndef SW_LIB_CYCLE_H
 #define SW_LIB_CYCLE_H
-#include "model_pde.h"
+#include "desk.h"
 #include "strategy.h"
 
 #define QUOTE_MAX 720           /* the strategy's names: 300 to 700 quotes within 400 days, |ln K/S| <= 1 */
 
-/* the pricer of the configured model: Heston or Bates on the PDE engine */
-typedef struct {
-    pde_client cl;
-    int model;                                 /* MODEL_HESTON, MODEL_BATES */
-    int nwarm; char warm_sym[ST_SYMBOLS][8]; double warm[ST_SYMBOLS][8]; int warm_n[ST_SYMBOLS];
-    pde_fit_t fit;
-} pde_pricer;
-
-int st_price_pde(void *ctx, strategy_t *s, book_t *b, const desk_t *d, const desk_t *d1);
+/* the configured model's pricer (st_price_fn): sw/lib/model_pde.h st_price_pde, model_lsv.h st_price_lsv */
 
 typedef struct { const book_t *b; const uint32_t *ms; } book_msg;   /* OUT_BOOK: the book, its stages' ms */
 

@@ -69,11 +69,15 @@ int __unorddf2(double a, double b) { return (cmp(a, b) >> 3) & 1; }
 /* conversions (to integers toward zero; out of range they saturate, as RISC-V's do) */
 double __floatsidf(int32_t i) { return FROM(6, (uint32_t)i, 0u); }
 double __floatunsidf(uint32_t i) { return FROM(7, i, 0u); }
+#ifndef FPU_NARROW       /* the unit without them (rtl/soc/fpu.v NARROW): libgcc's exact soft-float routines */
 double __floatdidf(int64_t i) { return FROM(8, (uint32_t)i, (uint32_t)((uint64_t)i >> 32)); }
 double __floatundidf(uint64_t i) { return FROM(9, (uint32_t)i, (uint32_t)(i >> 32)); }
+#endif
 int32_t __fixdfsi(double a) { return (int32_t)UN32(10, a); }
 uint32_t __fixunsdfsi(double a) { return UN32(11, a); }
+#ifndef FPU_NARROW
 int64_t __fixdfdi(double a) { return (int64_t)UN64(12, a).u; }
 uint64_t __fixunsdfdi(double a) { return UN64(13, a).u; }
 double __extendsfdf2(float f) { fw_t v = {.f = f}; return FROM(14, v.u, 0u); }
 float __truncdfsf2(double a) { fw_t v = {.u = UN32(15, a)}; return v.f; }
+#endif

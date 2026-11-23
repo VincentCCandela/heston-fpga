@@ -1,4 +1,5 @@
 /* Heston and Bates on the PDE engine for the strategy (sw/lib/model_pde.h). */
+#include <string.h>
 #include "model_pde.h"
 #include "black.h"
 #include "lm.h"
@@ -378,4 +379,63 @@ static int price_chunk(pde_client *cl, const desk_t *d, const pde_fit_t *fit, do
         atm_w[k] = atm_variance(usd / reqs[atm0 + k].F);
     }
     return natm;
+}
+
+/* ---- Heston and Bates on the PDE engine (strategy._price_pde) ---------------------------------------------------- */
+int st_price_pde(void *ctx, strategy_t *s, book_t *b, const desk_t *d, const desk_t *d1) {
+    (void)d1;
+    pde_pricer *p = ctx;
+    int w = 0;
+    while (w < p->nwarm && strncmp(p->warm_sym[w], b->sym, 8)) w++;
+    if (w == p->nwarm && p->nwarm < ST_SYMBOLS) { memcpy(p->warm_sym[w], b->sym, 8); p->warm_n[w] = 0; p->nwarm++; }
+    const double *start = (w < p->nwarm && p->warm_n[w]) ? p->warm[w] : 0;
+    int r;
+    if (p->model == MODEL_BATES) {
+        r = pde_model_fit(&p->cl, d, MODEL_HESTON, start, &p->fit);
+        if (r) return r;
+        double h[5];
+        for (int j = 0; j < 5; j++) h[j] = p->fit.par[j];
+        int solves = p->fit.solves;
+        r = pde_model_fit(&p->cl, d, MODEL_BATES, h, &p->fit);
+        p->fit.solves += solves;
+    } else {
+        r = pde_model_fit(&p->cl, d, MODEL_HESTON, start, &p->fit);
+    }
+    if (r) return r;
+    if (w < p->nwarm) { for (int j = 0; j < 5; j++) p->warm[w][j] = p->fit.par[j]; p->warm_n[w] = 5; }
+    static pde_leg_t legs[LEG_MAX];
+    for (int i = 0; i < b->nlegs; i++) {
+        const leg_t *l = &b->legs[i];
+        int win = 0;
+        for (int k = 0; k < b->nwin; k++) win |= b->win[k] == l->expiry;
+        legs[i] = (pde_leg_t){l->T, l->K, l->call, win, l->expiry, 0, 0, 0, 0};
+    }
+    double aT[16], aw[16];
+    int na = pde_model_price(&p->cl, d, &p->fit, b->S1 / b->spot, legs, b->nlegs, aT, aw);
+    if (na < 0) return na;
+    b->nab = 0;
+    for (int i = 0; i < b->nlegs; i++) {
+        leg_t *l = &b->legs[i];
+        if (!m_isfinite(legs[i].fair0) || !m_isfinite(legs[i].fair1)) continue;
+        l->fair0 = legs[i].fair0; l->fair1 = legs[i].fair1; l->delta = legs[i].delta; l->source = 1;
+        if (legs[i].window && m_isfinite(legs[i].above)) {
+            int dup = -1;
+            for (int k = 0; k < b->nab; k++) if (b->ab_e[k] == l->expiry && b->ab_K[k] == l->K) dup = k;
+            if (dup < 0 && b->nab < LEG_MAX) { dup = b->nab++; b->ab_e[dup] = l->expiry; b->ab_K[dup] = l->K; }
+            if (dup >= 0) b->ab_P[dup] = legs[i].above;
+        }
+    }
+    for (int i = 1; i < b->nab; i++) {                  /* by expiry, then strike */
+        int64_t e = b->ab_e[i]; double K = b->ab_K[i], P = b->ab_P[i]; int j = i - 1;
+        while (j >= 0 && (b->ab_e[j] > e || (b->ab_e[j] == e && b->ab_K[j] > K))) {
+            b->ab_e[j + 1] = b->ab_e[j]; b->ab_K[j + 1] = b->ab_K[j]; b->ab_P[j + 1] = b->ab_P[j]; j--;
+        }
+        b->ab_e[j + 1] = e; b->ab_K[j + 1] = K; b->ab_P[j + 1] = P;
+    }
+    b->natm = 0;
+    if (na >= 3) { for (int i = 0; i < na && i < 16; i++) { b->atm_T[i] = aT[i]; b->atm_w[i] = aw[i]; } b->natm = na < 16 ? na : 16; }
+    b->fit_rms = p->fit.rms_vol; b->fit_worst = p->fit.max_vol; b->fit_inside = p->fit.inside; b->fit_n = p->fit.nq;
+    b->fit_solves = p->fit.solves;
+    (void)s;
+    return 0;
 }

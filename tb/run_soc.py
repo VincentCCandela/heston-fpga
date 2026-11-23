@@ -180,20 +180,24 @@ def fpu(a):
     os.makedirs(BUILD, exist_ok=True)
     vec = os.path.join(BUILD, "fpu_vectors.txt")
     subprocess.run([sys.executable, os.path.join(ROOT, "tb", "soc", "fpu_vectors.py"), "--out", vec, "--n",
-                    str(a.fpu_n)], check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
-    mdir = os.path.join(BUILD, "obj_fpu")
+                    str(a.fpu_n)] + (["--narrow"] if a.narrow else []), check=True, cwd=ROOT,
+                   stdout=subprocess.DEVNULL)
+    mdir = os.path.join(BUILD, "obj_fpu_narrow" if a.narrow else "obj_fpu")
     srcs = [os.path.join(ROOT, f) for f in FPU + ["tb/soc/tb_fpu.v"]]
     subprocess.run(["verilator", "--binary", "--timing", "-Wno-fatal", "-Wno-WIDTH", "-Wno-TIMESCALEMOD",
                     "-Wno-STMTDLY", "-Wno-INITIALDLY", "-O3", "--top-module", "tb_fpu", "--Mdir", mdir, "-o",
-                    "tb_fpu"] + HF_INC + srcs, check=True, cwd=ROOT, stdout=subprocess.DEVNULL,
+                    "tb_fpu"] + HF_INC + (["-GNARROW=1"] if a.narrow else []) + srcs, check=True, cwd=ROOT,
+                   stdout=subprocess.DEVNULL,
                    stderr=subprocess.DEVNULL)
     log = subprocess.run([os.path.join(mdir, "tb_fpu"), f"+vec={vec}"], capture_output=True, text=True,
                          cwd=ROOT).stdout
     import fpu_vectors as fv
     rows = re.findall(r"^OP (\d+) vectors (\d+) differ (\d+) clocks (-?\d+)$", log, re.M)
+    if a.narrow:                                         # the operations it has
+        rows = [r for r in rows if r[1] != "0"]
     tot = re.search(r"^TOTAL (\d+) (\d+)$", log, re.M)
-    ok = bool(tot) and tot.group(2) == "0" and len(rows) == 16
-    print(f"[{'ok  ' if ok else 'FAIL'}] fpu: the floating-point unit against this computer's IEEE 754 arithmetic, "
+    ok = bool(tot) and tot.group(2) == "0" and len(rows) == (10 if a.narrow else 16)
+    print(f"[{'ok  ' if ok else 'FAIL'}] fpu{' (narrow)' if a.narrow else ''}: the floating-point unit against this computer's IEEE 754 arithmetic, "
           f"{tot.group(1) if tot else '?'} vectors, {tot.group(2) if tot else '?'} different:")
     for op, nv, nb, clk in rows:
         print(f"         {fv.NAMES[int(op)]:18s} {int(nv):6d} vectors, {int(nb):3d} different, at most {clk:>3s} clocks")
@@ -265,6 +269,7 @@ def main():
     ap.add_argument("--cycles", type=int, default=2_000_000)
     ap.add_argument("--test", choices=["fpu", "smoke", "replay", "loader", "inject", "bench", "all"], default="all")
     ap.add_argument("--fpu-n", type=int, default=4000, help="random vectors per operation (fpu)")
+    ap.add_argument("--narrow", action="store_true", help="fpu: the unit built NARROW (the LSV build's)")
     a = ap.parse_args()
     ok = True
     for name, fn in (("fpu", fpu), ("smoke", smoke), ("replay", replay), ("loader", loader), ("inject", inject)):

@@ -140,12 +140,19 @@ def vectors(n: int, seed: int = 1):
     return out
 
 
+NARROW_OUT = (8, 9, 12, 13, 14, 15)         # rtl/soc/fpu.v NARROW leaves these out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--n", type=int, default=4000)
+    ap.add_argument("--narrow", action="store_true", help="the operations of the unit built NARROW (no 64-bit "
+                    "integers, no single precision)")
     a = ap.parse_args()
     vs = vectors(a.n)
+    if a.narrow:
+        vs = [v for v in vs if v[0] not in NARROW_OUT]
     with open(a.out, "w") as f:
         for op, x, y, r, how in vs:
             f.write(f"{op:x} {x:016x} {y:016x} {r:016x} {how:x}\n")

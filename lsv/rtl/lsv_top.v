@@ -92,7 +92,7 @@ module lsv_top #(
     wire [31:0] ram_wdata, ram_rdata;
     wire [3:0]  ram_wstrb;
     wire        sel_soc = (bus_addr[15:14] == 2'b10);
-    soc #(.CLK_HZ(CLK_HZ), .BAUD(SOC_BAUD), .ID(ENG_ID)) u_soc (
+    soc #(.CLK_HZ(CLK_HZ), .BAUD(SOC_BAUD), .ID(ENG_ID), .FPU_NARROW(1), .CPU_DIV(0)) u_soc (
         .clk(clk), .rst(rst),
         .eng_we(s_we), .eng_re(s_re), .eng_addr(s_addr), .eng_wdata(s_wdata), .eng_rdata(bus_rdata),
         .eng_gnt(s_gnt), .eng_busy({7'd0, busy}),
