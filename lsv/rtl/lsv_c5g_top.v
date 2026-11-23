@@ -17,8 +17,15 @@
 //       ESP-01S asked for a pause (stretched so that a short one shows); LEDR0 receive FIFO overflow, LEDR1 the
 //       ESP-01S is being restarted, LEDR2 the rate converter dropped a byte (never expected; sticky until the
 //       next client).
+//
+// WITH_SOC (revision lsv_soc_c5g, docs/all_on_board.md): the board's own processor and its SRAM; the USB link is
+// the computer's at 2 Mbaud (SW0 is not read), the ESP-01S the processor's at its 1 Mbaud (no rate converter); SW1
+// up still joins the USB socket to the module, for flashing it.  FWD_ONLY: the engine without the backward march
+// and the second density (lsv/rtl/lsv_engine.v), the room for the processor.
 `default_nettype none
-module lsv_c5g_top (
+module lsv_c5g_top #(
+    parameter FWD_ONLY = 0
+) (
     input  wire       CLOCK_50_B5B,
     input  wire       CPU_RESET_n,
     input  wire       UART_RX,
@@ -32,6 +39,16 @@ module lsv_c5g_top (
     output wire       ESP_RST_n,
     output wire [7:0] LEDG,
     output wire [9:0] LEDR
+`ifdef WITH_SOC
+    ,                                   // the board's processor's SRAM (rtl/soc/sram_ctrl.v)
+    output wire [17:0] SRAM_A,
+    inout  wire [15:0] SRAM_D,
+    output wire        SRAM_CE_n,
+    output wire        SRAM_OE_n,
+    output wire        SRAM_WE_n,
+    output wire        SRAM_LB_n,
+    output wire        SRAM_UB_n
+`endif
 );
     localparam CLK_HZ   = 50000000;
     localparam BAUD     = 2000000;
@@ -49,11 +66,21 @@ module lsv_c5g_top (
     // link switch and the ESP-01S
     wire core_rst, link_rxd, link_txd, link_hold, gpio0_low, esp_rst_low;
     wire sel_esp, sel_pass, esp_run, esp_hold;
+`ifdef WITH_SOC
+    wire link_esp_txd, soc_esp_txd;
+    assign ESP_TX = sel_pass ? link_esp_txd : soc_esp_txd;
+    esp_link #(.DEBOUNCE(CLK_HZ / 100), .RUN_FILTER(CLK_HZ / 50000), .RST_LOW(CLK_HZ / 50),
+               .BOOT_HOLD(CLK_HZ / 20)) u_link (
+        .clk(clk), .rst(rst), .sw_esp(1'b0), .sw_pass(SW[1]), .key_boot_n(KEY[0]), .key_reset_n(KEY[1]),
+        .usb_rxd(UART_RX), .usb_txd(UART_TX),
+        .esp_rxd(ESP_RX), .esp_txd(link_esp_txd), .esp_run_n(ESP_RUN_n), .esp_gpio0(ESP_GPIO0),
+`else
     esp_link #(.DEBOUNCE(CLK_HZ / 100), .RUN_FILTER(CLK_HZ / 50000), .RST_LOW(CLK_HZ / 50),
                .BOOT_HOLD(CLK_HZ / 20)) u_link (
         .clk(clk), .rst(rst), .sw_esp(SW[0]), .sw_pass(SW[1]), .key_boot_n(KEY[0]), .key_reset_n(KEY[1]),
         .usb_rxd(UART_RX), .usb_txd(UART_TX),
         .esp_rxd(ESP_RX), .esp_txd(ESP_TX), .esp_run_n(ESP_RUN_n), .esp_gpio0(ESP_GPIO0),
+`endif
         .esp_gpio0_low(gpio0_low), .esp_rst_low(esp_rst_low),
         .core_rst(core_rst), .core_rxd(link_rxd), .core_txd(link_txd), .core_tx_hold(link_hold),
         .sel_esp(sel_esp), .sel_pass(sel_pass), .esp_run(esp_run), .esp_hold(esp_hold));
@@ -62,15 +89,31 @@ module lsv_c5g_top (
 
     // the module's 1 Mbaud <-> the engines' 2 Mbaud (wires while the FT232R is the link)
     wire core_rxd, core_txd, rate_hold, rate_lost;
+`ifdef WITH_SOC
+    assign core_rxd = link_rxd;               // the USB link alone: no rate to convert
+    assign link_txd = core_txd;
+    assign rate_hold = 1'b0;
+    assign rate_lost = 1'b0;
+    wire [15:0] sram_dq_out;
+    wire        sram_dq_oe;
+    assign SRAM_D = sram_dq_oe ? sram_dq_out : 16'bz;
+`else
     esp_rate #(.CORE_DIV(CLK_HZ / BAUD), .LINK_DIV(CLK_HZ / ESP_BAUD)) u_rate (
         .clk(clk), .rst(core_rst), .on(sel_esp & ~sel_pass),
         .link_rxd(link_rxd), .core_rxd(core_rxd), .core_txd(core_txd), .link_txd(link_txd),
         .link_hold(esp_hold), .hold(rate_hold), .lost(rate_lost));
+`endif
 
     wire busy, rx_overflow, rx_activity;
-    lsv_top #(.CLK_HZ(CLK_HZ), .BAUD(BAUD)) u_top (
+    lsv_top #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .SOC_BAUD(ESP_BAUD), .FWD_ONLY(FWD_ONLY)) u_top (
         .clk(clk), .rst(core_rst), .uart_rxd(core_rxd), .uart_txd(core_txd), .tx_hold(link_hold | rate_hold),
-        .busy(busy), .rx_overflow(rx_overflow), .rx_activity(rx_activity));
+        .busy(busy), .rx_overflow(rx_overflow), .rx_activity(rx_activity)
+`ifdef WITH_SOC
+        , .sram_addr(SRAM_A), .sram_dq_out(sram_dq_out), .sram_dq_oe(sram_dq_oe), .sram_dq_in(SRAM_D),
+        .sram_ce_n(SRAM_CE_n), .sram_oe_n(SRAM_OE_n), .sram_we_n(SRAM_WE_n), .sram_lb_n(SRAM_LB_n),
+        .sram_ub_n(SRAM_UB_n), .esp_rxd(ESP_RX), .esp_txd(soc_esp_txd)
+`endif
+        );
 
     reg [25:0] beat = 26'd0;
     always @(posedge clk) beat <= beat + 26'd1;

@@ -20,6 +20,7 @@ REG_LUNIT, REG_TERMA, REG_TERMB, REG_BROW, REG_BH, REG_NSNAP = 0x20, 0x21, 0x22,
 SEG_BASE, QUOTE_BASE, PRICE_BASE, ROWS_BASE, SMILE_BASE, M_BASE = 0x400, 0x1000, 0x2000, 0x2400, 0x4000, 0x4000
 MAX_SEG, MAX_QUOTES, MAX_SLICES = 64, 512, 16
 ENGINE_ID = 0x4C535633                         # "LSV3", with the backward march ("LSV2", "LSV1" before: refused)
+ENGINE_ID_FWD = 0x4C535646                     # "LSVF": the board-only build's, forward marches alone
 MODE_SECOND, MODE_BWD, MODE_SNAP, MODE_EX = 4, 8, 16, 32
 ST_BUSY, ST_DONE, ST_SAT, ST_BERR, ST_LEV, ST_PSAT = 1, 2, 4, 8, 16, 32
 

@@ -38,21 +38,23 @@ RTL += [os.path.join(LSV, "rtl", n) for n in ("lf_units.v", "lsv_roms.v", "lsv_s
                                               "lsv_rowsum.v", "lsv_pricer.v", "lsv_engine.v")]
 
 
-def build(sim: str):
+def build(sim: str, fwd_only: bool = False):
     inc = os.path.join(LSV, "rtl", "gen")
     srcs = RTL + [os.path.join(HERE, "tb_engine.v")]
     if sim == "iverilog":
-        exe = os.path.join(LSV, "build", "tb_engine.vvp")
-        subprocess.run(["iverilog", "-g2012", "-o", exe, "-I", inc] + srcs, check=True, cwd=LSV)
+        exe = os.path.join(LSV, "build", "tb_engine_fwd.vvp" if fwd_only else "tb_engine.vvp")
+        subprocess.run(["iverilog", "-g2012", "-o", exe, "-I", inc] + (["-Ptb_engine.FWD_ONLY=1"] if fwd_only else [])
+                       + srcs, check=True, cwd=LSV)
         return ["vvp", "-n", exe]
-    mdir = os.path.join(LSV, "build", "vl_engine")
+    mdir = os.path.join(LSV, "build", "vl_engine_fwd" if fwd_only else "vl_engine")
     exe = os.path.join(mdir, "sim")
     deps = srcs + [os.path.join(inc, n) for n in os.listdir(inc)]
     if os.path.exists(exe) and os.path.getmtime(exe) > max(os.path.getmtime(d) for d in deps):
         return [exe]                             # up to date
     subprocess.run(["verilator", "--binary", "--timing", "-Wno-fatal", "-Wno-WIDTH", "-Wno-TIMESCALEMOD",
                     "-Wno-STMTDLY", "-Wno-INITIALDLY", "-O3", "--unroll-count", "1024", "--top-module", "tb_engine", "--Mdir", mdir,
-                    "-o", "sim", "-I" + inc] + srcs, check=True, cwd=LSV, stdout=subprocess.DEVNULL)
+                    "-o", "sim", "-I" + inc] + (["-GFWD_ONLY=1"] if fwd_only else []) + srcs, check=True, cwd=LSV,
+                   stdout=subprocess.DEVNULL)
     return [exe]
 
 
@@ -139,7 +141,7 @@ def backward_case(a) -> int:
                 f.write(f"{(ad << 32) | d:012x}\n")
     with open(os.path.join(build_dir, "en_n.hex"), "w") as f:
         f.write(f"{len(words):08x}\n{nq:08x}\n{len(words2):08x}\n{1:08x}\n")
-    cmd = build(a.sim)
+    cmd = build(a.sim, getattr(a, "fwd_only", False))
     t0 = time.time()
     subprocess.run(cmd, check=True, cwd=LSV, stdout=subprocess.DEVNULL)
     ts = time.time() - t0
@@ -179,7 +181,7 @@ def backward_case(a) -> int:
           f"{cyc} clocks ({cyc / max(nb, 1):.0f} a step; {'agrees' if cyc == want_cyc else f'formula {want_cyc}: DIFFERS'})"
           f"; id {st.get('id', 0):08x}; simulated in {ts:.0f} s")
     ok = (not bad_p and len(bad_u) == 0 and flags_ok and st.get("nsnap") == len(res.snaps) and cyc == want_cyc
-          and cyc1 == want_cyc1 and st.get("steps") == nb and st.get("id") == pg.ENGINE_ID)
+          and cyc1 == want_cyc1 and st.get("steps") == nb and st.get("id") == (pg.ENGINE_ID_FWD if getattr(a, "fwd_only", False) else pg.ENGINE_ID))
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1
 
@@ -201,6 +203,8 @@ def main():
     ap.add_argument("--moving", action="store_true", help="the barrier rows move one row inwards per segment")
     ap.add_argument("--absorb", default="", help="F,P: absorb only at the steps F, F + P, ... of each segment")
     ap.add_argument("--sim", default="verilator", choices=["iverilog", "verilator"])
+    ap.add_argument("--fwd-only", action="store_true", help="the board-only build's engine (FWD_ONLY: forward "
+                    "marches alone, no M2)")
     ap.add_argument("--backward", type=float, default=None,
                     help="z: after the march (with its snapshots) a backward march of an option at z ATM sd, on the "
                          "march's last expiry; every node of the value compared")
@@ -225,7 +229,7 @@ def main():
             f.write(f"{(ad << 32) | d:012x}\n")
     with open(os.path.join(build_dir, "en_n.hex"), "w") as f:
         f.write(f"{len(words):08x}\n{nq:08x}\n{0:08x}\n{0:08x}\n")
-    cmd = build(a.sim)
+    cmd = build(a.sim, getattr(a, "fwd_only", False))
     t0 = time.time()
     subprocess.run(cmd, check=True, cwd=LSV, stdout=subprocess.DEVNULL if a.full else None)
     ts = time.time() - t0
@@ -267,7 +271,7 @@ def main():
     print(f"  {cyc} clocks ({cyc / max(nsteps, 1):.0f} a step, {cyc / 50e6 * 1e3:.1f} ms at 50 MHz; the simulated "
           f"device's count {'agrees' if cyc == want_cyc else f'is {want_cyc}: DIFFERS'}); simulated in {ts:.0f} s, "
           f"model {tm:.0f} s")
-    ok = (not bad_p and not bad_s and flags_ok and st.get("steps") == nsteps and st.get("id") == pg.ENGINE_ID
+    ok = (not bad_p and not bad_s and flags_ok and st.get("steps") == nsteps and st.get("id") == (pg.ENGINE_ID_FWD if getattr(a, "fwd_only", False) else pg.ENGINE_ID)
           and cyc == want_cyc)
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)

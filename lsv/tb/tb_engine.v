@@ -4,6 +4,7 @@
 `default_nettype none
 module tb_engine;
     parameter MAXW = 32768;
+    parameter FWD_ONLY = 0;           // the board-only build's engine (forward marches alone)
     reg clk = 1'b0;
     always #5 clk = ~clk;
     reg [47:0] WR [0:MAXW-1];                // {addr[14:0], data[31:0]}
@@ -14,7 +15,7 @@ module tb_engine;
     reg [31:0] bus_wdata = 32'd0;
     wire [31:0] bus_rdata;
     wire bus_rvalid, busy, done_pulse;
-    lsv_engine dut (.clk(clk), .rst(1'b0), .bus_we(bus_we), .bus_re(bus_re), .bus_addr(bus_addr),
+    lsv_engine #(.FWD_ONLY(FWD_ONLY)) dut (.clk(clk), .rst(1'b0), .bus_we(bus_we), .bus_re(bus_re), .bus_addr(bus_addr),
                     .bus_wdata(bus_wdata), .bus_rdata(bus_rdata), .bus_rvalid(bus_rvalid), .busy(busy),
                     .done_pulse(done_pulse));
     task wr(input [14:0] a, input [31:0] d);

@@ -82,9 +82,15 @@
 //   0x4000 + 256 e + w W  expiry e's smile (e = 0 .. 15): w = 0 .. 4 raw SVI a, b, rho, m, sigma, 5 the number
 //                         of pieces n (<= 48), 8 + 5 j + 0 .. 4 piece j: its knot and cubic p0 .. p3 (host float words;
 //                         lsv/model/lfp.py smile_words).  The engine evaluates w, w', w'' at the rows itself.
+//
+// FWD_ONLY = 1 (the board-only build, docs/all_on_board.md): forward marches alone, the room for the board's
+// processor: no second density, no snapshots, no backward march (MODE bits 2 .. 5 read and stay 0), no M2 array.
+// ID 0x4C535646 ("LSVF").
 `include "lsv_defs.vh"
 `default_nettype none
-module lsv_engine (
+module lsv_engine #(
+    parameter FWD_ONLY = 0
+) (
     input  wire         clk,
     input  wire         rst,
     input  wire         bus_we,
@@ -97,7 +103,8 @@ module lsv_engine (
     output reg          done_pulse
 );
     localparam DW = `LSV_DW, XW = `LSV_XW, RF = `LSV_RF;
-    localparam [31:0] ID = 32'h4C535633;
+    localparam [31:0] ID = FWD_ONLY ? 32'h4C535646 : 32'h4C535633;
+    localparam        FULL = (FWD_ONLY == 0);
     localparam NDN = 257 * 32, NUP = 256 * 32;
     localparam [13:0] T_INIT = NUP + 12, T_DN = NDN + 60, T_UP = NUP + 84;
     localparam [36:0] LF_ZERO = `LSV_ZERO;
@@ -442,8 +449,12 @@ module lsv_engine (
     reg              m2_we = 1'b0;               // the second density (same addresses as M)
     reg  [DW-1:0]    m2_wd = 0;
     wire [DW-1:0]    m2_q;
-    ram_sdp #(.DW(DW), .AW(13))   u_M2 (.clk(clk), .we(m2_we), .waddr(m_wa), .wdata(m2_wd), .raddr(m_ra),
-                                         .rdata(m2_q));
+    generate if (FULL) begin : g_m2
+        ram_sdp #(.DW(DW), .AW(13)) u_M2 (.clk(clk), .we(m2_we), .waddr(m_wa), .wdata(m2_wd), .raddr(m_ra),
+                                          .rdata(m2_q));
+    end else begin : g_no_m2
+        assign m2_q = {DW{1'b0}};
+    end endgenerate
     ram_sdp #(.DW(DW), .AW(13))   u_B (.clk(clk), .we(b_we), .waddr(b_wa), .wdata(b_wd), .raddr(b_ra), .rdata(b_q));
     ram_sdp #(.DW(XW), .AW(13))   u_C (.clk(clk), .we(c_we), .waddr(c_wa), .wdata(c_wd), .raddr(c_ra), .rdata(c_q));
     ram_sdp #(.DW(RF+2), .AW(13)) u_Q (.clk(clk), .we(q_we2), .waddr(q_wa2), .wdata(q_wd2), .raddr(q_ra),
@@ -865,8 +876,8 @@ module lsv_engine (
             case (bus_addr[5:0])
                 6'h00: cmd_start <= bus_wdata[0];
                 6'h01: begin
-                    r_prof <= bus_wdata[0]; r_lev <= bus_wdata[1]; r_m2 <= bus_wdata[2];
-                    r_bwd <= bus_wdata[3]; r_snap <= bus_wdata[4]; r_ex <= bus_wdata[5];
+                    r_prof <= bus_wdata[0]; r_lev <= bus_wdata[1]; r_m2 <= bus_wdata[2] && FULL;
+                    r_bwd <= bus_wdata[3] && FULL; r_snap <= bus_wdata[4] && FULL; r_ex <= bus_wdata[5] && FULL;
                 end
                 6'h20: r_lunit <= bus_wdata;
                 6'h21: r_terma <= bus_wdata;

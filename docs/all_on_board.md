@@ -165,6 +165,13 @@ the engine, prices the legs, makes the candidates, sizes them and places the ord
 | per name: Heston fitted and the legs priced on the engine | 5-17 s | 4-11 s |
 | records (86 candidates, 6 books, 2 orders, the equity line) | every number the same (tools/compare_cycles.py) | |
 
+Bates, 23 November 2026 (quartus/bates_soc_c5g: the PDE engine with its jump unit and the processor, no particle
+filter; 18,101 ALMs, 359 RAM blocks, 142 DSPs, setup slack 1.79 ns): the same cycle in 549.4 s on the board's
+processor, 330.4 s for the same C on this computer with the board's engine; 94 records, every number the same.
+Per name the fit takes 37 to 70 s on either (the engine's solves: 178 to 298 of them), and the board's own
+stages 26 to 43 s. Bates fits these chains closer than Heston (AMC 10.4 vol points rms against 16.1, INTC 5.7
+against 7.1); 16 candidates pass (Heston: 18), the same two orders.
+
 The parts of the C checked against the Python: the PDE client word for word, the carry and the European equivalents
 to rounding at the same tree steps, the strategy's candidates and entries exactly (tools/check_strategy_c.py: the
 Python's books through the C). What differs is the lighter numerics' (sw/README.md).
