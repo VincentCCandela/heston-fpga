@@ -59,6 +59,44 @@ The same chains through both versions:
   numbers (legs inside the bid-ask, edges, the candidates passing, the orders: the same or not);
 - time: from a quote arriving to an order leaving, and each part (fetch, surface, fit, pricing, logic).
 
+### The result, 23 November 2026
+
+Six recorded chains (SOFI, F, AMC, INTC, PFE, T of 16 October, closes, the Treasury's curve; 11:00 New York, the
+market open), one cycle of the strategy per model: on the board alone (the board's processor and its engine,
+tools/run_cycle.py --where board), and split as before (the Python strategy on this computer, the board's engine
+over USB, tools/compare_split.py), on the same inputs.
+
+| | board alone | split | candidates passing: board, split, both | the spreads' fair value, board against split | orders |
+|---|---|---|---|---|---|
+| Heston | 278.3 s | 129.5 s | 18, 15, 0 | 2.5 cents median, 9.3 at the 90th percentile | different |
+| Bates | 549.4 s | 2,135.2 s | 16, 13, 0 | 2.9 cents median, 14.2 at the 90th percentile | different |
+| LSV | 332.1 s | 192.0 s | 14, 10, 8 | 0.27 cents median, 2.2 at the 90th percentile | the same: SOFI's 14/13.5 put spread at 0.10 |
+| rough Bergomi | 784.2 s | none (the computer's strategy has no rough Bergomi path) | 11 | | SOFI's 14/13.5/15/15.5 condor at 0.22 |
+
+- **LSV keeps the strategy's quality on the board.** Both versions reprice their desk surface; the board's is one SVI
+  smile per expiry (95 % of the six names' quotes inside the bid-ask, the computer's 99 %), and the board adds the
+  desk's early-exercise premium to the LSV's European price instead of a backward march. The spreads' values
+  differ by a quarter of a cent at the median, 67 of the 71 candidates both versions make get the same decision,
+  and the order is the same.
+- **Heston and Bates lose most of it.** The computer fits them on a business-time clock (a speed per interval
+  between expiries) and Bates with a jump law per interval; the board fits calendar time and one jump law: the
+  computer's Heston fits these chains to 1.9 to 11.6 vol points rms, the board's to 2.4 to 16.1; Bates 1.4 to 11.3
+  against 2.2 to 10.4. The spreads' values move by 2.5 to 2.9 cents at the median - several times the edges the
+  strategy trades on - so no passing candidate is the same and the orders differ. The clock is the part to bring
+  over first (its 11 more parameters do not fit the board's least squares and memory as they are).
+- **Time.** The board alone is slower where its processor does the computer's work - the carry, the European
+  equivalents and the SVI surface take it 25 to 50 s per name, the computer milliseconds - and faster where the
+  lighter numerics save the engine's time: Bates' one jump law takes a quarter of the split's 36 minutes. Every
+  model's cycle fits the strategy's 15 minutes on the board; rough Bergomi's only just (13 minutes: the processor
+  fits the kernel's exponentials again for every H the fit tries, 65 to 110 s a name, where the engine's solves
+  take 3).
+- **The same bits.** Every model's board cycle gives the same records, every number, as the same C on this
+  computer driving the board's engine.
+
+The board-alone cycle reads its inputs from the computer here (the module's receive buffer fed over USB); the
+ESP-01S's fetcher (esp01s/main/fetch.c) is built and its parsers checked against the Python's on the PC, and is
+to be flashed and run live.
+
 ## Phases
 
 0. **Foundations** (done): the processor in simulation and on the board, driving an engine as the host does.
@@ -190,6 +228,22 @@ Python's word for word (tools/check_lsv_c.py).
 | Heston | 278.3 s | 47.8 s |
 | Bates | 549.4 s | 330.4 s |
 | LSV | 332.1 s | 41.7 s |
+| rough Bergomi | 784.2 s | 16.7 s |
+
+Rough Bergomi, 23 November 2026 (rbergomi/quartus/rbergomi_soc_c5g: 20,647 ALMs, 71 %; setup slack 1.85 ns): the
+engine as it was and the processor with its full unit. sw/lib/rb.c makes a solve's words as the Python's make
+them (tools/check_rb_c.py: given the board's kernel exponentials - fitted on fewer samples, within 0.4 % of the
+kernel - every word the same; a solve on the simulator gives the Python client's prices to 4e-16). The strategy has
+no rough Bergomi path on the computer; the board's (sw/lib/model_rb.c) fits the shape H, eta, rho to the market's
+vols with the forward variance curve bootstrapped from the ATM vols and prices every leg from one solve. On the six
+chains it fits 2.2 to 6.9 vol points rms (AMC 19.4: three shape parameters and a bootstrapped curve cannot follow its
+wings); 76 candidates, 11 passing, one order. The board's engine gives the bit-accurate simulator's records.
+
+**Phase 3, 23 November 2026: the ESP-01S's fetcher is built, not yet flashed** (esp01s/main/fetch.c, README
+*The board's fetcher*): Alpaca's clock, chains, stock, bars and dividends and the Treasury's curve, sent to the
+processor as it asks (sw/plat_board.c), the chain streamed (REC_CHAIN_END). Its parsers give the Python's records
+byte for byte on the PC (esp01s/test/test_feeds.py). Cboe's free feed refuses requests from here as of today: the
+computer's strategy reads Alpaca's chains too.
 
 The parts of the C checked against the Python: the PDE client word for word, the carry and the European equivalents
 to rounding at the same tree steps, the strategy's candidates and entries exactly (tools/check_strategy_c.py: the
