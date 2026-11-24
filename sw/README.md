@@ -24,7 +24,7 @@ inputs; the engines' clients write exactly the words the Python's clients write.
 | `sw/lib/carry.c` | the Treasury curve, projected dividends, the forwards the options imply (Carry.fit) | the same: forwards to 1e-15 on recorded chains |
 | `sw/lib/american.c` | the binomial tree with discrete dividends, the early-exercise premiums | the same: premiums to 1e-11 USD at the same steps |
 | `sw/lib/marks.c` | select_expiries, thin, european_rows | the same: every row, prices to 1e-12 USD |
-| `sw/lib/surface.c`, `lm.c` | the desk surface: an SVI smile per expiry; least squares in a box | `tools/check_sw_surface.py` (quotes inside the bid-ask) |
+| `sw/lib/surface.c`, `lm.c` | the desk surface: an SVI smile per expiry, the smiles kept from crossing (calendar) and their densities positive (butterfly); least squares in a box | `tools/check_sw_surface.py` (quotes inside the bid-ask, the arbitrage), `sw/host/test_surface.c` (its Jacobian; random and degenerate quotes under the sanitizers) |
 | `sw/lib/desk.c` | the desk's marks: vols, American prices, deltas, chances, ATM variances, realized vol, events | |
 | `sw/lib/model_pde.c` | Heston and Bates on the PDE engine: the calibration set, the fit, the legs' prices, the strategy's pricer | `sw/host/test_pde_fit.c` on the board's engine (AMC: as the Python's fit without the clock) |
 | `sw/lib/lsv.c` | the LSV engine's forward marches: plan, schedule, damping cap, words, a run (the board-only build's engine: no backward march) | `tools/check_lsv_c.py`: every march's segments and words the Python's |
@@ -34,6 +34,12 @@ inputs; the engines' clients write exactly the words the Python's clients write.
 | `sw/lib/model_rb.c` | rough Bergomi for the strategy (a path the computer's strategy does not have): the shape fitted with the variance curve bootstrapped, the legs from one solve | |
 | `sw/lib/strategy.h` | the strategy's structures (strategy.c: next) | |
 
+**Building it**: `python3 sw/build_strategies.py` builds the strategy for the four models, for the board
+(`build/soc/strategy_<model>.words`) and for this computer (`build/sw_host/strategy...`), with the flags that fit each
+in the board's 512 KB (1.8 to 5.8 KB left). `tools/run_cycle.py` runs a cycle of either on recorded inputs or on a file
+of the module's records (`--records`); `tools/board_live.py` loads the board's program, starts it and prints what it
+says as the ESP-01S feeds it.
+
 The board's program and this computer's builds: `sw/test_marks.c` (carry, equivalents, surface) gives the same hash
 on both (23.1 s on the board, 3.7 ms here, for AMC's chain).
 
@@ -41,7 +47,7 @@ Lighter than the computer's (decided 23 November: "it is ok if the model is slig
 business-time clock and one jump law for Heston and Bates, the early-exercise premiums from a tree of 50 steps
 instead of 300 (the desk's American marks 50 instead of 600), implied vols by Newton's method, a desk surface of
 one SVI smile per expiry, fits with fewer evaluations. The strategy's own logic as it is. What that costs, measured
-so far: the European equivalents move by up to a third of a cent on the strategy's names; the SVI surface puts 95 %
-of their quotes inside the bid-ask (89-99 % by name; the computer's surface 99 %, 96-100 % by name), and of a liquid,
-dear name's like NVDA 76 % (the computer's 99 %: one SVI smile per expiry can't follow its tight short-dated
-quotes); Heston on AMC fits to 16 vol points rms without the clock (the computer's fit: 12 with it, 16 without).
+so far: the European equivalents move by up to a third of a cent on the strategy's names; the SVI surface puts 92 %
+of their quotes inside the bid-ask (87-98 % by name; the computer's surface 99 %, 96-100 % by name), and of a liquid,
+dear name's like NVDA 68 % (the computer's 99 %: one SVI smile per expiry can't follow its tight short-dated
+quotes; 95 and 76 % until the smiles were kept from crossing, 24 November); Heston on AMC fits to 16 vol points rms without the clock (the computer's fit: 12 with it, 16 without).

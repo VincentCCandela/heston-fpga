@@ -1,8 +1,9 @@
 /* The desk surface on the board (the lighter version of host/hestonfpga/surface.py's SSVI, eSSVI and spline fit):
    one raw SVI smile per expiry, fitted in implied vol to the European equivalents, weighted by their half-spreads;
-   a quote with an ask alone bounds the smile from above; no butterfly arbitrage (Durrleman's g >= 0) and no
-   calendar arbitrage (total variance above the expiry before) as penalties.  The LSV engine takes it as smiles
-   with no correction (lsv/model/smiles.py: SVI and cubic pieces). */
+   a quote with an ask alone bounds the smile from above.  No butterfly arbitrage (Durrleman's g >= 0) and no
+   calendar arbitrage (total variance above the expiry before) as penalties: the LSV engine's leverage needs both, and
+   where smiles cross it goes unstable.  Past its own quotes a smile goes by one SSVI surface through all of them.  The
+   engine takes it as smiles with no correction (lsv/model/smiles.py: SVI and cubic pieces). */
 #ifndef SW_LIB_SURFACE_H
 #define SW_LIB_SURFACE_H
 #include <stdint.h>

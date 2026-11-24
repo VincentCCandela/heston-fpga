@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """The board's desk surface (sw/lib/surface.c: one SVI smile per expiry) against the computer's (export_surface:
-SSVI, eSSVI and splines) on recorded Cboe chains: per chain the two-sided quotes inside their bid-ask in vol, and the
-rms vol error to their mids.
+SSVI, eSSVI and splines) on recorded Cboe chains: per chain the two-sided quotes inside their bid-ask in vol, the rms
+vol error to their mids, and the board's arbitrage: how far a smile's total variance falls under the expiry before's
+at worst, and Durrleman's g at its least.  Before that sw/host/test_surface.c, with the sanitizers.
 
     python3 -s tools/check_sw_surface.py
 """
@@ -9,6 +10,7 @@ import ctypes as C
 import glob
 import math
 import os
+import subprocess
 import sys
 
 import numpy as np
@@ -47,7 +49,44 @@ def desk_stats(ch, cr, sel):
     return inside, n, math.sqrt(ss / max(n, 1))
 
 
+def arbitrage(out, m):
+    """The smallest step in total variance from one expiry to the next (a fraction of it) and the smallest g, within
+    six at-the-money standard deviations (and |k| <= 1.5)."""
+    step, gmin, prev = 0.0, 9.0, None
+    for i in range(m):
+        a, b, rho, mm, sig = (out[9 * i + j] for j in range(1, 6))
+
+        def w(k, a=a, b=b, rho=rho, mm=mm, sig=sig):
+            return a + b * (rho * (k - mm) + np.sqrt((k - mm) ** 2 + sig * sig))
+        R = min(6.0 * math.sqrt(max(float(w(0.0)), 1e-9)), 1.5)
+        k = np.linspace(-R, R, 401)
+        y = k - mm
+        d = np.sqrt(y * y + sig * sig)
+        W, W1, W2 = w(k), b * (rho + y / d), b * sig * sig / d ** 3
+        g = (1 - k * W1 / (2 * W)) ** 2 - W1 ** 2 / 4 * (1 / W + 0.25) + W2 / 2
+        gmin = min(gmin, float(g.min()))
+        if prev is not None:
+            step = min(step, float(((W - prev(k)) / W).min()))
+        prev = w
+    return step, gmin
+
+
+def test_c():
+    """sw/host/test_surface.c under the sanitizers (its own math library, as the board's)."""
+    sw = os.path.join(ROOT, "sw")
+    exe = os.path.join(ROOT, "build", "test_surface")
+    src = [os.path.join(sw, "host", "test_surface.c")]
+    src += [os.path.join(sw, "lib", f) for f in ("lm.c", "black.c", "carry.c", "american.c", "marks.c", "chain.c", "tm.c")]
+    src += sorted(glob.glob(os.path.join(sw, "lib", "m", "*.c")))
+    os.makedirs(os.path.dirname(exe), exist_ok=True)
+    subprocess.run(["gcc", "-O1", "-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=undefined", "-w",
+                    "-ffp-contract=off", "-DHOST_BUILD", "-I", sw, "-I", os.path.join(sw, "lib"),
+                    "-I", os.path.join(sw, "lib", "m"), *src, "-lm", "-o", exe], check=True)
+    subprocess.run([exe, "3000"], check=True)
+
+
 def main():
+    test_c()
     lib = cn.build()
     D = C.c_double
     lib.t_surface.restype = C.c_int
@@ -67,10 +106,11 @@ def main():
         nq = sum(int(out[9 * i + 7]) for i in range(m))
         ins = sum(int(out[9 * i + 8]) for i in range(m))
         rms = math.sqrt(sum(out[9 * i + 6] ** 2 * out[9 * i + 7] for i in range(m)) / max(nq, 1))
+        step, gmin = arbitrage(out, m)
         d_in, d_n, d_rms = desk_stats(ch, cr, eq.select_expiries(ch))
         print(f"{sym:5s} board SVI: {m:2d} smiles, {ins:4d} of {nq:4d} quotes inside ({ins / max(nq, 1):5.1%}), rms "
-              f"{rms * 100:.2f} vol points | computer's desk: {d_in:4d} of {d_n:4d} inside ({d_in / max(d_n, 1):5.1%}), "
-              f"rms {d_rms * 100:.2f}")
+              f"{rms * 100:.2f} vol points, steps {100 * step:+.2f} % at least, g {gmin:+.2f} | computer's desk: "
+              f"{d_in:4d} of {d_n:4d} inside ({d_in / max(d_n, 1):5.1%}), rms {d_rms * 100:.2f}")
 
 
 if __name__ == "__main__":

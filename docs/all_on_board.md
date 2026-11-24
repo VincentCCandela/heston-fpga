@@ -93,9 +93,12 @@ over USB, tools/compare_split.py), on the same inputs.
 - **The same bits.** Every model's board cycle gives the same records, every number, as the same C on this
   computer driving the board's engine.
 
-The board-alone cycle reads its inputs from the computer here (the module's receive buffer fed over USB); the
-ESP-01S's fetcher (esp01s/main/fetch.c) is built and its parsers checked against the Python's on the PC, and is
-to be flashed and run live.
+The board-alone cycle reads its inputs from the computer here (the module's receive buffer fed over USB).
+
+**A correction, 24 November 2026.** The board's program held at most 720 quotes of a chain and took the first 720 that
+came: in these chains all but SOFI's (752) and INTC's (1,976), of which it had the first 720, for INTC only its nearest
+expiries. What the board's side of the table says of SOFI and INTC is therefore of a part of their chains. The program
+now keeps the 696 quotes the book can use (sw/lib/cycle.c quote_rank), whatever the order they come in.
 
 ## Phases
 
@@ -239,11 +242,31 @@ vols with the forward variance curve bootstrapped from the ATM vols and prices e
 chains it fits 2.2 to 6.9 vol points rms (AMC 19.4: three shape parameters and a bootstrapped curve cannot follow its
 wings); 76 candidates, 11 passing, one order. The board's engine gives the bit-accurate simulator's records.
 
-**Phase 3, 23 November 2026: the ESP-01S's fetcher is built, not yet flashed** (esp01s/main/fetch.c, README
-*The board's fetcher*): Alpaca's clock, chains, stock, bars and dividends and the Treasury's curve, sent to the
-processor as it asks (sw/plat_board.c), the chain streamed (REC_CHAIN_END). Its parsers give the Python's records
-byte for byte on the PC (esp01s/test/test_feeds.py). Cboe's free feed refuses requests from here as of today: the
-computer's strategy reads Alpaca's chains too.
+**Phase 3, 24 November 2026: the ESP-01S feeds the board's processor live** (esp01s/README.md *The board's fetcher*, with
+what has been checked and how). It reads Alpaca's clock, chains, contracts (the open interest), stock, bars and
+dividends and the Treasury's curve and sends the records as the processor has room for them; the board's LSV program
+builds its books from them with the computer only listening (tools/board_live.py). Three whole live cycles that
+afternoon, none failing: 39 requests each, 239,595 bytes, 594 to 692 s, six books; no order, nothing passing (and after
+15:00 in New York the strategy enters nothing). With the smiles' fit below, the same evening on the closing quotes:
+705 s from the request to the last book. Alpaca's option chain has no open interest and the strategy
+asks 200 contracts on every leg: the module reads it from the contracts list and the board adds it to the quotes
+(REC_OI); the last trades' times (the strategy's simulated fills) and the stock's price after the chain come too.
+
+**The LSV on live quotes, 24 November 2026.** On the afternoon's chains the board's LSV was off by 1.2 to 4.3 vol points
+rms where the Python's (the split, on the same inputs) fits to 0.006-0.29, and unstable on PFE and T: the engine's
+flag, every leg at the desk's price. The cause was the desk surface's: one SVI smile per expiry fitted nearly on its
+own, so that neighbouring smiles crossed (a total variance down to a sixth of the expiry before's), where the local
+variance the leverage comes from is negative. sw/lib/surface.c now fits them in parameters that do not cancel, with
+quotes that contradict one another counting in proportion only, past its own quotes each by one SSVI surface through
+all of them, and over the one before and under the next one where they meet. On the six names' chains of the day, five
+times, and of October, and on 35 other names' (71 surfaces): steps of -0.7 % of the variance at worst where there were
+more than 500 under -1 %; more quotes inside their bid-ask than before (14,816 against 14,280); every LSV stable,
+repricing its surface to 0.00-0.09 vol points rms on the six, and every candidate's leg within 0.3. The board gives
+this computer's numbers (3,825 of them, the open's chains), in 458 s a cycle there (332 s in the table above, on parts
+of two chains); against the Python on the same inputs, 69 candidates of the two's 85 and 102 the same, the same
+decision on each, the spreads' fair values 0.6 cents apart at the median. The candidates that differ come from the
+deltas: the Python's are the backward march's, the board's the prices with the stock either side. Heston, Bates and
+rough Bergomi: the October cycle's fits and orders as before (INTC's closer: its whole chain).
 
 The parts of the C checked against the Python: the PDE client word for word, the carry and the European equivalents
 to rounding at the same tree steps, the strategy's candidates and entries exactly (tools/check_strategy_c.py: the
