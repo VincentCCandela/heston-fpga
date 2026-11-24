@@ -3,6 +3,7 @@
  * host/hestonfpga/equity.py read the same feeds:
  *
  *   Alpaca's option chain       data /v1beta1/options/snapshots/<SYM>, page by page (equity.chain_from_alpaca)
+ *   its open interest           trading /v2/options/contracts (equity.alpaca_open_interest)
  *   the stock's snapshot        data /v2/stocks/<SYM>/snapshot?feed=iex: the last trade, the quote
  *   its daily bars              data /v2/stocks/<SYM>/bars (Market.closes)
  *   its cash dividends          data /v1/corporate-actions (equity.alpaca_dividend_history)
@@ -27,9 +28,10 @@ struct chain_rd {
     int32_t max_day;             /* expiries up to this day */
     int32_t k_lo, k_hi;          /* strikes (thousandths) in this range */
     int64_t min_t;               /* quotes this recent or newer (the Python's 12 hours before the newest) */
+    int64_t t0;                  /* the moment the last trades' times are told from (REC_CHAIN's) */
     /* the option being read */
-    int have_bp, have_ap, have_t, have_p;
-    int64_t bp, ap, last, t;
+    int have_bp, have_ap, have_t, have_p, have_lt;
+    int64_t bp, ap, last, t, lt;
     uint32_t bs, as;
     /* the page's results */
     int64_t newest;              /* the newest quote's time of every page so far (the chain's moment) */
@@ -40,9 +42,31 @@ struct chain_rd {
 };
 
 void chain_rd_init(struct chain_rd *c, const char *root, int32_t max_day, int32_t k_lo, int32_t k_hi, int64_t min_t,
-                   quote_fn on_quote, void *ctx);
+                   int64_t t0, quote_fn on_quote, void *ctx);
 void chain_rd_page(struct chain_rd *c);                         /* before each page */
 int  chain_rd_feed(struct chain_rd *c, const char *p, int n);   /* 0, or -1 on malformed JSON */
+
+/* ---- the chain's open interest: Alpaca's option contracts (the snapshots have none) -------------------------- */
+typedef void (*oi_fn)(void *ctx, int32_t day, int32_t strike_milli, int call, int root, uint32_t oi);
+
+struct oi_rd {
+    struct jstream js;
+    char root[8];                /* the underlying's symbol: its options are root 0 */
+    int32_t max_day;             /* expiries up to this day (the chain's) */
+    int32_t k_lo, k_hi;          /* strikes (thousandths) in this range (the chain's) */
+    char occ[24];                /* the contract being read: its symbol, its open interest */
+    int have_occ, have_oi;
+    uint32_t oi;
+    char next_token[JS_TEXT];    /* "" on the last page */
+    int n, with_oi, bad;         /* contracts read, those with open interest within the ranges, unreadable */
+    oi_fn on_oi;
+    void *ctx;
+};
+
+void oi_rd_init(struct oi_rd *r, const char *root, int32_t max_day, int32_t k_lo, int32_t k_hi, oi_fn on_oi,
+                void *ctx);
+void oi_rd_page(struct oi_rd *r);                               /* before each page */
+int  oi_rd_feed(struct oi_rd *r, const char *p, int n);         /* 0, or -1 on malformed JSON */
 
 /* ---- the stock's snapshot ------------------------------------------------------------------------------------ */
 struct stock_rd {

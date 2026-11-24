@@ -8,6 +8,8 @@ board's own processor:
     ... --model lsv                                # the LSV build (2 Mbaud): build/sw_host/strategy_lsv, ...
     ... --model rb                                 # rough Bergomi: build/sw_host/strategy_rb, ... (BUS=sim:rb: the
                                                    #   simulator instead of the board)
+    ... --records build/sim_fetch.bin              # the records in a file instead (esp01s/test/sim_fetch.c's: the
+                                                   #   module's fetcher on this computer, the live sources)
 
 The inputs: recorded Cboe chains (~/lsv_runs/equities), closes from a fixed random walk, a Treasury row, at
 11:00 New York on the chains' day, the market open.  Prints each book (its stages' times, its fit), the
@@ -111,10 +113,16 @@ def main():
     ap.add_argument("--program", help="the board's program (default build/soc/strategy_<model>.words)")
     ap.add_argument("--streamed", action="store_true", help="the chains as the ESP-01S streams them (REC_CHAIN_END)")
     ap.add_argument("--tag", default="", help="a suffix for the records' file")
+    ap.add_argument("--records", help="the input records from this file instead (esp01s/test/sim_fetch.c's)")
     a = ap.parse_args()
     a.program = a.program or os.path.join(ROOT, "build", "soc", f"strategy_{a.model}.words")
-    data, at = inputs(a.streamed)
-    print(f"{len(data)} bytes of input records: {len(SYMBOLS)} chains, at {at.astimezone(eq.NY):%Y-%m-%d %H:%M} New York")
+    if a.records:
+        data = open(a.records, "rb").read()
+        print(f"{len(data)} bytes of input records from {a.records}")
+    else:
+        data, at = inputs(a.streamed)
+        print(f"{len(data)} bytes of input records: {len(SYMBOLS)} chains, at {at.astimezone(eq.NY):%Y-%m-%d %H:%M} "
+              f"New York")
     words, secs = run_host(data, a.model) if a.where == "host" else run_board(data, a.program, a.model)
     recs, rest = br.decode_out(words)
     os.makedirs(OUT, exist_ok=True)

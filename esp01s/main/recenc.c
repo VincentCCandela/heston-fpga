@@ -173,3 +173,14 @@ size_t put_quote(uint8_t *p, const struct rec_quote_in *q)
     n += put_i32(p + n, q->last_dt);
     return n;                                       /* REC_QUOTE_SIZE */
 }
+
+size_t put_oi(uint8_t *p, int32_t day, int32_t strike_milli, int call, int root, uint32_t oi)
+{
+    size_t n = 0;
+    n += put_i32(p + n, day);
+    n += put_i32(p + n, strike_milli);
+    p[n++] = (uint8_t)call;
+    p[n++] = (uint8_t)root;
+    n += put_u32(p + n, oi);
+    return n;                                       /* REC_OI_SIZE */
+}

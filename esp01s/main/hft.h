@@ -26,12 +26,14 @@
 #define PIN_HOLD_N 0
 
 #define LINK_BAUD  1000000
-#define RX_RING    8192       /* bytes from the FPGA waiting for the client; a power of two */
-#define RX_PAUSE   1024       /* pause the FPGA when less than this is free... */
-#define RX_RESUME  (RX_RING / 2)   /* ...and let it go on when this much is free again */
+#define RX_RING    8192       /* the relay's: bytes from the FPGA waiting for the client; a power of two */
+#define FETCH_RING 512        /* the fetcher's: the processor's counts (credit.h) */
 
 /* ---- uart_link.c: UART0 and the two lines --------------------------------------------------- */
-void   link_init(void);
+void   link_init(void);                         /* the pins and the UART; nothing kept from the FPGA yet */
+bool   link_start(size_t ring, bool may_pause); /* ...now into a ring of this many bytes (a power of two) */
+void   link_rx_discard(bool on);                /* drop what the FPGA sends (the relay without a client) */
+void   link_console_allow(void);                /* the log may go out while RUN_n is high (not the fetcher's) */
 void   link_run(bool on);                       /* RUN_n low (true) or high; the console follows */
 void   link_rx_reset(void);                     /* drop whatever came from the FPGA */
 size_t link_rx_peek(const uint8_t **p);         /* bytes waiting, in one piece (up to the ring's end) */
@@ -46,6 +48,7 @@ int    link_console_put(uint8_t c);             /* the log's way out: 1 sent, 0 
 struct link_counters {
     uint32_t from_fpga, to_fpga;                /* bytes */
     uint32_t lost;                              /* bytes from the FPGA lost: FIFO or ring overflow */
+    uint32_t dropped;                           /* ...and dropped on purpose (no client, or before the start) */
     uint32_t framing;                           /* framing errors on the line from the FPGA */
     uint32_t pauses;                            /* times the FPGA was asked to pause */
     uint32_t ring_max;                          /* fullest the receive ring has been */
@@ -66,21 +69,43 @@ struct relay_state {
 extern struct relay_state g_relay;              /* written by the relay's tasks, read by the page */
 
 /* ---- status.c: the page on port 80 --------------------------------------------------------- */
-void status_start(void);
+void status_start(bool fetching);
 
 /* ---- logring.c: ESP_LOG into RAM, and to the console when nobody is connected ---------------- */
 void   logring_init(void);
 size_t logring_copy(char *dst, size_t cap);     /* the log so far, oldest line first */
+void   logring_span(uint32_t *from, uint32_t *to); /* the positions the ring still holds, from a line's start */
+size_t logring_read(uint32_t from, char *dst, size_t cap);  /* from there; 0 once it is overwritten */
 void   logring_pump(void);                      /* send what the console has not had yet, if it may */
 
 /* ---- fetch.c: the board's fetcher (fetch=1 in the settings; docs/all_on_board.md) ------------- */
 struct hft_config;
 void fetch_start(const struct hft_config *cfg);
+void fetch_now(void);                           /* a cycle at once, whatever the market's clock says */
 struct fetch_state {
-    uint32_t cycles, errors, bytes;             /* cycles sent, requests that failed, bytes to the board */
-    uint32_t last_start;                        /* the last cycle's moment (UTC seconds) */
+    uint32_t cycles, cut, errors, bytes;        /* cycles sent, cut off, requests that failed, bytes to the board */
+    uint32_t requests;                          /* HTTPS requests made */
+    int64_t  last_start, last_end;              /* the last cycle's moment and end (UTC seconds) */
+    int64_t  clock_at, next_open, next_close;   /* Alpaca's clock, as last read */
+    int      is_open, clock_ok;
+    char     doing[72];                         /* what the fetcher is doing now */
+    char     last_error[64];
+    uint32_t stack_free;                        /* the fetch task's stack, the least it has had free */
 };
 extern struct fetch_state g_fetch;
+void fetch_status(char *b, size_t cap, int *n);  /* the status page's lines about it */
+
+/* ---- tls_mem.c: mbedTLS's memory (one cached block for the records; tls_mem.c) ---------------- */
+void tls_mem_init(void);
+void tls_mem_keep(void);                        /* a connection open (its handshake done): keep its record buffer */
+void tls_mem_release(void);                     /* after a connection: the kept block back to the heap */
+struct tls_mem_stats {
+    uint32_t fails;                             /* allocations refused */
+    uint32_t fail_len;                          /* the size of the last one refused */
+    uint32_t big_max;                           /* the largest record buffer asked for */
+    uint32_t free_min;                          /* the least heap free right after one of its allocations */
+};
+extern struct tls_mem_stats g_tls;
 
 /* ---- main.c ---------------------------------------------------------------------------------- */
 enum wifi_state { WIFI_NO_CONFIG, WIFI_JOINING, WIFI_REFUSED, WIFI_UP };

@@ -51,9 +51,21 @@ int main(void) {
     st_price_fn price = st_price_pde;
 #endif
     int n = 0;
+#ifndef HOST_BUILD
+    int resyncs = 0;
+#endif
     for (;;) {
         io_progress(0x43590000u | (uint32_t)n);       /* "CY" and the cycles done */
         int r = cycle_run(&S, price, &P);
+#ifndef HOST_BUILD
+        if (r < 0) {                                  /* a malformed input: on from the module's next cycle */
+            long dropped = cycle_resync();
+            if (dropped < 0) return 2;
+            out_say o = {SAY_RESYNC, "", ++resyncs, (double)dropped, 0};
+            cycle_emit(OUT_SAY, &o, sizeof o);
+            continue;
+        }
+#endif
         if (r <= 0) return r < 0 ? 2 : 0;
         n++;
     }

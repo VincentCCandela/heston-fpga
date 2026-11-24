@@ -2,7 +2,8 @@
  * in chunks of a given size (every chunk boundary the stream can meet) and prints what the module makes of it.
  *
  *   test_feeds dec TEXT SCALE
- *   test_feeds chain FILE CHUNK ROOT MAX_DAY K_LO K_HI MIN_T     -> Q <34 bytes in hex> ..., then a summary
+ *   test_feeds chain FILE CHUNK ROOT MAX_DAY K_LO K_HI MIN_T T0  -> Q <42 bytes in hex> ..., then a summary
+ *   test_feeds oi FILE CHUNK ROOT MAX_DAY K_LO K_HI               -> O <14 bytes in hex> ..., then a summary
  *   test_feeds stock|clock FILE CHUNK
  *   test_feeds bars FILE CHUNK BEFORE
  *   test_feeds divs FILE CHUNK
@@ -28,6 +29,16 @@ static void on_quote(void *ctx, const struct rec_quote_in *q)
     printf("\n");
 }
 
+static void on_oi(void *ctx, int32_t day, int32_t strike_milli, int call, int root, uint32_t oi)
+{
+    (void)ctx;
+    uint8_t b[REC_OI_SIZE];
+    put_oi(b, day, strike_milli, call, root, oi);
+    printf("O ");
+    for (int i = 0; i < REC_OI_SIZE; i++) printf("%02x", b[i]);
+    printf("\n");
+}
+
 int main(int argc, char **argv)
 {
     if (argc >= 4 && !strcmp(argv[1], "dec")) {
@@ -44,12 +55,18 @@ int main(int argc, char **argv)
     int chunk = atoi(argv[3]);
     if (chunk < 1) chunk = 1;
     int r = 0;
-    if (!strcmp(argv[1], "chain") && argc >= 9) {
+    if (!strcmp(argv[1], "chain") && argc >= 10) {
         static struct chain_rd c;
-        chain_rd_init(&c, argv[4], atoi(argv[5]), atoi(argv[6]), atoi(argv[7]), strtoll(argv[8], 0, 10), on_quote, 0);
+        chain_rd_init(&c, argv[4], atoi(argv[5]), atoi(argv[6]), atoi(argv[7]), strtoll(argv[8], 0, 10),
+                      strtoll(argv[9], 0, 10), on_quote, 0);
         for (long i = 0; i < nbuf && !r; i += chunk) r = chain_rd_feed(&c, buf + i, (int)(nbuf - i < chunk ? nbuf - i : chunk));
         printf("CHAIN %d kept %d skipped %d bad %d newest %" PRId64 " token \"%s\"\n", r, c.kept, c.skipped, c.bad,
                c.newest, c.next_token);
+    } else if (!strcmp(argv[1], "oi") && argc >= 8) {
+        static struct oi_rd o;
+        oi_rd_init(&o, argv[4], atoi(argv[5]), atoi(argv[6]), atoi(argv[7]), on_oi, 0);
+        for (long i = 0; i < nbuf && !r; i += chunk) r = oi_rd_feed(&o, buf + i, (int)(nbuf - i < chunk ? nbuf - i : chunk));
+        printf("OI %d read %d with %d bad %d token \"%s\"\n", r, o.n, o.with_oi, o.bad, o.next_token);
     } else if (!strcmp(argv[1], "stock")) {
         static struct stock_rd s;
         stock_rd_init(&s);

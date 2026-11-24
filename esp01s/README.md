@@ -308,21 +308,59 @@ fetches what it needs: written with
 
     python3 esp01s/scripts/flash.py --ssid "YourNetwork" --fetch SOFI,F,AMC,INTC,PFE,T [--every 15]
 
-the module reads, every 15 minutes while Alpaca's clock says the market is open, the clock, the Treasury's par
-yield curve and, per symbol, the stock's snapshot, its daily bars, its cash dividends and its option chain - the
-sources the computer's strategy reads (Cboe's free feed refused requests from here on 23 November) - and sends
-them to the board's processor as the records `sw/lib/records.h` describes, no faster than the processor asks for
-them (it sends `K` and a count when its 1 KB receive buffer has room; `sw/plat_board.c`). The chain streams as it
-arrives: the module never holds more of it than a record. The Alpaca keys come from `~/.config/lsv/alpaca.env`
-(or `ALPACA_KEY_ID`, `ALPACA_SECRET_KEY`) and go only into the settings partition and the requests' headers;
-neither `flash.py` nor the module prints them. Every server's certificate is checked against ISRG's roots
-(`main/isrg_roots.h`). A TCP client still takes the link over: the fetcher pauses until it leaves.
+the module reads, every 15 minutes while Alpaca's clock says the market is open, the clock, the Treasury's par yield
+curve and, per symbol, the stock's snapshot, its daily bars, its cash dividends, its option chain, the chain's open
+interest (Alpaca's contracts list: its snapshots have none, and the strategy wants 200 contracts on every leg) and the
+stock's price again - 39 requests, about 3 MB, 10 minutes with the processor's work in between - and sends them to the
+board's processor as the records `sw/lib/records.h` describes. The chain streams as it arrives: the module never holds
+more of it than a record. The sources are the computer's strategy's except the chain, which is Alpaca's: Cboe's free
+feed refused requests from here on 23 November.
 
-What has been checked: the parsers and the records on the PC (`esp01s/test/test_feeds.py`: a 752-option chain
-fed in chunks of 1, 7 and 4096 bytes gives the Python's quotes byte for byte; the stock, the clock, the bars, the
-dividends, the curve; 939 decimal roundings); the settings (`run_tests.py`, and a round trip of `--fetch`'s); the
-firmware builds. Not yet: the module flashed and fetching live (SW1 up and KEY0 to flash it, *Flashing the
-module*), and the board's processor reading from it.
+- **Its status page** is at the module's address, `http://<address>/` (its log says it; there is no mDNS name in this
+  mode): what it is doing, the market, the requests, the memory. `/fetch` asks for a cycle at once.
+- **Keeping the processor in step** (`main/credit.c`, `sw/plat_board.c`): the processor tells the module how many bytes
+  it has read ('K', an absolute count, every half window and every second while it waits for a cycle; 'S' as its program
+  starts), and the module never has more on the way than the processor has room for. Each side may restart: the module
+  is in step again at two equal counts. While the computer feeds the processor the counts are not the module's, and it
+  stays away. No cycle is begun without a word from the processor, so nothing is sent to a board with another build.
+- **Before each chain** it sends a `REC_SYNC` and waits for the processor's 'Y': the processor works on the symbol before
+  for a minute or more, and no download is left open meanwhile.
+- **The keys** come from `~/.config/lsv/alpaca.env` (or `ALPACA_KEY_ID`, `ALPACA_SECRET_KEY`) and go only into the
+  settings partition and the requests' headers; neither `flash.py` nor the module prints them. Every server's
+  certificate is checked against ISRG's roots (`main/isrg_roots.h`).
+- **Its memory**: about 45 KB free in this mode. A TLS connection takes most of it for a moment, as it checks the
+  server's certificates (two 4096-bit RSA signatures); the response's 16 KB record buffer is kept only after that
+  (`main/tls_mem.c`), and the GET is the module's own (`main/https.c`, `main/httpr.c`): the SDK's HTTP client reads past
+  its buffer, takes half a minute of nothing for a response's end, and follows redirects with the keys. The module
+  restarts itself if Alpaca's clock cannot be read for half an hour.
+- **Off hours** it keeps only quotes of the last 12 hours (the Python's 12 hours before the newest quote; the two agree
+  while the market is open), so a cycle asked for after 4 in the morning in New York finds no books.
+
+A fetching module and a board without the processor's build: keep SW0 down, or the board takes the module's bytes for
+commands.
+
+**Flashing it without the switch** (`scripts/flash_remote.py`): a small FPGA image does what SW1 does
+(`quartus/esp_flash_c5g`), `flash.py --firmware-only` writes the firmware, a second image restarts the module
+(`quartus/esp_restart_c5g`), and the FPGA gets the build it is to have:
+
+    cd esp01s/quartus && quartus_sh --flow compile esp_flash -c esp_flash_c5g && quartus_sh --flow compile esp_flash -c esp_restart_c5g
+    python3 esp01s/scripts/flash_remote.py --module http://<address>
+
+**What has been checked**, on this computer with the module's own code (`esp01s/test/`):
+
+| | |
+|---|---|
+| `test_feeds.py` | the parsers and the records: a 752-option chain fed in chunks of 1, 7 and 4096 bytes gives the Python's quotes byte for byte, and the open interest the Python's; the stock, the clock, the bars, the dividends, the curve; 939 decimal roundings |
+| `run_tests.py` | the settings; the counts against the processor's own code, simulated; the response reader under the sanitizers (every framing, 120,000 damaged responses); the task through six days of a simulated market, Thanksgiving and a 13:00 close among them, with Wi-Fi gone, the clock unreadable, the processor restarted or absent, the computer feeding it, responses cut off, 24 checks, its millisecond clock wrapping or not |
+| `test_net.py` | `https.c` over the SDK's TLS and mbedTLS against a server that cuts responses into every kind of piece (25 random framings: the same records byte for byte) and fails every way (stalls, drops, resets, malformed, 429, 500, redirects, a server no ISRG root signed); `--asan` under the sanitizers; `--memory`: memory refused at 2,082 points, no crash, nothing left |
+| `sim_sdk.py` | the same code against the live sources: 39 requests, no failure, nothing left on the heap (64-bit: 35 KB at the peak, the handshake) |
+| `sim_fetch.c` | the fetcher with Python's requests; its records for the board's processor (`tools/run_cycle.py --records`) |
+
+Run on the module on 24 November 2026: four whole cycles, three of them with the market open, 158 requests with the
+clock's, none failed, INTC's chain of 567, 333 and 753 KB among them, 239,595 bytes a cycle to the processor, 6 syncs
+answered, 594 to 692 s; no cycle begun after the close. No allocation refused; at least 7 KB of memory free, 4 KB at
+the worst while its status page was asked for again and again (a visit takes a few KB: leave it alone during a
+download), and 4.2 of the task's 8 KB of stack.
 
 ## How it works
 
@@ -519,11 +557,15 @@ Not tried yet: KEY0 and KEY1, the log through the pass-through, a long
 | `main/uart_link.c` | UART0 to the FPGA: its interrupt handler, the 8 KB buffer, RUN_n and IO0 |
 | `main/relay.c` | the TCP side: one client, its two directions, the session's start and end |
 | `main/status.c` | the status page on port 80 |
+| `main/fetch.c`, `credit.c` | the board's fetcher, and the processor's counts |
+| `main/https.c`, `httpr.c`, `tls_mem.c` | one HTTPS GET, the response read as it comes, mbedTLS's memory |
+| `main/feeds.c`, `jstream.c`, `recenc.c` | the sources' parsers, the JSON reader, the board's records (also compiled on the PC by `test/`) |
 | `main/logring.c` | the log: in RAM, and out on TX only while RUN_n is high |
 | `main/config.c` | the settings partition (also compiled on the PC by `test/`) |
 | `partitions.csv`, `sdkconfig.defaults` | 1 MB of flash; no console on UART0 |
-| `scripts/` | `setup_esp8266.sh`, `build.sh`, `flash.py` |
-| `test/` | `run_tests.py`: the settings parser, on the PC; `link_check.py`: flow control and one client at a time, against the real module |
+| `scripts/` | `setup_esp8266.sh`, `build.sh`, `flash.py`, `flash_remote.py` (no switch to flip) |
+| `quartus/` | the two small FPGA images of `flash_remote.py` |
+| `test/` | `run_tests.py`, `test_feeds.py`, `test_net.py`, `sim_sdk.py`: on the PC, with the module's own code (*The board's fetcher*); `link_check.py`: flow control and one client at a time, against the real module |
 | `../rtl/top/esp_link.v` | the C5G's side, in every bitstream: link switch, RUN filter, pause, passthrough, restarts |
 | `../lsv/rtl/esp_rate.v` | the LSV bitstream's converter between the module's 1 Mbaud and the engine's 2 Mbaud |
 | `../tb/tb_esp_top.v`, `../tb/esp_session.py` | the behavioural module that every build's `--link esp` test plays its session through |

@@ -15,7 +15,8 @@ enum {
     REC_QUOTES = 3,     /* rec_quote[] of the chain begun */
     REC_CHAIN_END = 4,  /* char sym[8], i64 chain_now, i64 spot, i64 stock_bid, i64 stock_ask (0: none): a chain sent
                            with nquotes REC_STREAMED ends here, with its moment and stock as they turned out (the
-                           ESP-01S streams the quotes as they arrive: esp01s/main/fetch.c); spot 0:
+                           ESP-01S streams the quotes as they arrive: esp01s/main/fetch.c), read after the chain:
+                           the stock now too, if REC_STOCK had one (a tight quote's middle, else the spot); spot 0:
                            the module could not finish the chain, and the symbol has no book this cycle */
     REC_STOCK = 5,      /* char sym[8], i64 price (0: none), i64 time */
     REC_CLOSES = 6,     /* char sym[8], u16 n, then n x (i32 day, i64 close) */
@@ -24,10 +25,18 @@ enum {
                            INT32_MIN: none) */
     REC_CLOCK = 9,      /* u8 is_open, i64 next_open, i64 next_close */
     REC_EVENT = 10,     /* char sym[8], i32 day, char note[24] */
+    REC_SYNC = 11,      /* no payload: the processor answers it on the module's line ('Y', sw/plat_board.c io_sync)
+                           as it reads it, so after it has done everything the records before it asked for; the
+                           ESP-01S sends one before each chain's download and waits for the answer, so that no
+                           download sits open while the processor computes (esp01s/main/fetch.c) */
+    REC_OI = 12,        /* n x (i32 day, i32 strike_milli, u8 call, u8 root, u32 open interest): the open interest of
+                           the chain begun, after its quotes, each setting its option's quote (Alpaca's snapshots have
+                           none: the ESP-01S reads its contracts list, esp01s/main/fetch.c) */
     REC_END = 15        /* the cycle's inputs are complete */
 };
 
 #define REC_NONE INT32_MIN
+#define REC_OI_SIZE 14              /* REC_OI's entry */
 #define REC_STREAMED 0xFFFFFFFFu    /* REC_CHAIN's nquotes: the quotes follow until REC_CHAIN_END */
 /* the Treasury's tenors (host/hestonfpga/equity.py TENORS: 1 Mo, 1.5 Month, 2 Mo, 3 Mo, 4 Mo, 6 Mo, 1 Yr ... 30 Yr) */
 #define REC_TENORS {1 / 12.0, 1.5 / 12.0, 2 / 12.0, 0.25, 4 / 12.0, 0.5, 1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 20.0, 30.0}

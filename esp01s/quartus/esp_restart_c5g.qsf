@@ -1,0 +1,52 @@
+# The C5G as the way to the ESP-01S alone (esp_flash_top.v): BOOT 0
+set_parameter -name BOOT 0
+set_global_assignment -name FAMILY "Cyclone V"
+set_global_assignment -name DEVICE 5CGXFC5C6F27C7
+set_global_assignment -name TOP_LEVEL_ENTITY esp_flash_top
+set_global_assignment -name PROJECT_OUTPUT_DIRECTORY output_files
+set_global_assignment -name MIN_CORE_JUNCTION_TEMP 0
+set_global_assignment -name MAX_CORE_JUNCTION_TEMP 85
+set_global_assignment -name RESERVE_ALL_UNUSED_PINS_WEAK_PULLUP "AS INPUT TRI-STATED"
+set_global_assignment -name STRATIX_DEVICE_IO_STANDARD "2.5 V"
+set_global_assignment -name VERILOG_INPUT_VERSION SYSTEMVERILOG_2005
+set_global_assignment -name VERILOG_MACRO "SYNTHESIS=1"
+set_global_assignment -name VERILOG_FILE esp_flash_top.v
+set_global_assignment -name VERILOG_FILE ../../rtl/top/esp_link.v
+set_global_assignment -name SDC_FILE esp_flash.sdc
+set_location_assignment PIN_R20  -to CLOCK_50_B5B
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to CLOCK_50_B5B
+set_location_assignment PIN_L9   -to UART_TX
+set_location_assignment PIN_M9   -to UART_RX
+set_instance_assignment -name IO_STANDARD "2.5 V" -to UART_TX
+set_instance_assignment -name IO_STANDARD "2.5 V" -to UART_RX
+set_location_assignment PIN_L7   -to LEDG[0]
+set_location_assignment PIN_K6   -to LEDG[1]
+set_location_assignment PIN_D8   -to LEDG[2]
+set_location_assignment PIN_E9   -to LEDG[3]
+set_location_assignment PIN_A5   -to LEDG[4]
+set_location_assignment PIN_B6   -to LEDG[5]
+set_location_assignment PIN_H8   -to LEDG[6]
+set_location_assignment PIN_H9   -to LEDG[7]
+set_instance_assignment -name IO_STANDARD "2.5 V" -to LEDG
+set_location_assignment PIN_T21  -to ESP_GPIO0
+set_location_assignment PIN_D26  -to ESP_RX
+set_location_assignment PIN_K25  -to ESP_RUN_n
+set_location_assignment PIN_Y8   -to ESP_TX
+set_location_assignment PIN_AA7  -to ESP_RST_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ESP_RX
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ESP_TX
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ESP_RUN_n
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ESP_GPIO0
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to ESP_RST_n
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to ESP_RX
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to ESP_RUN_n
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to ESP_GPIO0
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to ESP_RST_n
+set_instance_assignment -name CURRENT_STRENGTH_NEW 4MA -to ESP_TX
+set_instance_assignment -name CURRENT_STRENGTH_NEW 4MA -to ESP_GPIO0
+set_instance_assignment -name CURRENT_STRENGTH_NEW 4MA -to ESP_RST_n
+set_instance_assignment -name SLEW_RATE 0 -to ESP_TX
+set_instance_assignment -name SLEW_RATE 0 -to ESP_GPIO0
+set_instance_assignment -name SLEW_RATE 0 -to ESP_RST_n
+
+set_global_assignment -name LAST_QUARTUS_VERSION "24.1std.0 Lite Edition"

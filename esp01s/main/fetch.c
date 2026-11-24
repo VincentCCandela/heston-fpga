@@ -1,26 +1,31 @@
-/* The module as the board's fetcher (docs/all_on_board.md, phase 3).  With fetch=1 in its settings and no client on
- * the relay, it reads the strategy's inputs every `every` minutes while the market is open (Alpaca's clock) and
- * sends them to the board's processor as records (sw/lib/records.h; feeds.h has the sources and their parsers),
- * never more than the processor has asked for: it sends 'K' and a 16-bit count whenever its receive buffer has
- * room (sw/plat_board.c), since it may compute for a minute between reads.  A chain streams as it arrives, so
- * that no more of it is held here than a record's worth: the module has some 40 KB of RAM and a TLS connection
- * takes 25 of them.
+/* The module as the board's fetcher (docs/all_on_board.md, phase 3).  With fetch=1 in its settings it reads the
+ * strategy's inputs every `every` minutes while the market is open (Alpaca's clock), or at once when asked
+ * (fetch_now: the status page's /fetch), and sends them to the board's processor as records (sw/lib/records.h;
+ * feeds.h has the sources and their parsers), never more than the processor has room for (credit.h).  A chain
+ * streams as it arrives, so that no more of it is held here than a record's worth; and before each chain the module
+ * sends a REC_SYNC and waits for the processor's answer: the processor works through the symbol before - its fit, its
+ * prices - for a minute or more after that symbol's chain has ended, and a download left waiting that long would be
+ * closed by its server.
  *
- * The Alpaca keys are the settings' (apca_key, apca_secret) and are never logged.  Every server's certificate is
- * checked against ISRG's roots (isrg_roots.h), which every source here chains to.  While fetching, RUN_n stays low:
- * the log never goes out on the processor's line.
+ * The module has some 40 KB of RAM for this (main.c starts neither the relay nor mDNS with fetch=1) and a TLS
+ * connection takes most of it (tls_mem.c).  The Alpaca keys are the settings' (apca_key, apca_secret) and are never
+ * logged.  Every server's certificate is checked against ISRG's roots (isrg_roots.h), which every source here chains
+ * to.  Nothing of the log goes out on the processor's line (uart_link.c).
  */
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
-#include "esp_http_client.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
 #include "config.h"
+#include "credit.h"
 #include "feeds.h"
 #include "hft.h"
+#include "https.h"
 #include "isrg_roots.h"
 
 static const char *TAG = "fetch";
@@ -31,94 +36,146 @@ static const char *TAG = "fetch";
 #define CHAIN_DAYS 400           /* equity.ALPACA_DAYS */
 #define STALE_S (12 * 3600)      /* equity.ALPACA_STALE */
 #define QUOTES_PER_REC 24        /* 24 x 42 bytes a REC_QUOTES */
+#define SYNC_WAIT_MS (15u * 60 * 1000)   /* the longest the processor may take over a symbol: then on regardless */
+#define STREAM_WAIT_MS 120000u   /* the longest it may take over a record while a download is open */
+#define CLOCK_FAILS_MAX 30       /* the clock unreadable this many times in a row, a minute apart, Wi-Fi up: restart */
+#define PROC_WAIT_MS 180000u     /* the longest to wait for the processor at a cycle's start */
+#define NO_PROCESSOR_WAIT_S 300  /* the market open and no processor in step: look again this much later */
+#define STACK 8192
 
 static struct hft_config S;
-static uint32_t credit;          /* bytes the processor has asked for and not had */
-static uint8_t cmd[3];
-static int ncmd;
+static struct credit K;
+static uint32_t heard;           /* ms_now() of the processor's last word */
+static volatile bool force;
 struct fetch_state g_fetch;
 
-/* ---- the link: the processor's requests in, records out ---------------------------------------------------- */
+static void doing(const char *fmt, ...)
+{
+    va_list a;
+    va_start(a, fmt);
+    vsnprintf(g_fetch.doing, sizeof g_fetch.doing, fmt, a);
+    va_end(a);
+}
+
+void fetch_now(void)
+{
+    force = true;
+}
+
+/* ---- the link: the processor's counts in, records out ------------------------------------------------------------- */
 static void take_commands(void)
 {
     const uint8_t *p;
     size_t n;
     while ((n = link_rx_peek(&p)) > 0) {
-        for (size_t i = 0; i < n; i++) {
-            if (ncmd == 0 && p[i] != 'K') continue;                 /* in step again at the next 'K' */
-            cmd[ncmd++] = p[i];
-            if (ncmd == 3) {
-                credit += (uint32_t)cmd[1] | ((uint32_t)cmd[2] << 8);
-                ncmd = 0;
-            }
-        }
+        credit_feed(&K, p, n);
         link_rx_take(n);
+        heard = ms_now();
     }
 }
 
-static int send_bytes(const uint8_t *p, size_t n)
+static void wait_counts(TickType_t ticks)     /* until the processor says something, or ticks */
 {
-    while (n) {
-        if (relay_busy()) return -1;                                /* a client has the link now */
+    take_commands();
+    if (link_rx_wait(ticks)) {
         take_commands();
-        if (!credit) {
-            vTaskDelay(pdMS_TO_TICKS(5));
+    }
+}
+
+/* The bytes to the processor as it has room: 0; -1 the cycle is lost (the processor restarted, or another feeds it);
+ * -2 no room for wait_ms (0: no limit). */
+static int send_bytes(const uint8_t *p, size_t n, uint32_t wait_ms)
+{
+    uint32_t t0 = ms_now();
+    while (n) {
+        take_commands();
+        if (K.abort) {
+            return -1;
+        }
+        uint32_t room = credit_room(&K);
+        if (room == 0) {
+            if (wait_ms && ms_now() - t0 > wait_ms) {
+                return -2;
+            }
+            wait_counts(pdMS_TO_TICKS(100));
             continue;
         }
-        size_t m = n < credit ? n : credit;
+        size_t m = n < room ? n : room;
         link_write(p, m);
+        credit_sent(&K, (uint32_t)m);
         p += m;
         n -= m;
-        credit -= (uint32_t)m;
         g_fetch.bytes += (uint32_t)m;
+        t0 = ms_now();
     }
     return 0;
 }
 
 static uint8_t rec[4 + QUOTES_PER_REC * REC_QUOTE_SIZE + 64];
 
-static int send_rec(int type, size_t payload)            /* the payload is at rec + 4 */
+static int send_rec(int type, size_t payload, uint32_t wait_ms)        /* the payload is at rec + 4 */
 {
     size_t n = rec_head(rec, sizeof rec, type, payload);
-    return n ? send_bytes(rec, n) : -1;
+    return n ? send_bytes(rec, n, wait_ms) : -2;
 }
 
-/* ---- HTTPS GET, the body fed to a parser as it arrives ----------------------------------------------------------- */
+/* A REC_SYNC, then the processor's answer: 0; -1 the cycle is lost; 1 no answer in SYNC_WAIT_MS (an older program,
+ * which skips the record): on all the same. */
+static int sync_processor(const char *sym)
+{
+    uint32_t yes = K.yes;
+    int r = send_rec(REC_SYNC, 0, 0);
+    if (r) {
+        return -1;
+    }
+    doing("cycle: %s: waiting for the processor", sym);
+    uint32_t t0 = ms_now();
+    while (K.yes == yes) {
+        if (K.abort) {
+            return -1;
+        }
+        if (ms_now() - t0 > SYNC_WAIT_MS) {
+            ESP_LOGW(TAG, "%s: no answer to the sync in %u min: an older program on the processor?", sym,
+                     SYNC_WAIT_MS / 60000);
+            return 1;
+        }
+        wait_counts(pdMS_TO_TICKS(200));
+    }
+    return 0;
+}
+
+/* ---- HTTPS GET, the body fed to a parser as it arrives ------------------------------------------------------------ */
 typedef int (*feed_fn)(void *rd, const char *p, int n);
 static int feed_curve(void *rd, const char *p, int n) { curve_rd_feed(rd, p, n); return 0; }
 
+static void path_of(char *dst, size_t cap, const char *url)       /* the path only: no query, no keys */
+{
+    const char *q = strchr(url, '?');
+    snprintf(dst, cap, "%.*s", q ? (int)(q - url) : (int)strlen(url), url);
+}
+
+/* 0: the whole of a response has gone to feed; -1 no connection, a status other than 200, or the response cut off;
+ * -2 malformed; -3 the link to the processor is lost */
 static int get(const char *url, int alpaca, feed_fn feed, void *rd)
 {
-    esp_http_client_config_t cfg = {
-        .url = url, .cert_pem = ISRG_ROOTS_PEM, .timeout_ms = 30000, .buffer_size = 1536, .buffer_size_tx = 1024,
-    };
-    esp_http_client_handle_t h = esp_http_client_init(&cfg);
-    if (!h) return -1;
-    esp_http_client_set_header(h, "User-Agent", "Mozilla/5.0 (heston-fpga)");
-    esp_http_client_set_header(h, "Accept", "application/json");
+    char host[40];
+    static char keys[240];
+    const char *path = strchr(url + 8, '/');                        /* https://<host>/<path> */
+    snprintf(host, sizeof host, "%.*s", (int)(path - (url + 8)), url + 8);
+    keys[0] = 0;
     if (alpaca) {
-        esp_http_client_set_header(h, "APCA-API-KEY-ID", S.apca_key);
-        esp_http_client_set_header(h, "APCA-API-SECRET-KEY", S.apca_secret);
+        snprintf(keys, sizeof keys, "APCA-API-KEY-ID: %s\r\nAPCA-API-SECRET-KEY: %s\r\n", S.apca_key, S.apca_secret);
     }
-    int r = -1, status = 0;
-    if (esp_http_client_open(h, 0) == ESP_OK && esp_http_client_fetch_headers(h) >= 0) {
-        status = esp_http_client_get_status_code(h);
-        if (status == 200) {
-            static char buf[1024];
-            int n;
-            r = 0;
-            while ((n = esp_http_client_read(h, buf, sizeof buf)) > 0) {
-                if (feed(rd, buf, n)) { r = -2; break; }
-                if (relay_busy()) { r = -3; break; }
-            }
-            if (n < 0) r = -1;
-        }
-    }
-    esp_http_client_close(h);
-    esp_http_client_cleanup(h);
+    g_fetch.requests++;
+    int status, stopped;
+    int e = https_get(host, path, keys, ISRG_ROOTS_PEM, 30000, feed, rd, &status, &stopped);
+    tls_mem_release();
+    int r = e == HTTPS_OK && status == 200 ? 0 : e == HTTPS_STOPPED ? (stopped == -1 ? -2 : -3) : e == HTTPS_BAD ? -2 : -1;
     if (r) {
-        const char *q = strchr(url, '?');                           /* the path only: no query, no keys */
-        ESP_LOGW(TAG, "GET %.*s: HTTP %d, %d", q ? (int)(q - url) : (int)strlen(url), url, status, r);
+        char what[80];
+        path_of(what, sizeof what, url);
+        ESP_LOGW(TAG, "GET %s: HTTP %d, %d (%d)", what, status, r, e);
+        snprintf(g_fetch.last_error, sizeof g_fetch.last_error, "%.40s: HTTP %d, %d", what + 8, status, r);
         g_fetch.errors++;
     }
     return r;
@@ -139,6 +196,13 @@ static void url_token(char *dst, size_t cap, const char *tok)  /* percent-encode
     dst[j] = 0;
 }
 
+static void cents_text(char *dst, size_t cap, double v)       /* v >= 0 to the cent: the SDK's C library (newlib nano)
+                                                               * has no floats in its printf, %.2f gives nothing */
+{
+    long c = (long)(v * 100.0 + 0.5);
+    snprintf(dst, cap, "%ld.%02ld", c / 100, c % 100);
+}
+
 static void date_text(char *dst, int32_t day)                  /* days since 1970 -> YYYY-MM-DD */
 {
     int64_t z = (int64_t)day + 719468, era = (z >= 0 ? z : z - 146096) / 146097;
@@ -148,186 +212,466 @@ static void date_text(char *dst, int32_t day)                  /* days since 197
     sprintf(dst, "%04d-%02d-%02d", (int)(y + (m <= 2)), (int)m, (int)d);
 }
 
-/* ---- one symbol's records ------------------------------------------------------------------------------------- */
-static int nq_batch;
-static int64_t ch_newest;
+/* ---- one symbol's records --------------------------------------------------------------------------------------- */
+static int nq_batch, link_lost;
+static char url[512];
 
 static void on_quote(void *ctx, const struct rec_quote_in *q)
 {
     (void)ctx;
+    if (link_lost) {
+        return;
+    }
     put_quote(rec + 4 + nq_batch * REC_QUOTE_SIZE, q);
     if (++nq_batch == QUOTES_PER_REC) {
-        if (send_rec(REC_QUOTES, (size_t)nq_batch * REC_QUOTE_SIZE)) g_fetch.errors++;
+        if (send_rec(REC_QUOTES, (size_t)nq_batch * REC_QUOTE_SIZE, STREAM_WAIT_MS)) {
+            link_lost = 1;                                          /* the chain's download stops at the next read */
+        }
         nq_batch = 0;
     }
 }
 
+static int chain_feed(void *rd, const char *p, int n)
+{
+    int r = chain_rd_feed(rd, p, n);
+    return r ? -1 : link_lost ? -3 : 0;
+}
+
+#define OI_PER_REC 64            /* 64 x 14 bytes a REC_OI */
+static int no_batch;
+
+static void on_oi(void *ctx, int32_t day, int32_t strike_milli, int call, int root, uint32_t oi)
+{
+    (void)ctx;
+    if (link_lost) {
+        return;
+    }
+    put_oi(rec + 4 + no_batch * REC_OI_SIZE, day, strike_milli, call, root, oi);
+    if (++no_batch == OI_PER_REC) {
+        if (send_rec(REC_OI, (size_t)no_batch * REC_OI_SIZE, STREAM_WAIT_MS)) {
+            link_lost = 1;
+        }
+        no_batch = 0;
+    }
+}
+
+static int oi_feed(void *rd, const char *p, int n)
+{
+    int r = oi_rd_feed(rd, p, n);
+    return r ? -1 : link_lost ? -3 : 0;
+}
+
+/* 0; -1 the symbol is skipped (its stock could not be read); -2 the link (the cycle is lost) */
 static int symbol_records(const char *sym, int64_t now, int32_t today)
 {
-    static char url[512], tok[200], d0[16], d1[16];
+    static char tok[200], d0[16], d1[16];
     static struct stock_rd st;
-    static struct bars_rd bars;
-    static struct divs_rd divs;
-    static struct chain_rd ch;
+    static union {                              /* the others one download at a time: they share the room */
+        struct bars_rd bars;
+        struct divs_rd divs;
+        struct chain_rd ch;
+        struct oi_rd oi;
+        struct stock_rd st1;
+    } u;
+    struct bars_rd *const bars = &u.bars;
+    struct divs_rd *const divs = &u.divs;
+    struct chain_rd *const ch = &u.ch;
+    struct oi_rd *const oi = &u.oi;
+    struct stock_rd *const st1 = &u.st1;
     /* the stock: its last trade (the S of the strike filter and the chain's end), its quote */
+    doing("cycle: %s: the stock", sym);
     stock_rd_init(&st);
     snprintf(url, sizeof url, DATA "/v2/stocks/%s/snapshot?feed=iex", sym);
-    if (get(url, 1, (feed_fn)stock_rd_feed, &st)) return -1;
+    if (get(url, 1, (feed_fn)stock_rd_feed, &st)) {
+        return -1;
+    }
     int64_t S0 = st.price ? st.price : st.close;
-    if (!S0) return -1;
+    if (!S0) {
+        return -1;
+    }
     size_t n = 0;
     uint8_t *p = rec + 4;
     n += put_sym8(p + n, sym);
     n += put_i64(p + n, st.price);
     n += put_i64(p + n, st.t ? st.t : now);
-    if (send_rec(REC_STOCK, n)) return -2;
+    if (send_rec(REC_STOCK, n, 0)) {
+        return -2;
+    }
     /* its closes before today (Market.closes: 60 days of daily bars) */
-    bars_rd_init(&bars, today);
+    doing("cycle: %s: daily bars", sym);
+    bars_rd_init(bars, today);
     date_text(d0, today - 60);
     tok[0] = 0;
     for (int page = 0; page < 4; page++) {
         snprintf(url, sizeof url, DATA "/v2/stocks/%s/bars?timeframe=1Day&start=%s&feed=iex&adjustment=all&limit=1000%s%s",
                  sym, d0, tok[0] ? "&page_token=" : "", tok);
-        bars.next_token[0] = 0;
-        js_init(&bars.js, &bars, bars.js.on_scalar, bars.js.on_close);
-        if (get(url, 1, (feed_fn)bars_rd_feed, &bars)) break;
-        if (!bars.next_token[0]) break;
-        url_token(tok, sizeof tok, bars.next_token);
+        bars->next_token[0] = 0;
+        js_init(&bars->js, bars, bars->js.on_scalar, bars->js.on_close);
+        if (get(url, 1, (feed_fn)bars_rd_feed, bars)) {
+            bars->n = 0;                                            /* none, as the Python's */
+            break;
+        }
+        if (!bars->next_token[0]) {
+            break;
+        }
+        url_token(tok, sizeof tok, bars->next_token);
     }
     n = put_sym8(p, sym);
-    n += put_u16(p + n, (uint16_t)bars.n);
-    for (int i = 0; i < bars.n; i++) { n += put_i32(p + n, bars.day[i]); n += put_i64(p + n, bars.close[i]); }
-    if (send_rec(REC_CLOSES, n)) return -2;
+    n += put_u16(p + n, (uint16_t)bars->n);
+    for (int i = 0; i < bars->n; i++) {
+        n += put_i32(p + n, bars->day[i]);
+        n += put_i64(p + n, bars->close[i]);
+    }
+    if (send_rec(REC_CLOSES, n, 0)) {
+        return -2;
+    }
     /* its cash dividends (equity.alpaca_dividend_history: 800 days back, 200 ahead) */
-    divs_rd_init(&divs);
+    doing("cycle: %s: dividends", sym);
+    divs_rd_init(divs);
     date_text(d0, today - 800);
     date_text(d1, today + 200);
     snprintf(url, sizeof url, DATA "/v1/corporate-actions?symbols=%s&types=cash_dividend&start=%s&end=%s&limit=1000",
              sym, d0, d1);
-    get(url, 1, (feed_fn)divs_rd_feed, &divs);                      /* none on a failure, as the Python's */
+    if (get(url, 1, (feed_fn)divs_rd_feed, divs)) {
+        divs->n = 0;                                                /* none, as the Python's */
+    }
     n = put_sym8(p, sym);
-    n += put_u16(p + n, (uint16_t)divs.n);
-    for (int i = 0; i < divs.n; i++) { n += put_i32(p + n, divs.ex_day[i]); n += put_i64(p + n, divs.amount[i]); }
-    if (send_rec(REC_DIVS, n)) return -2;
+    n += put_u16(p + n, (uint16_t)divs->n);
+    for (int i = 0; i < divs->n; i++) {
+        n += put_i32(p + n, divs->ex_day[i]);
+        n += put_i64(p + n, divs->amount[i]);
+    }
+    if (send_rec(REC_DIVS, n, 0)) {
+        return -2;
+    }
     /* the chain, streamed: expiries to CHAIN_DAYS, strikes within e^-1.2 .. e^1.2 of the stock (chain_from_alpaca) */
     double s = (double)S0 / 10000.0;
     double lo = s * 0.30119421191220214, hi = s * 3.3201169227365472;          /* e^-1.2, e^1.2 */
     char los[24], his[24];
-    snprintf(los, sizeof los, "%.2f", lo);
-    snprintf(his, sizeof his, "%.2f", hi);
+    cents_text(los, sizeof los, lo);
+    cents_text(his, sizeof his, hi);
     int32_t klo = (int32_t)(lo * 1000.0 + 0.5), khi = (int32_t)(hi * 1000.0 + 0.5);
     n = put_sym8(p, sym);
     n += put_i64(p + n, now);
-    n += put_i64(p + n, 0); n += put_i64(p + n, 0); n += put_i64(p + n, 0);
+    n += put_i64(p + n, 0);
+    n += put_i64(p + n, 0);
+    n += put_i64(p + n, 0);
     n += put_u32(p + n, REC_STREAMED);
-    if (send_rec(REC_CHAIN, n)) return -2;
-    chain_rd_init(&ch, sym, today + CHAIN_DAYS, klo, khi, now - STALE_S, on_quote, NULL);
+    if (send_rec(REC_CHAIN, n, 0)) {
+        return -2;
+    }
+    if (sync_processor(sym) < 0) {                                  /* the symbol before is done: now the download */
+        return -2;
+    }
+    chain_rd_init(ch, sym, today + CHAIN_DAYS, klo, khi, now - STALE_S, now, on_quote, NULL);
     date_text(d0, today + CHAIN_DAYS);
     nq_batch = 0;
+    link_lost = 0;
     tok[0] = 0;
     int ok = 1;
     for (int page = 0; page < 20; page++) {
+        doing("cycle: %s: the chain, page %d (%d quotes)", sym, page + 1, ch->kept);
         snprintf(url, sizeof url, DATA "/v1beta1/options/snapshots/%s?expiration_date_lte=%s&strike_price_gte=%s"
                  "&strike_price_lte=%s&limit=1000%s%s", sym, d0, los, his, tok[0] ? "&page_token=" : "", tok);
-        chain_rd_page(&ch);
-        if (get(url, 1, (feed_fn)chain_rd_feed, &ch)) { ok = 0; break; }
-        if (!ch.next_token[0]) break;
-        url_token(tok, sizeof tok, ch.next_token);
+        chain_rd_page(ch);
+        if (get(url, 1, chain_feed, ch)) {
+            ok = 0;
+            break;
+        }
+        if (!ch->next_token[0]) {
+            break;
+        }
+        url_token(tok, sizeof tok, ch->next_token);
     }
-    if (nq_batch && send_rec(REC_QUOTES, (size_t)nq_batch * REC_QUOTE_SIZE)) return -2;
+    if (link_lost) {
+        return -2;
+    }
+    if (nq_batch && send_rec(REC_QUOTES, (size_t)nq_batch * REC_QUOTE_SIZE, STREAM_WAIT_MS)) {
+        return -2;
+    }
     nq_batch = 0;
-    ch_newest = ch.newest;
+    int64_t newest = ch->newest;                                    /* the chain's: its room goes to the next */
+    int kept = ch->kept, skipped = ch->skipped, bad = ch->bad, with_oi = 0;
+    /* its open interest, after the quotes it belongs to: the snapshots have none, and the strategy wants each leg's
+       (min_oi); from Alpaca's contracts, the chain's expiries and strikes.  Without it the legs fail min_oi. */
+    if (ok) {
+        oi_rd_init(oi, sym, today + CHAIN_DAYS, klo, khi, on_oi, NULL);
+        no_batch = 0;
+        tok[0] = 0;
+        for (int page = 0; page < 10; page++) {
+            doing("cycle: %s: open interest, page %d", sym, page + 1);
+            snprintf(url, sizeof url, TRADING "/v2/options/contracts?underlying_symbols=%s&expiration_date_lte=%s"
+                     "&strike_price_gte=%s&strike_price_lte=%s&limit=10000%s%s", sym, d0, los, his,
+                     tok[0] ? "&page_token=" : "", tok);
+            oi_rd_page(oi);
+            if (get(url, 1, oi_feed, oi)) {
+                break;
+            }
+            if (!oi->next_token[0]) {
+                break;
+            }
+            url_token(tok, sizeof tok, oi->next_token);
+        }
+        with_oi = oi->with_oi;
+        if (link_lost) {
+            return -2;
+        }
+        if (no_batch && send_rec(REC_OI, (size_t)no_batch * REC_OI_SIZE, STREAM_WAIT_MS)) {
+            return -2;
+        }
+        no_batch = 0;
+    }
+    /* the stock again: since its first reading the processor may have worked for a minute on the symbol before, and
+       its price now is what the book is valued at (strategy.Market.stock_now) */
+    int64_t spot = S0, bid = st.bid, ask = st.ask;
+    if (ok) {
+        doing("cycle: %s: the stock now", sym);
+        stock_rd_init(st1);
+        snprintf(url, sizeof url, DATA "/v2/stocks/%s/snapshot?feed=iex", sym);
+        if (!get(url, 1, (feed_fn)stock_rd_feed, st1) && st1->price) {
+            spot = st1->price;
+            bid = st1->bid;
+            ask = st1->ask;
+        }
+    }
     n = put_sym8(p, sym);
-    n += put_i64(p + n, ch.newest ? ch.newest : now);
-    n += put_i64(p + n, ok ? S0 : 0);                               /* 0: the chain is not whole, no book */
-    n += put_i64(p + n, st.bid);
-    n += put_i64(p + n, st.ask);
-    if (send_rec(REC_CHAIN_END, n)) return -2;
-    ESP_LOGI(TAG, "%s: %d quotes (%d left out, %d unreadable)%s", sym, ch.kept, ch.skipped, ch.bad,
-             ok ? "" : "; the chain was cut off: no book this cycle");
+    n += put_i64(p + n, newest ? newest : now);
+    n += put_i64(p + n, ok ? spot : 0);                             /* 0: the chain is not whole, no book */
+    n += put_i64(p + n, bid);
+    n += put_i64(p + n, ask);
+    if (send_rec(REC_CHAIN_END, n, 0)) {
+        return -2;
+    }
+    ESP_LOGI(TAG, "%s: %d quotes (%d left out, %d unreadable), %d with open interest%s", sym, kept, skipped, bad,
+             with_oi, ok ? "" : "; the chain was cut off: no book this cycle");
     return 0;
 }
 
-/* ---- a cycle --------------------------------------------------------------------------------------------------- */
+/* ---- a cycle ------------------------------------------------------------------------------------------------------ */
 static int run_cycle(const struct clock_rd *clk)
 {
     int64_t now = clk->now;
     int32_t today = (int32_t)((now + clk->utc_offset) / 86400);      /* New York's date */
     uint8_t *p = rec + 4;
-    if (send_rec(REC_CYCLE, put_i64(p, now))) return -1;
+    K.abort = false;
+    if (send_rec(REC_CYCLE, put_i64(p, now), 0)) {
+        return -1;
+    }
     size_t n = 0;
     p[n++] = (uint8_t)clk->is_open;
     n += put_i64(p + n, clk->next_open);
     n += put_i64(p + n, clk->next_close);
-    if (send_rec(REC_CLOCK, n)) return -1;
+    if (send_rec(REC_CLOCK, n, 0)) {
+        return -1;
+    }
     /* the Treasury's curve: the newest row up to today, this year's file or last year's */
+    doing("cycle: the Treasury's curve");
     static struct curve_rd cv;
-    static char url[320];
+    static char turl[320];
     char d[16];
     date_text(d, today);
     int year = (d[0] - '0') * 1000 + (d[1] - '0') * 100 + (d[2] - '0') * 10 + (d[3] - '0');
     curve_rd_init(&cv, today);
     for (int y = year; y >= year - 1 && !cv.done; y--) {
-        snprintf(url, sizeof url, TREASURY, y, y);
-        get(url, 0, feed_curve, &cv);
-        curve_rd_feed(&cv, "\n", 1);
+        snprintf(turl, sizeof turl, TREASURY, y, y);
+        if (get(turl, 0, feed_curve, &cv) == 0) {
+            curve_rd_feed(&cv, "\n", 1);                            /* the last line may have no end */
+        }
     }
     n = put_i32(p, cv.done ? cv.day : today);
     n += put_u16(p + n, (uint16_t)cv.n);
-    for (int i = 0; i < cv.n; i++) { n += put_u16(p + n, cv.tenor[i]); n += put_i32(p + n, cv.yield[i]); }
-    if (send_rec(REC_CURVE, n)) return -1;
-    for (int i = 0; i < S.nsym; i++) {
-        int r = symbol_records(S.sym[i], now, today);
-        if (r == -2) return -1;                                     /* the link: the processor or a client */
+    for (int i = 0; i < cv.n; i++) {
+        n += put_u16(p + n, cv.tenor[i]);
+        n += put_i32(p + n, cv.yield[i]);
     }
-    if (send_rec(REC_END, 0)) return -1;
-    g_fetch.cycles++;
+    if (send_rec(REC_CURVE, n, 0)) {
+        return -1;
+    }
+    for (int i = 0; i < S.nsym; i++) {
+        if (symbol_records(S.sym[i], now, today) == -2) {
+            return -1;                                              /* the link: the processor restarted, or another */
+        }
+    }
+    doing("cycle: the end");
+    if (send_rec(REC_END, 0, 0)) {
+        return -1;
+    }
     return 0;
+}
+
+static void fmt_utc(char *dst, size_t cap, int64_t t)
+{
+    if (t <= 0) {
+        snprintf(dst, cap, "-");
+        return;
+    }
+    int32_t day = (int32_t)(t / 86400);
+    int s = (int)(t % 86400);
+    char d[16];
+    date_text(d, day);
+    snprintf(dst, cap, "%s %02d:%02d UTC", d, s / 3600, s / 60 % 60);
 }
 
 static void fetch_task(void *arg)
 {
     (void)arg;
     static struct clock_rd clk;
+    uint32_t next = ms_now();                   /* when to look at the clock again */
+    uint32_t starts_seen = 0;
+    int was_open = -1, clock_fails = 0;
+    link_set_reader(xTaskGetCurrentTaskHandle());
     for (;;) {
-        if (g_wifi != WIFI_UP || relay_busy()) {
-            vTaskDelay(pdMS_TO_TICKS(1000));
-            continue;
+        /* the time to look again, Wi-Fi, or a cycle asked for; a restarted processor is given a cycle soon */
+        while (g_wifi != WIFI_UP || (!force && (int32_t)(ms_now() - next) < 0)) {
+            if (K.starts != starts_seen) {
+                starts_seen = K.starts;
+                if (g_fetch.is_open && (int32_t)(next - ms_now()) > 3000) {
+                    next = ms_now() + 3000;
+                }
+            }
+            if (g_wifi != WIFI_UP) {
+                doing("waiting for Wi-Fi");
+            }
+            g_fetch.stack_free = uxTaskGetStackHighWaterMark(NULL);
+            wait_counts(pdMS_TO_TICKS(1000));
         }
-        link_run(true);                                             /* the console off the processor's line */
+        /* the market's clock */
+        doing("reading the market's clock");
         clock_rd_init(&clk);
         if (get(TRADING "/v2/clock", 1, (feed_fn)clock_rd_feed, &clk) || !clk.now) {
-            vTaskDelay(pdMS_TO_TICKS(60000));
+            g_fetch.clock_ok = 0;
+            next = ms_now() + 60000;
+            doing("the clock could not be read: again in a minute");
+            if (++clock_fails >= CLOCK_FAILS_MAX) {                 /* memory in pieces, sockets gone: start afresh */
+                ESP_LOGE(TAG, "the clock could not be read %d times running: restarting", clock_fails);
+                esp_restart();
+            }
             continue;
         }
-        uint32_t t0 = ms_now();
-        int64_t wait_s;
-        if (clk.is_open) {
-            g_fetch.last_start = (uint32_t)clk.now;
-            if (run_cycle(&clk)) {
-                ESP_LOGW(TAG, "the cycle was cut off (the link)");
+        clock_fails = 0;
+        g_fetch.clock_ok = 1;
+        g_fetch.clock_at = clk.now;
+        g_fetch.is_open = clk.is_open;
+        g_fetch.next_open = clk.next_open;
+        g_fetch.next_close = clk.next_close;
+        if (clk.is_open != was_open) {
+            char t[32];
+            fmt_utc(t, sizeof t, clk.is_open ? clk.next_close : clk.next_open);
+            ESP_LOGI(TAG, "the market is %s (%s %s)", clk.is_open ? "open" : "closed",
+                     clk.is_open ? "until" : "opens", t);
+            was_open = clk.is_open;
+        }
+        if (!clk.is_open && !force) {
+            int64_t w = clk.next_open > clk.now ? clk.next_open - clk.now : 600;
+            if (w > 1800) {
+                w = 1800;                                           /* look at the clock again within 30 min */
             }
-            wait_s = (int64_t)S.every * 60 - (int64_t)(ms_now() - t0) / 1000;
+            if (w < 30) {
+                w = 30;
+            }
+            next = ms_now() + (uint32_t)w * 1000;
+            char t[32];
+            fmt_utc(t, sizeof t, clk.next_open);
+            doing("the market is closed: it opens %s", t);
+            continue;
+        }
+        /* the processor in step, and there now: waiting for a cycle it says so every second (working on the end of the
+         * last one, nothing for a minute or two); without a word from it nothing is sent */
+        uint32_t t0 = ms_now();
+        bool there = false;
+        while (!there && ms_now() - t0 < PROC_WAIT_MS) {
+            doing("waiting for the processor (no counts from it yet)");
+            wait_counts(pdMS_TO_TICKS(500));
+            there = K.synced && (int32_t)(heard - t0) > 0;
+        }
+        if (!there) {
+            force = false;                                          /* asked for: ask again once it is there */
+            next = ms_now() + (uint32_t)NO_PROCESSOR_WAIT_S * 1000;
+            doing("no processor in step: the market %s, again in %d min", clk.is_open ? "open" : "closed (asked for)",
+                  NO_PROCESSOR_WAIT_S / 60);
+            continue;
+        }
+        /* the cycle */
+        bool forced = force;
+        force = false;
+        uint32_t c0 = ms_now();
+        g_fetch.last_start = clk.now;
+        starts_seen = K.starts;
+        ESP_LOGI(TAG, "a cycle%s, the market %s", forced ? " (asked for)" : "", clk.is_open ? "open" : "closed");
+        int r = run_cycle(&clk);
+        uint32_t secs = (ms_now() - c0) / 1000;
+        g_fetch.last_end = clk.now + secs;
+        if (r) {
+            g_fetch.cut++;
+            ESP_LOGW(TAG, "the cycle was cut off after %u s (%s)", (unsigned)secs,
+                     K.starts != starts_seen ? "the processor restarted" : "another feeds the processor");
         } else {
-            wait_s = clk.next_open > clk.now ? clk.next_open - clk.now : 600;
-            if (wait_s > 1800) wait_s = 1800;                       /* look at the clock again within 30 min */
+            g_fetch.cycles++;
+            ESP_LOGI(TAG, "the cycle sent in %u s", (unsigned)secs);
         }
-        if (wait_s < 5) wait_s = 5;
-        for (int64_t s = 0; s < wait_s && !relay_busy(); s++) {
-            take_commands();                                        /* the processor's requests, kept */
-            vTaskDelay(pdMS_TO_TICKS(1000));
+        uint32_t every = (uint32_t)S.every * 60000;
+        next = c0 + every;
+        if ((int32_t)(next - ms_now()) < 5000) {
+            next = ms_now() + 5000;
         }
+        doing("waiting: the next cycle in %u s", (unsigned)((next - ms_now()) / 1000));
     }
+}
+
+void fetch_status(char *b, size_t cap, int *np)
+{
+    int n = *np;
+#define OUT(...) do { if ((size_t)n < cap) n += snprintf(b + n, cap - (size_t)n, __VA_ARGS__); } while (0)
+    char t0[32], t1[32];
+    OUT("fetcher   %s\n", g_fetch.doing[0] ? g_fetch.doing : "starting");
+    OUT("          every %u min while the market is open; %d symbols:", S.every, S.nsym);
+    for (int i = 0; i < S.nsym; i++) {
+        OUT(" %s", S.sym[i]);
+    }
+    OUT("\n");
+    if (g_fetch.clock_ok) {
+        fmt_utc(t0, sizeof t0, g_fetch.is_open ? g_fetch.next_close : g_fetch.next_open);
+        fmt_utc(t1, sizeof t1, g_fetch.clock_at);
+        OUT("market    %s (%s %s; the clock read %s)\n", g_fetch.is_open ? "open" : "closed",
+            g_fetch.is_open ? "until" : "opens", t0, t1);
+    } else {
+        OUT("market    the clock not read yet\n");
+    }
+    OUT("cycles    %u sent, %u cut off", (unsigned)g_fetch.cycles, (unsigned)g_fetch.cut);
+    if (g_fetch.last_start) {
+        fmt_utc(t0, sizeof t0, g_fetch.last_start);
+        OUT("; the last began %s and took %d s", t0, (int)(g_fetch.last_end - g_fetch.last_start));
+    }
+    OUT("\n");
+    OUT("requests  %u, %u failed%s%s\n", (unsigned)g_fetch.requests, (unsigned)g_fetch.errors,
+        g_fetch.last_error[0] ? "; the last: " : "", g_fetch.last_error);
+    OUT("processor %s; %u bytes sent to it; %u syncs answered; %u starts seen, %u counts not ours\n",
+        K.synced ? "in step" : "not in step (no counts, or not yet idle)", (unsigned)g_fetch.bytes,
+        (unsigned)K.yes, (unsigned)K.starts, (unsigned)K.foreign);
+    OUT("tls       %u allocations refused", (unsigned)g_tls.fails);
+    if (g_tls.fails) {
+        OUT(" (the last %u bytes)", (unsigned)g_tls.fail_len);
+    }
+    OUT("; the largest record buffer %u bytes; the heap at least %u bytes free after one of its allocations\n",
+        (unsigned)g_tls.big_max, (unsigned)g_tls.free_min);
+    OUT("          the fetch task's stack: at least %u of %u bytes free\n", (unsigned)g_fetch.stack_free, STACK);
+#undef OUT
+    *np = n;
 }
 
 void fetch_start(const struct hft_config *cfg)
 {
     S = *cfg;
-    if (!S.fetch) return;
-    if (!S.apca_key[0] || !S.apca_secret[0] || !S.nsym) {
-        ESP_LOGW(TAG, "fetch=1 needs apca_key, apca_secret and symbols in the settings: not fetching");
+    credit_init(&K);
+    if (!S.fetch) {
         return;
     }
+    if (!S.apca_key[0] || !S.apca_secret[0] || !S.nsym) {
+        ESP_LOGW(TAG, "fetch=1 needs apca_key, apca_secret and symbols in the settings: not fetching");
+        doing("not fetching: the settings lack the keys or the symbols");
+        return;
+    }
+    tls_mem_init();
     ESP_LOGI(TAG, "fetching %d symbols every %u min for the board's processor", S.nsym, S.every);
-    xTaskCreate(fetch_task, "fetch", 6144, NULL, 5, NULL);
+    xTaskCreate(fetch_task, "fetch", STACK, NULL, 5, NULL);
 }

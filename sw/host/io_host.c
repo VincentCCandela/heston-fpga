@@ -20,3 +20,4 @@ void io_put_word(uint32_t w) { open_once(); fwrite(&w, 4, 1, fout); fflush(fout)
 uint64_t io_clock(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000000ull + t.tv_nsec; }
 uint64_t io_clock_per_ms(void) { return 1000000u; }
 void io_progress(uint32_t w) { (void)w; }
+void io_sync(void) { }

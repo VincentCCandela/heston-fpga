@@ -10,11 +10,12 @@
 
 enum {
     REC_CYCLE = 1, REC_CHAIN = 2, REC_QUOTES = 3, REC_CHAIN_END = 4, REC_STOCK = 5, REC_CLOSES = 6, REC_DIVS = 7,
-    REC_CURVE = 8, REC_CLOCK = 9, REC_EVENT = 10, REC_END = 15
+    REC_CURVE = 8, REC_CLOCK = 9, REC_EVENT = 10, REC_SYNC = 11, REC_OI = 12, REC_END = 15
 };
 #define REC_NONE INT32_MIN
 #define REC_STREAMED 0xFFFFFFFFu
 #define REC_QUOTE_SIZE 42
+#define REC_OI_SIZE 14            /* REC_OI's entry: day, strike, call, root, open interest */
 #define REC_NTENOR 14            /* the Treasury's tenors, in records.h REC_TENORS' order */
 
 /* the decimal text t (a JSON number, optionally signed, with a fraction and an exponent) times 10^scale, rounded
@@ -46,3 +47,4 @@ struct rec_quote_in {            /* one option's quote as the feed gave it */
     int32_t last_dt;             /* REC_NONE: none */
 };
 size_t  put_quote(uint8_t *p, const struct rec_quote_in *q);        /* REC_QUOTE_SIZE bytes */
+size_t  put_oi(uint8_t *p, int32_t day, int32_t strike_milli, int call, int root, uint32_t oi);  /* REC_OI_SIZE */

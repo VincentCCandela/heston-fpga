@@ -11,7 +11,7 @@
 #include "hft.h"
 #include "esp_log.h"
 
-#define LOG_RING 3072
+#define LOG_RING 2048
 
 static char ring[LOG_RING];
 static volatile uint32_t pos;        /* characters logged in all */
@@ -94,6 +94,38 @@ size_t logring_copy(char *dst, size_t cap)
             memmove(dst, nl + 1, n - skip + 1);
             n -= skip;
         }
+    }
+    return n;
+}
+
+void logring_span(uint32_t *from, uint32_t *to)
+{
+    uint32_t p = pos;
+    uint32_t f = p > LOG_RING ? p - LOG_RING : 0;
+    if (f > 0) {                                    /* the oldest line is cut: from the next one */
+        for (uint32_t i = f; i < p; i++) {
+            if (ring[i % LOG_RING] == '\n') {
+                f = i + 1;
+                break;
+            }
+        }
+    }
+    *from = f;
+    *to = p;
+}
+
+size_t logring_read(uint32_t from, char *dst, size_t cap)
+{
+    uint32_t p = pos;
+    if (from >= p || p - from > LOG_RING) {
+        return 0;
+    }
+    size_t n = p - from;
+    if (n > cap) {
+        n = cap;
+    }
+    for (size_t i = 0; i < n; i++) {
+        dst[i] = ring[(from + i) % LOG_RING];
     }
     return n;
 }

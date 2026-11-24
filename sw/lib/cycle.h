@@ -6,7 +6,8 @@
 #include "desk.h"
 #include "strategy.h"
 
-#define QUOTE_MAX 720           /* the strategy's names: 300 to 700 quotes within 400 days, |ln K/S| <= 1 */
+#define QUOTE_MAX 696           /* the strategy's names: 300 to 700 quotes within 400 days, |ln K/S| <= 1 (more:
+                                   cycle.c keeps those the book can use; the LSV build has no room for more) */
 
 /* the configured model's pricer (st_price_fn): sw/lib/model_pde.h st_price_pde, model_lsv.h st_price_lsv */
 
@@ -14,6 +15,7 @@ typedef struct { const book_t *b; const uint32_t *ms; } book_msg;   /* OUT_BOOK:
 
 /* one cycle: 1 after it, 0 at the end of the input, < 0 on a malformed record */
 int cycle_run(strategy_t *s, st_price_fn price, void *pctx);
+long cycle_resync(void);     /* after cycle_run's -1: drop the input up to the next cycle (the board) */
 /* the records the strategy emits (st_init's emit) */
 void cycle_emit(int type, const void *data, int len);
 #endif

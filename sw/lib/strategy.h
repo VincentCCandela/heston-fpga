@@ -136,7 +136,9 @@ typedef struct {
 /* the records the strategy sends the computer (the board's orders ring); the computer writes the Python's words */
 enum { OUT_SAY = 1, OUT_ORDER = 2, OUT_CANCEL = 3, OUT_OPENED = 5, OUT_CLOSED = 6, OUT_CANDIDATE = 7,
        OUT_EQUITY = 8, OUT_BOOK = 9 };
-enum { SAY_STALE = 1, SAY_DESK_PRICES = 2, SAY_WAIT_CLOSE = 3, SAY_STOP = 4, SAY_DAY_LOSS = 5, SAY_NO_BOOK = 6 };
+enum { SAY_STALE = 1, SAY_DESK_PRICES = 2, SAY_WAIT_CLOSE = 3, SAY_STOP = 4, SAY_DAY_LOSS = 5, SAY_NO_BOOK = 6,
+       SAY_RESYNC = 7 /* the board's input was malformed: a = the times so far, b = the bytes dropped */,
+       SAY_CHAIN_FULL = 8 /* the chain had more quotes than the board holds: a = those dropped, b = QUOTE_MAX */ };
 enum { CLOSE_ORDER = 1, CLOSE_EXPIRED = 2, CLOSE_EXPIRY_NEAR = 3, CLOSE_EVENT = 4, CLOSE_EXDIV = 5, CLOSE_PROFIT = 6,
        CLOSE_STOP = 7 };
 typedef struct { int code; char sym[8]; double a, b; int64_t now; } out_say;

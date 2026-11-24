@@ -90,7 +90,7 @@ class EqQuote:
     volume: float = 0.0
     iv: float = 0.0             # the venue's own implied vol (not used here)
     last: Optional[float] = None
-    last_time: Optional[dt.datetime] = None     # (Cboe's chain) when that last trade was, as UTC
+    last_time: Optional[dt.datetime] = None     # when that last trade was, as UTC
 
 
 @dataclass
@@ -185,6 +185,13 @@ ALPACA_ABS_K = 1.2                         # ... and strikes within this of the 
 ALPACA_STALE = dt.timedelta(hours=12)      # a quote this much older than the chain's newest is not of its session
 
 
+def _trade_time(trade: dict) -> Optional[dt.datetime]:
+    try:
+        return dt.datetime.fromisoformat(str(trade["t"]).replace("Z", "+00:00"))
+    except (KeyError, ValueError):
+        return None
+
+
 def chain_from_alpaca(api, symbol: str, expiries: Optional[Sequence[str]] = None,
                       now: Optional[dt.datetime] = None) -> EqChain:
     """The chain from Alpaca's market data (lsvfpga.alpaca.Alpaca): its options' snapshots out to ALPACA_DAYS
@@ -223,7 +230,7 @@ def chain_from_alpaca(api, symbol: str, expiries: Optional[Sequence[str]] = None
         qs.append(EqQuote(sym, expiry_time(day), K, call, bid if bid and bid > 0 else None,
                           ask if ask and ask > 0 else None, _f(q.get("bs")) or 0.0, _f(q.get("as")) or 0.0,
                           0.0, 0.0, _f(sn.get("impliedVolatility")) or 0.0,
-                          _f((sn.get("latestTrade") or {}).get("p"))))
+                          _f((sn.get("latestTrade") or {}).get("p")), _trade_time(sn.get("latestTrade") or {})))
     sq = st.get("latestQuote") or {}
     return EqChain(symbol.upper(), S, now or newest, qs, "alpaca", _f(sq.get("bp")) or None, _f(sq.get("ap")) or None)
 
@@ -394,6 +401,32 @@ def alpaca_dividend_history(api, symbol: str, now: dt.datetime, back_days: int =
         except (KeyError, ValueError, TypeError):
             continue
     return out
+
+
+def alpaca_open_interest(api, symbol: str, last: dt.date, lo: float, hi: float) -> Dict[str, int]:
+    """Each option's open interest (OCC's, of the session before) from Alpaca's option contracts, the expiries up to
+    last and the strikes lo to hi (rounded to the cent): OCC symbol -> contracts, those without any left out.
+    Alpaca's snapshots (chain_from_alpaca) carry none; the ESP-01S reads these for the board (esp01s/main/fetch.c,
+    the records' REC_OI)."""
+    out, token = {}, None
+    while True:
+        js = api._req("GET", api.trading + "/v2/options/contracts",
+                      dict(underlying_symbols=symbol.upper(), expiration_date_lte=last.isoformat(),
+                           strike_price_gte=f"{lo:.2f}", strike_price_lte=f"{hi:.2f}", limit=10000, page_token=token))
+        for c in js.get("option_contracts") or []:
+            v = c.get("open_interest")
+            if v is None:
+                continue
+            try:
+                parse_occ(str(c.get("symbol")))
+                n = int(round(float(v)))
+            except (TypeError, ValueError):
+                continue
+            if n > 0:
+                out[c["symbol"]] = n
+        token = js.get("next_page_token")
+        if not token:
+            return out
 
 
 @dataclass

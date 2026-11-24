@@ -16,6 +16,7 @@
  * from either side wakes the other.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "hft.h"
@@ -104,8 +105,12 @@ static void uplink_task(void *arg)
 
 static void downlink_task(void *arg)
 {
-    static uint8_t buf[1460];
+    uint8_t *buf = malloc(1460);          /* only with the relay: the fetcher's module has no room to spare */
     (void)arg;
+    if (buf == NULL) {
+        ESP_LOGE(TAG, "no memory for the relay");
+        vTaskDelete(NULL);
+    }
     for (;;) {
         int s;
         xQueueReceive(accepted, &s, portMAX_DELAY);
@@ -121,11 +126,12 @@ static void downlink_task(void *arg)
         link_run(true);
         ets_delay_us(2000);               /* the FPGA's RUN filter (20 us) and reset release */
         link_rx_reset();
+        link_rx_discard(false);
         xEventGroupClearBits(ev, EV_UP_DONE);
         xEventGroupSetBits(ev, EV_GO);
 
         for (;;) {
-            int n = recv(s, buf, sizeof buf, 0);
+            int n = recv(s, buf, 1460, 0);
             if (n <= 0) {
                 ended(n == 0 ? "the client closed the connection" : "the connection broke");
                 break;
@@ -134,6 +140,7 @@ static void downlink_task(void *arg)
         }
 
         ending = true;
+        link_rx_discard(true);            /* nobody to give the FPGA's bytes to */
         link_run(false);                  /* engines back in reset, console back */
         shutdown(s, SHUT_RDWR);
         xEventGroupWaitBits(ev, EV_UP_DONE, pdTRUE, pdTRUE, portMAX_DELAY);
@@ -209,6 +216,7 @@ static void listener_task(void *arg)
 
 void relay_start(uint16_t port)
 {
+    link_rx_discard(true);                /* until a client comes */
     accepted = xQueueCreate(1, sizeof(int));
     ev = xEventGroupCreate();
     run_lock = xSemaphoreCreateMutex();

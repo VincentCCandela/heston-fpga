@@ -112,6 +112,22 @@ static int rd(void *p, int n) {
 
 static int skip(int n) { uint8_t x; for (int i = 0; i < n; i++) if (rd(&x, 1)) return -1; return 0; }
 
+/* After a malformed record - the module restarted in the middle of one, or a byte was lost - the input up to the next
+   REC_CYCLE's head is dropped, and the next cycle_run begins with that cycle (the board's main.c; on this computer
+   a malformed input is an error).  The bytes dropped, or -1 at the end of the input. */
+static int resynced;
+long cycle_resync(void) {
+    uint8_t w[4] = {0, 0, 0, 0};
+    long n = 0;
+    for (;;) {
+        int c = io_getc();
+        if (c < 0) return -1;
+        n++;
+        w[0] = w[1]; w[1] = w[2]; w[2] = w[3]; w[3] = (uint8_t)c;
+        if (w[0] == REC_CYCLE && w[1] == 0 && w[2] == 8 && w[3] == 0) { resynced = 1; return n - 4; }
+    }
+}
+
 typedef struct {
     char sym[8];
     double stock;
@@ -129,6 +145,38 @@ static void sym_reset(const char *sym) {
 
 static uint32_t ms_since(uint64_t t0) { return (uint32_t)((io_clock() - t0) / io_clock_per_ms()); }
 
+/* A chain of more quotes than the board holds (QUOTE_MAX): Alpaca's within e^-1.2 .. e^1.2 of the stock out to 400
+   days run past it (INTC's 1546 on 24 November 2026), in no order.  Once the chain is full a quote takes the place
+   of the one the book has least use for: the surface's rows are out of the money (marks.c european_rows) and so are
+   the candidates' legs, and the held legs are kept whatever they are; so first an adjusted option's, then one in the
+   money whatever the forward, then the farthest from the stock in its expiry's terms: (r - 1/r)^2 / T, r = K/S, is
+   sinh^2 |ln K/S| / T, an order like |ln K/S| / sqrt T's (a long expiry's smile is wider) with no log to take: the
+   chain's expiries each keep the strikes around the money, as many as there is room for. */
+static opt_id held[64];                                 /* the symbol's held legs (st_held) */
+static int nheld, worst = -1, dropped;
+static double worst_rank, rank_S;                       /* rank_S: the chain's spot, or the stock's (streamed) */
+
+static double quote_rank(const quote_t *q) {            /* lower: kept sooner */
+    for (int i = 0; i < nheld; i++)
+        if (!q->root && q->day == held[i].day && q->strike_milli == held[i].strike_milli && q->call == held[i].call)
+            return -1.0;
+    double r = q->strike / rank_S, d = r - 1.0 / r;
+    double T = (double)(q->expiry - ch.now) / (365.0 * 86400.0);
+    if (T < 1.0 / 365.0) T = 1.0 / 365.0;
+    double f = 1.03 + 0.06 * T;                         /* how far from the stock the forward may be */
+    int itm = q->call ? r * f < 1.0 : r > f;
+    return (q->root ? 2e9 : itm ? 1e9 : 0.0) + d * d / T;
+}
+
+static void find_worst(void) {
+    worst = 0;
+    worst_rank = -2.0;
+    for (int i = 0; i < ch.nq; i++) {
+        double k = quote_rank(&quotes[i]);
+        if (k > worst_rank) { worst_rank = k; worst = i; }
+    }
+}
+
 /* one underlying: its desk (the carry, the European equivalents with its held options kept, the SVI surface), then
    its book and candidates */
 static void process_symbol(strategy_t *s, st_price_fn price, void *pctx) {
@@ -140,8 +188,12 @@ static void process_symbol(strategy_t *s, st_price_fn price, void *pctx) {
     desk.ch = &ch;
     carry_fit(&desk.cr, &ch, &curve, dv, nd, 0, 0, 50);
     ms[0] = ms_since(t0);
-    static opt_id held[64];                             /* static: the board's stack is 8 KB */
-    int nh = st_held(&s->st, ch.sym, held, 64);
+    if (dropped) {
+        out_say o = {SAY_CHAIN_FULL, "", (double)dropped, (double)QUOTE_MAX, ch.now};
+        memcpy(o.sym, ch.sym, 8);
+        cycle_emit(OUT_SAY, &o, sizeof o);
+    }
+    int nh = nheld = st_held(&s->st, ch.sym, held, 64);
     static int64_t inc[64];
     static const quote_t *keep[64];
     int nk = 0;
@@ -197,12 +249,19 @@ int cycle_run(strategy_t *s, st_price_fn price, void *pctx) {
     int is_open = 0;
     int64_t now = 0;
     for (;;) {
-        if (rd(&h, sizeof h)) return started ? -1 : 0;
+        if (resynced) { h.type = REC_CYCLE; h.zero = 0; h.len = 8; resynced = 0; }
+        else if (rd(&h, sizeof h)) return started ? -1 : 0;
+        if (h.zero) return -1;
         switch (h.type) {
         case REC_CYCLE:
             if (h.len != 8 || rd(&now, 8)) return -1;
+            if (started) { have_chain = 0; need = 0; streamed = 0; ncloses = 0; }   /* begun again: the module restarted */
             started = 1;
             curve_flat(&curve, 0.04);
+            break;
+        case REC_SYNC:
+            if (skip(h.len)) return -1;
+            io_sync();
             break;
         case REC_CLOCK: {
             uint8_t b[17];
@@ -214,7 +273,7 @@ int cycle_run(strategy_t *s, st_price_fn price, void *pctx) {
         case REC_CURVE: {
             int32_t day;
             uint16_t n;
-            if (rd(&day, 4) || rd(&n, 2)) return -1;
+            if (rd(&day, 4) || rd(&n, 2) || h.len != 6 + 6 * n) return -1;
             int m = 0;
             static const double years[REC_NTENOR] = REC_TENORS;
             for (int i = 0; i < n; i++) {
@@ -237,7 +296,7 @@ int cycle_run(strategy_t *s, st_price_fn price, void *pctx) {
         case REC_CLOSES: {
             char sym[8];
             uint16_t n;
-            if (rd(sym, 8) || rd(&n, 2)) return -1;
+            if (rd(sym, 8) || rd(&n, 2) || h.len != 10 + 12 * n) return -1;
             for (int i = 0; i < n; i++) {
                 int32_t d;
                 int64_t c;
@@ -249,7 +308,7 @@ int cycle_run(strategy_t *s, st_price_fn price, void *pctx) {
         case REC_DIVS: {
             char sym[8];
             uint16_t n;
-            if (rd(sym, 8) || rd(&n, 2)) return -1;
+            if (rd(sym, 8) || rd(&n, 2) || h.len != 10 + 12 * n) return -1;
             for (int i = 0; i < n; i++) {
                 int32_t d;
                 int64_t a;
@@ -274,6 +333,9 @@ int cycle_run(strategy_t *s, st_price_fn price, void *pctx) {
             ch.stock_bid = sb ? sb / 10000.0 : M_NAN;
             ch.stock_ask = sa ? sa / 10000.0 : M_NAN;
             ch.q = quotes; ch.nq = 0;
+            worst = -1; dropped = 0;
+            rank_S = ch.spot > 0.0 ? ch.spot : cur.stock;
+            nheld = st_held(&s->st, ch.sym, held, 64);
             streamed = nq == REC_STREAMED;
             need = streamed ? 0 : (int)nq;
             have_chain = 1;
@@ -290,6 +352,9 @@ int cycle_run(strategy_t *s, st_price_fn price, void *pctx) {
             if (spot) ch.spot = spot / 10000.0;
             ch.stock_bid = sb ? sb / 10000.0 : M_NAN;
             ch.stock_ask = sa ? sa / 10000.0 : M_NAN;
+            if (cur.stock > 0.0)                        /* the stock now, read after the chain (Market.stock_now): a tight
+                                                           quote's middle, else the last trade */
+                cur.stock = (sb > 0 && sa >= sb && (sa - sb) * 50 <= sa) ? (sa + sb) / 20000.0 : ch.spot;
             process_symbol(s, price, pctx);
             have_chain = 0;
             streamed = 0;
@@ -300,18 +365,38 @@ int cycle_run(strategy_t *s, st_price_fn price, void *pctx) {
             for (int i = 0; i < n; i++) {
                 rec_quote r;
                 if (rd(&r, sizeof r)) return -1;
-                if (!have_chain || ch.nq >= QUOTE_MAX) { need--; continue; }
-                quote_t *q = &quotes[ch.nq++];
+                need--;
+                if (!have_chain) continue;
+                quote_t t, *q = ch.nq < QUOTE_MAX ? &quotes[ch.nq++] : &t;
                 q->day = r.day; q->expiry = tm_expiry(r.day); q->strike_milli = r.strike_milli;
                 q->strike = r.strike_milli / 1000.0; q->call = r.call; q->root = r.root;
                 q->bid = r.bid > 0 ? r.bid / 10000.0 : 0.0; q->ask = r.ask > 0 ? r.ask / 10000.0 : 0.0;
                 q->oi = r.oi; q->volume = r.volume;
                 q->last = r.last == REC_NONE ? M_NAN : r.last / 10000.0;
                 q->last_time = r.last_dt == REC_NONE ? 0 : ch.now + r.last_dt;
-                need--;
+                if (q != &t) continue;
+                dropped++;                                  /* full: this one or the one it replaces */
+                if (!(rank_S > 0.0)) continue;             /* no price to rank by: the first QUOTE_MAX kept */
+                if (worst < 0) find_worst();
+                if (quote_rank(&t) < worst_rank) { quotes[worst] = t; find_worst(); }
             }
             if (skip(h.len - n * (int)sizeof(rec_quote))) return -1;
             if (have_chain && !streamed && need <= 0) { process_symbol(s, price, pctx); have_chain = 0; }
+            break;
+        }
+        case REC_OI: {                                  /* the chain's open interest, after its quotes */
+            if (h.len % REC_OI_SIZE) return -1;
+            for (int i = 0; i < h.len / REC_OI_SIZE; i++) {
+                int32_t d, k;
+                uint8_t cr[2];
+                uint32_t oi;
+                if (rd(&d, 4) || rd(&k, 4) || rd(cr, 2) || rd(&oi, 4)) return -1;
+                if (!have_chain) continue;
+                for (int j = 0; j < ch.nq; j++) {
+                    quote_t *q = &quotes[j];
+                    if (q->day == d && q->strike_milli == k && q->call == cr[0] && q->root == cr[1]) { q->oi = oi; break; }
+                }
+            }
             break;
         }
         case REC_END:

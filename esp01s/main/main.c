@@ -76,8 +76,13 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         const ip_event_got_ip_t *e = data;
         refused_in_row = 0;
         g_wifi = WIFI_UP;
-        ESP_LOGI(TAG, "Wi-Fi: on \"%s\" as %s; the link is tcp:%s.local:%u (or tcp:%s:%u)", g_ssid,
-                 ip4addr_ntoa(&e->ip_info.ip), g_host, g_port, ip4addr_ntoa(&e->ip_info.ip), g_port);
+        if (cfg.fetch) {
+            ESP_LOGI(TAG, "Wi-Fi: on \"%s\" as %s; the status page is http://%s/", g_ssid,
+                     ip4addr_ntoa(&e->ip_info.ip), ip4addr_ntoa(&e->ip_info.ip));
+        } else {
+            ESP_LOGI(TAG, "Wi-Fi: on \"%s\" as %s; the link is tcp:%s.local:%u (or tcp:%s:%u)", g_ssid,
+                     ip4addr_ntoa(&e->ip_info.ip), g_host, g_port, ip4addr_ntoa(&e->ip_info.ip), g_port);
+        }
     }
 }
 
@@ -146,6 +151,9 @@ static void start_wifi(void)
      * and every round trip to the board would take that long. */
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
 
+    if (cfg.fetch) {
+        return;                           /* no mDNS for the fetcher: its RAM goes to TLS (the page by address) */
+    }
     if (mdns_init() == ESP_OK) {
         mdns_hostname_set(g_host);
         mdns_instance_name_set("C5G link (hft_fpga)");
@@ -208,13 +216,25 @@ void app_main(void)
     if (!load_settings()) {
         g_wifi = WIFI_NO_CONFIG;
         strcpy(g_host, "hft-c5g");
+        link_console_allow();
         xTaskCreate(indicator_task, "led", 1536, NULL, 2, NULL);
         return;
     }
-    ESP_LOGI(TAG, "settings: network \"%s\", name %s, link port %u", g_ssid, g_host, g_port);
+    /* With fetch=1 the module is the processor's (sw/plat_board.c): its line carries records and nothing else -
+     * no log, no relay - and the RAM the relay and mDNS would take goes to TLS (fetch.c). */
+    if (cfg.fetch) {
+        link_start(FETCH_RING, false);
+    } else {
+        link_start(RX_RING, true);
+        link_console_allow();
+    }
+    ESP_LOGI(TAG, "settings: network \"%s\", name %s, %s", g_ssid, g_host,
+             cfg.fetch ? "the board's fetcher" : "the link");
     start_wifi();                         /* also starts the TCP/IP stack, which the relay's sockets need */
-    relay_start(g_port);
-    fetch_start(&cfg);                    /* with fetch=1: the board's inputs, while no client has the link */
-    status_start();
+    if (!cfg.fetch) {
+        relay_start(g_port);
+    }
+    fetch_start(&cfg);                    /* with fetch=1: the board's inputs */
+    status_start(cfg.fetch);
     xTaskCreate(indicator_task, "led", 1536, NULL, 2, NULL);
 }

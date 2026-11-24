@@ -1,15 +1,19 @@
 /* UART0 to the FPGA, 1 Mbaud 8N1, with an interrupt handler of its own
  * (the SDK's UART driver is not installed), and the RUN_n and HOLD_n lines.
  *
- * From the FPGA: the handler moves the hardware FIFO (128 bytes) into an
- * 8 KB ring and wakes the uplink task when the line has gone quiet, or
- * every BATCH bytes while it is busy.  When less than RX_PAUSE bytes of
- * the ring are free it pulls HOLD_n low; the FPGA finishes the byte it is
- * sending and waits, so nothing is lost however long Wi-Fi stalls.  The
- * uplink task lets the line go again once half the ring is free.  Should a
- * byte still be lost (a FIFO overflow while interrupts were off for too
- * long) it is counted, and the relay ends the session rather than pass on
- * a stream with a hole in it.
+ * From the FPGA: the handler moves the hardware FIFO (128 bytes) into a
+ * ring (link_start: 8 KB for the relay, 512 bytes for the fetcher, which
+ * hears only the processor's counts) and wakes the uplink task when the
+ * line has gone quiet, or every BATCH bytes while it is busy.  For the
+ * relay, when less than an eighth of the ring is free it pulls HOLD_n low;
+ * the FPGA finishes the byte it is sending and waits, so nothing is lost
+ * however long Wi-Fi stalls.  The uplink task lets the line go again once
+ * half the ring is free.  Should a byte still be lost (a FIFO overflow
+ * while interrupts were off for too long) it is counted, and the relay ends
+ * the session rather than pass on a stream with a hole in it.  While no
+ * client is connected the relay has the bytes dropped (link_rx_discard):
+ * the processor's builds talk on this line unasked, and a full ring would
+ * hold HOLD_n - the boot-mode pin - low.  The fetcher never pulls it.
  *
  * To the FPGA: the downlink task fills the hardware FIFO directly and sleeps
  * on the FIFO-empty interrupt while it is full.
@@ -18,8 +22,12 @@
  * the FPGA's engines are held in reset (or the FT232R is listening, in
  * passthrough) and the bytes are harmless.  link_run() switches between
  * the two and makes sure that no log byte is still on its way when RUN_n
- * goes low.
+ * goes low.  Not before the settings have been read (link_console_allow),
+ * and never for the fetcher: in the processor's builds this line is the
+ * processor's, whatever RUN_n says.
  */
+#include <stdlib.h>
+
 #include "hft.h"
 
 #include "esp_attr.h"
@@ -40,11 +48,15 @@
 
 volatile struct link_counters g_link;
 
-static uint8_t rx_ring[RX_RING];
+static uint8_t *rx_ring;                     /* rx_size bytes, a power of two (link_start) */
+static uint32_t rx_size;
+static bool rx_may_pause;                    /* the relay's: HOLD_n low when the ring is nearly full */
+static volatile bool rx_discard;             /* drop what arrives (the relay without a client) */
 static volatile uint32_t rx_head, rx_tail;   /* free-running counts: head by the handler, tail by the reader */
 static volatile uint32_t woke_at;            /* rx_head when the reader was last woken */
 static volatile bool paused;                 /* HOLD_n is low */
-static volatile bool console_ok = true;      /* RUN_n is high: the log may use the line */
+static volatile bool console_ok = true;      /* RUN_n is high: the log may use the line... */
+static volatile bool console_allowed;        /* ...and it may at all (link_console_allow) */
 static TaskHandle_t reader, writer;
 
 static inline void IRAM_ATTR hold_low(void)  { GPIO.out_w1tc = BIT(PIN_HOLD_N); }
@@ -67,8 +79,10 @@ static void IRAM_ATTR uart_isr(void *arg)
         const uint32_t t = rx_tail;
         while (n--) {
             uint8_t b = uart0.fifo.rw_byte;
-            if (h - t < RX_RING) {
-                rx_ring[h & (RX_RING - 1)] = b;
+            if (rx_ring == NULL || rx_discard) {
+                g_link.dropped++;
+            } else if (h - t < rx_size) {
+                rx_ring[h & (rx_size - 1)] = b;
                 h++;
             } else {
                 g_link.lost++;
@@ -80,7 +94,7 @@ static void IRAM_ATTR uart_isr(void *arg)
         if (level > g_link.ring_max) {
             g_link.ring_max = level;
         }
-        if (!paused && RX_RING - level < RX_PAUSE) {
+        if (rx_may_pause && !paused && rx_size - level < rx_size / 8) {
             hold_low();
             paused = true;
             g_link.pauses++;
@@ -136,8 +150,43 @@ void link_init(void)
     uart0.conf1.txfifo_empty_thrhd = TX_EMPTY_THRESH;
 }
 
+bool link_start(size_t ring, bool may_pause)
+{
+    uint8_t *r = malloc(ring);
+    if (r == NULL) {
+        return false;
+    }
+    portENTER_CRITICAL();
+    rx_size = (uint32_t)ring;
+    rx_may_pause = may_pause;
+    rx_tail = rx_head;
+    woke_at = rx_head;
+    rx_ring = r;
+    portEXIT_CRITICAL();
+    return true;
+}
+
+void link_rx_discard(bool on)
+{
+    rx_discard = on;
+}
+
+void link_console_allow(void)
+{
+    console_allowed = true;
+    logring_pump();
+}
+
 void link_run(bool on)
 {
+    if (!console_allowed) {                          /* the fetcher's (or before the settings): the LED alone */
+        if (on) {
+            GPIO.out_w1tc = BIT(PIN_RUN_N);
+        } else {
+            GPIO.out_w1ts = BIT(PIN_RUN_N);
+        }
+        return;
+    }
     if (on) {
         portENTER_CRITICAL();
         console_ok = false;                          /* from here on no log byte enters the FIFO */
@@ -178,9 +227,11 @@ size_t link_rx_peek(const uint8_t **p)
 {
     uint32_t t = rx_tail;
     uint32_t n = rx_head - t;
-    uint32_t off = t & (RX_RING - 1);
-    if (n > RX_RING - off) {
-        n = RX_RING - off;
+    uint32_t off = t & (rx_size - 1);
+    if (rx_ring == NULL) {
+        n = 0;
+    } else if (n > rx_size - off) {
+        n = rx_size - off;
     }
     *p = &rx_ring[off];
     return n;
@@ -190,7 +241,7 @@ void link_rx_take(size_t n)
 {
     portENTER_CRITICAL();
     rx_tail += n;
-    if (paused && RX_RING - (rx_head - rx_tail) >= RX_RESUME) {
+    if (paused && rx_size - (rx_head - rx_tail) >= rx_size / 2) {
         paused = false;
         hold_free();
     }
@@ -240,7 +291,7 @@ int link_console_put(uint8_t c)
 {
     int r;
     portENTER_CRITICAL();
-    if (!console_ok) {
+    if (!console_ok || !console_allowed) {
         r = -1;
     } else if (uart0.status.txfifo_cnt >= UART_FIFO_LEN - 2) {
         r = 0;

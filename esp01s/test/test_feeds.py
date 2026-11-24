@@ -95,26 +95,83 @@ def alpaca_chain(tmp, exe):
                     out[sym] = sn
             return out
     py = eq.chain_from_alpaca(Api(), "SOFI")
+    t0 = int(newest.timestamp()) - 700                            # the moment the trades' times are told from
     want = []
     for q in py.quotes:
         root, day, call, K = eq.parse_occ(q.symbol)
         want.append(br.QUOTE.pack(br.day_of(day), int(round(K * 1000)), int(call), int(root.upper() != "SOFI"),
                                   br.fixed(q.bid, 10000) if q.bid else 0, br.fixed(q.ask, 10000) if q.ask else 0,
                                   int(q.bid_size), int(q.ask_size), 0, 0,
-                                  br.fixed(q.last, 10000) if q.last else br.REC_NONE, br.REC_NONE).hex())
+                                  br.fixed(q.last, 10000) if q.last else br.REC_NONE,
+                                  int(q.last_time.timestamp()) - t0 if q.last and q.last_time else br.REC_NONE).hex())
     path = os.path.join(tmp, "snapshots.json")
     with open(path, "w") as f:
         json.dump({"snapshots": snaps, "next_page_token": "dG9rZW4="}, f)
     ok = True
     for chunk in (1, 7, 4096):
         out = run(exe, "chain", path, chunk, "SOFI", (last_day - dt.date(1970, 1, 1)).days, int(round(lo * 1000)),
-                  int(round(hi * 1000)), int((newest - eq.ALPACA_STALE).timestamp()))
+                  int(round(hi * 1000)), int((newest - eq.ALPACA_STALE).timestamp()), t0)
         got = [ln.split()[1] for ln in out.splitlines() if ln.startswith("Q ")]
         summ = [ln for ln in out.splitlines() if ln.startswith("CHAIN")][0].split()
         ok &= check(f"Alpaca's option chain in chunks of {chunk} bytes", got == want and summ[1] == "0"
                     and int(summ[9]) == int(py.now.timestamp()) and summ[11] == '"dG9rZW4="',
                     f"{len(got)} quotes as the Python's {len(want)} (encoded byte for byte), {summ[5]} left out; "
                     f"the chain's moment {'the same' if int(summ[9]) == int(py.now.timestamp()) else 'DIFFERENT'}")
+    return ok
+
+
+def alpaca_oi(tmp, exe):
+    """The chain's open interest from Alpaca's contracts (a page of them made from a recorded chain: open interest
+    as text, null, "0", a symbol that is not an option's, strikes and expiries beyond the chain's) against
+    equity.alpaca_open_interest, each entry as the processor's REC_OI takes it."""
+    paths = sorted(glob.glob(os.path.expanduser("~/lsv_runs/equities/cboe_sofi_options_*.csv")))
+    ch = eq.read_chain(paths[-1])
+    rng = random.Random(3)
+    S = ch.spot
+    lo, hi = round(S * math.exp(-1.2), 2), round(S * math.exp(1.2), 2)
+    last_day = ch.now.astimezone(eq.NY).date() + dt.timedelta(days=eq.ALPACA_DAYS)
+    contracts = []
+    for q in ch.quotes:
+        r = rng.random()
+        oi = None if r < 0.15 else "0" if r < 0.2 else str(rng.randrange(1, 250000))
+        contracts.append({"id": "x", "symbol": q.symbol, "name": q.symbol + " Call", "status": "active",
+                          "tradable": True, "expiration_date": "y", "root_symbol": "SOFI", "type": "call",
+                          "strike_price": str(q.strike), "multiplier": "100", "size": "100", "open_interest": oi,
+                          "open_interest_date": "2026-10-15", "close_price": None, "ppind": True})
+    contracts.insert(5, dict(contracts[0], symbol="NOT-AN-OPTION", open_interest="77"))
+
+    class Api:
+        trading = "https://trading"
+
+        def _req(self, method, url, params):
+            out = []
+            for c in contracts:
+                try:
+                    _, day, _, K = eq.parse_occ(c["symbol"])
+                except ValueError:
+                    out.append(c)                                 # the module's parser counts it unreadable
+                    continue
+                if lo <= K <= hi and day <= last_day:
+                    out.append(c)
+            return {"option_contracts": out, "next_page_token": None}
+    want = []
+    for sym, n in eq.alpaca_open_interest(Api(), "SOFI", last_day, lo, hi).items():
+        root, day, call, K = eq.parse_occ(sym)
+        want.append(struct.pack("<iiBBI", br.day_of(day), int(round(K * 1000)), int(call), int(root.upper() != "SOFI"),
+                                n).hex())
+    path = os.path.join(tmp, "contracts.json")
+    with open(path, "w") as f:
+        json.dump(Api()._req("GET", "", {}) | {"next_page_token": "Mg=="}, f)
+    ok = True
+    for chunk in (1, 13, 4096):
+        out = run(exe, "oi", path, chunk, "SOFI", (last_day - dt.date(1970, 1, 1)).days, int(round(lo * 1000)),
+                  int(round(hi * 1000)))
+        got = [ln.split()[1] for ln in out.splitlines() if ln.startswith("O ")]
+        summ = [ln for ln in out.splitlines() if ln.startswith("OI ")][0].split()
+        ok &= check(f"the chain's open interest (Alpaca's contracts) in chunks of {chunk} bytes",
+                    got == want and summ[1] == "0" and summ[7] == "1" and summ[9] == '"Mg=="',
+                    f"{len(got)} entries as the Python's {len(want)} (byte for byte), of {summ[3]} contracts, "
+                    f"{summ[7]} unreadable")
     return ok
 
 
@@ -181,6 +238,7 @@ def main():
         exe = build(tmp)
         ok = test_dec(exe)
         ok &= alpaca_chain(tmp, exe)
+        ok &= alpaca_oi(tmp, exe)
         ok &= small_feeds(tmp, exe)
     print("PASS" if ok else "FAIL")
     sys.exit(0 if ok else 1)

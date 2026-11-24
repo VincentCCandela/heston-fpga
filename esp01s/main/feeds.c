@@ -29,8 +29,9 @@ static void chain_scalar(void *ctx, struct jstream *js, const char *t, int len, 
         else if (eq(f, "bs")) c->bs = to_u32(t, len);
         else if (eq(f, "as")) c->as = to_u32(t, len);
         else if (eq(f, "t")) c->have_t = !parse_iso(t, len, &c->t);
-    } else if (eq(obj, "latestTrade") && eq(f, "p")) {
-        c->have_p = !dec_fixed(t, len, 4, &c->last);
+    } else if (eq(obj, "latestTrade")) {
+        if (eq(f, "p")) c->have_p = !dec_fixed(t, len, 4, &c->last);
+        else if (eq(f, "t")) c->have_lt = !parse_iso(t, len, &c->lt);
     }
 }
 
@@ -59,17 +60,18 @@ static void chain_close(void *ctx, struct jstream *js, int is_object)
             q.bid_size = c->bs;
             q.ask_size = c->as;
             q.last = (c->have_p && c->last > 0 && c->last < 0x7FFFFFFF) ? (int32_t)c->last : REC_NONE;
-            q.last_dt = REC_NONE;                   /* Alpaca's chain: no trade time (equity.chain_from_alpaca) */
+            int64_t dt = c->lt - c->t0;
+            q.last_dt = (q.last != REC_NONE && c->have_lt && dt > -0x7FFFFFFF && dt < 0x7FFFFFFF) ? (int32_t)dt : REC_NONE;
             c->kept++;
             if (c->on_quote) c->on_quote(c->ctx, &q);
         }
     }
-    c->have_bp = c->have_ap = c->have_t = c->have_p = 0;
+    c->have_bp = c->have_ap = c->have_t = c->have_p = c->have_lt = 0;
     c->bs = c->as = 0;
 }
 
 void chain_rd_init(struct chain_rd *c, const char *root, int32_t max_day, int32_t k_lo, int32_t k_hi, int64_t min_t,
-                   quote_fn on_quote, void *ctx)
+                   int64_t t0, quote_fn on_quote, void *ctx)
 {
     memset(c, 0, sizeof *c);
     strncpy(c->root, root, sizeof c->root - 1);
@@ -77,6 +79,7 @@ void chain_rd_init(struct chain_rd *c, const char *root, int32_t max_day, int32_
     c->k_lo = k_lo;
     c->k_hi = k_hi;
     c->min_t = min_t;
+    c->t0 = t0;
     c->on_quote = on_quote;
     c->ctx = ctx;
     chain_rd_page(c);
@@ -89,6 +92,67 @@ void chain_rd_page(struct chain_rd *c)
 }
 
 int chain_rd_feed(struct chain_rd *c, const char *p, int n) { return js_feed(&c->js, p, n); }
+
+/* ---- the chain's open interest: {"option_contracts": [{"symbol", "open_interest", ...}, ...],
+ *      "next_page_token": ...}; open_interest a string, or null when there is none ------------------------------ */
+static void oi_scalar(void *ctx, struct jstream *js, const char *t, int len, int kind)
+{
+    struct oi_rd *r = ctx;
+    if (js->depth == 1 && eq(js_key(js, 0), "next_page_token")) {
+        if (kind == JS_STRING && len < JS_TEXT) memcpy(r->next_token, t, len + 1);
+        return;
+    }
+    if (js->depth != 3 || !eq(js_key(js, 0), "option_contracts")) return;
+    const char *f = js_key(js, 2);
+    if (eq(f, "symbol")) {
+        r->have_occ = kind == JS_STRING && len < (int)sizeof r->occ;
+        if (r->have_occ) memcpy(r->occ, t, len + 1);
+    } else if (eq(f, "open_interest")) {
+        r->have_oi = kind != JS_LITERAL;
+        r->oi = r->have_oi ? to_u32(t, len) : 0;
+    }
+}
+
+static void oi_close(void *ctx, struct jstream *js, int is_object)
+{
+    struct oi_rd *r = ctx;
+    if (!is_object || js->depth != 3 || !eq(js_key(js, 0), "option_contracts")) return;
+    int rl, call;
+    int32_t day, k;
+    r->n++;
+    if (!r->have_occ || parse_occ(r->occ, (int)strlen(r->occ), &rl, &day, &call, &k)) {
+        r->bad++;
+    } else if (r->have_oi && r->oi > 0 && day <= r->max_day && k >= r->k_lo && k <= r->k_hi) {
+        r->with_oi++;
+        if (r->on_oi) {
+            int root = !(rl == (int)strlen(r->root) && memcmp(r->occ, r->root, rl) == 0);
+            r->on_oi(r->ctx, day, k, call, root, r->oi);
+        }
+    }
+    r->have_occ = r->have_oi = 0;
+    r->oi = 0;
+}
+
+void oi_rd_init(struct oi_rd *r, const char *root, int32_t max_day, int32_t k_lo, int32_t k_hi, oi_fn on_oi,
+                void *ctx)
+{
+    memset(r, 0, sizeof *r);
+    strncpy(r->root, root, sizeof r->root - 1);
+    r->max_day = max_day;
+    r->k_lo = k_lo;
+    r->k_hi = k_hi;
+    r->on_oi = on_oi;
+    r->ctx = ctx;
+    oi_rd_page(r);
+}
+
+void oi_rd_page(struct oi_rd *r)
+{
+    js_init(&r->js, r, oi_scalar, oi_close);
+    r->next_token[0] = 0;
+}
+
+int oi_rd_feed(struct oi_rd *r, const char *p, int n) { return js_feed(&r->js, p, n); }
 
 /* ---- the stock's snapshot: {"latestTrade": {"p", "t"}, "latestQuote": {"bp", "ap"}, "dailyBar": {"c"}} ------- */
 static void stock_scalar(void *ctx, struct jstream *js, const char *t, int len, int kind)

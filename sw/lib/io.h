@@ -14,4 +14,5 @@ void io_put_word(uint32_t w);            /* an output word */
 uint64_t io_clock(void);                 /* a clock: cycles on the board, nanoseconds here */
 uint64_t io_clock_per_ms(void);
 void io_progress(uint32_t w);            /* the board's progress word; nothing here */
+void io_sync(void);                      /* a REC_SYNC has been read: the board tells the module ('Y'); nothing here */
 #endif

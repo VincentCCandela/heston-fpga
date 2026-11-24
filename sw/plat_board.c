@@ -25,33 +25,49 @@ void bus_sync(void) { }
 /* ---- the pipeline's streams (sw/lib/io.h) ---- */
 #include "lib/io.h"
 
-/* The ESP-01S sends only what the processor has asked for (esp01s/main/fetch.c): 'K' and a 16-bit count whenever
-   the receive buffer has room for more, since the processor may compute for a minute between reads and the
-   buffer holds RX_ROOM bytes.  The computer's feed (host/hestonfpga/cpu.py, the 0xB000 window) needs none: its
-   bytes are counted as read all the same, and the count resynchronises. */
+/* The ESP-01S sends only what the processor has room for (esp01s/main/fetch.c), since the processor may compute for
+   minutes between reads and the receive buffer holds RX_ROOM bytes.  On the module's line, five bytes:
+
+       'K' c0 c1 w0 w1     the bytes read so far (c, mod 65536) and the room past them (w): the module may have
+                           at most w bytes sent and not yet read
+       'S' c0 c1 w0 w1     the same, the first after the program starts: the module drops a cycle it was sending
+
+   told again whenever half the room has been read, and every second while nothing arrives (a module that has
+   restarted learns the count that way); and 'Y' for a REC_SYNC read (io_sync).  The counts are absolute, so a
+   lost or repeated one does no harm.  Bytes the computer feeds (host/hestonfpga/cpu.py, the 0xB000 window) are
+   counted as read too: the module then sees more read than it sent and stays away until the next start. */
 #define RX_ROOM 1024
-static uint32_t granted, consumed;
+#define WINDOW (RX_ROOM - 64)
+#define TELL_EVERY 50000000ull                      /* cycles: a second */
+static uint32_t consumed, told;
+static uint64_t told_at;
+static int started;
 
 static void esp_byte(uint32_t b) {
     while (SOC_UART_STATUS & 2u) { }                /* sending */
     SOC_UART_TX = b & 0xFFu;
 }
 
+static void tell(uint32_t what) {
+    esp_byte(what);
+    esp_byte(consumed);
+    esp_byte(consumed >> 8);
+    esp_byte(WINDOW & 0xFFu);
+    esp_byte(WINDOW >> 8);
+    told = consumed;
+    told_at = soc_cycles();
+}
+
 int io_getc(void) {
+    if (!started) { started = 1; tell('S'); }
     for (;;) {
         uint32_t c = SOC_UART_RX;
         if (c & 0x100u) { consumed++; return (int)(c & 0xFFu); }
-        int32_t out = (int32_t)(granted - consumed);  /* asked for and not yet read */
-        if (out < 0) { granted = consumed; out = 0; }
-        if (out < RX_ROOM / 2) {
-            uint32_t n = RX_ROOM - 64 - (uint32_t)out;
-            esp_byte('K');
-            esp_byte(n);
-            esp_byte(n >> 8);
-            granted += n;
-        }
+        if (consumed - told >= WINDOW / 2 || soc_cycles() - told_at >= TELL_EVERY) tell('K');
     }
 }
+
+void io_sync(void) { esp_byte('Y'); }
 
 void io_put_word(uint32_t w) { soc_put(w); }
 uint64_t io_clock(void) { return soc_cycles(); }

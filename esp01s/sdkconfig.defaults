@@ -24,3 +24,11 @@ CONFIG_LWIP_TCP_WND_DEFAULT=5840
 
 # <host>.local
 CONFIG_ENABLE_MDNS=y
+
+# TLS for the board's fetcher (main/fetch.c, main/tls_mem.c): buffers taken as each record comes and given back
+# when it has been read, the certificates freed once the handshake no longer needs them; records of up to 16 KB in
+# (servers send them so) and 2 KB out (a request fits)
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+CONFIG_MBEDTLS_DYNAMIC_FREE_PEER_CERT=y
+CONFIG_MBEDTLS_DYNAMIC_FREE_CONFIG_DATA=y
+CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=2048

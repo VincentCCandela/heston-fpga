@@ -2,7 +2,10 @@
 """The ESP-01S's settings, on the PC: the firmware's own parser
 (esp01s/main/config.c, compiled here with gcc) against what
 esp01s/scripts/flash.py writes, and against partitions that are wrong in
-every way the parser checks for.
+every way the parser checks for; and the fetcher's counts of what the
+board's processor has room for (esp01s/main/credit.c) against the
+processor's own code (sw/plat_board.c) on a simulated line
+(test_credit.c).
 
     python3 esp01s/test/run_tests.py
 """
@@ -109,6 +112,45 @@ def main():
     check("flash.py refuses bad settings before writing anything", all(refused),
           f"{sum(refused)} of {len(refused)}: a newline, short or non-ASCII password, empty or long network, "
           "bad name, port 80")
+
+    # the processor's counts (main/credit.c) against the processor's own code (sw/plat_board.c), simulated
+    exe = os.path.join(work, "test_credit")
+    subprocess.run(["gcc", "-std=gnu99", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Werror", "-O2", "-I",
+                    os.path.join(ESP01S, "main"), "-o", exe, os.path.join(HERE, "test_credit.c"),
+                    os.path.join(ESP01S, "main", "credit.c")], check=True)
+    r = subprocess.run([exe], capture_output=True, text=True)
+    for line in r.stdout.splitlines():
+        if line.startswith("["):
+            check("credit: " + line[7:], line.startswith("[ok"))
+    if r.returncode and not any(line.startswith("[FAIL") for line in r.stdout.splitlines()):
+        check("credit: the simulation ran", False, r.stdout[-300:] + r.stderr[-300:])
+
+    # the response reader (main/httpr.c): every framing, every cut, and damaged responses, under the sanitizers
+    exe = os.path.join(work, "test_httpr")
+    subprocess.run(["gcc", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-I", os.path.join(ESP01S, "main"),
+                    "-o", exe, os.path.join(HERE, "test_httpr.c"), os.path.join(ESP01S, "main", "httpr.c")], check=True)
+    r = subprocess.run([exe], capture_output=True, text=True, timeout=300)
+    check("the response reader", r.returncode == 0 and not r.stderr, (r.stderr or r.stdout).strip().splitlines()[-1][:200] if r.stdout or r.stderr else "")
+
+    # the fetcher's task (main/fetch.c fetch_task) through six simulated days, its millisecond clock wrapping or not
+    exe = os.path.join(work, "test_schedule")
+    subprocess.run(["gcc", "-O2", "-Wall", "-Wno-unused-function", "-Werror", "-I", os.path.join(HERE, "stub"), "-o", exe,
+                    os.path.join(HERE, "test_schedule.c")]
+                   + [os.path.join(ESP01S, "main", f) for f in ("feeds.c", "jstream.c", "recenc.c", "credit.c")], check=True)
+    for arg in ([], ["wrap"]):
+        r = subprocess.run([exe] + arg, capture_output=True, text=True, timeout=300)
+        bad = [line for line in r.stdout.splitlines() if line.startswith("[FAIL")]
+        check("the schedule through six days" + (", the millisecond clock wrapping" if arg else ""), r.returncode == 0,
+              "; ".join(bad) or (r.stdout.splitlines() or [""])[-2])
+
+    # the fetcher itself (main/fetch.c) on this computer: built here; run against the live sources by hand
+    # (esp01s/test/sim_fetch.c: it needs the network and the Alpaca keys)
+    exe = os.path.join(work, "sim_fetch")
+    r = subprocess.run(["gcc", "-O1", "-Wall", "-Wno-unused-function", "-Werror", "-I", os.path.join(HERE, "stub"),
+                        "-o", exe, os.path.join(HERE, "sim_fetch.c")]
+                       + [os.path.join(ESP01S, "main", f) for f in ("feeds.c", "jstream.c", "recenc.c", "credit.c")],
+                       capture_output=True, text=True)
+    check("the fetcher (main/fetch.c) builds on this computer for sim_fetch", r.returncode == 0, r.stderr[-300:])
 
     print(f"\n{sum(results)} of {len(results)} checks passed")
     sys.exit(0 if all(results) else 1)
