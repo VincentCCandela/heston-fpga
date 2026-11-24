@@ -101,9 +101,13 @@ void bus_write_n(uint16_t addr, const uint32_t *v, int n) {
 /* reads and waits queued for the next transfer: each read lands in its destination, each wait's 'K' is checked,
    when the transfer comes back */
 #define QMAX 256
+/* the bytes of read and wait commands one transfer may send: while the interpreter waits for an engine or sends a
+   reply it takes no bytes, and those behind pile up in the board's 512-byte receive FIFO (as the Python's clients
+   split their batches: rbergomi/host/rbfpga/client.py QUEUE) */
+#define QUEUE 320
 static struct { uint32_t *dst; int n; } q[QMAX];         /* n < 0: a wait */
 static int nq = 0;
-static size_t q_bytes = 0;
+static size_t q_bytes = 0, q_cmd = 0;
 
 void bus_sync(void) {
     static uint8_t r[4 * 65536 + QMAX];
@@ -126,10 +130,12 @@ void bus_sync(void) {
     }
     nq = 0;
     q_bytes = 0;
+    q_cmd = 0;
 }
 
 static void enqueue(const uint8_t *cmd, size_t ncmd, uint32_t *dst, int n, size_t nreply) {
-    if (nq == QMAX || q_bytes + nreply > 4 * 65536) bus_sync();
+    if (nq == QMAX || q_bytes + nreply > 4 * 65536 || (nq && q_cmd + ncmd > QUEUE)) bus_sync();
+    q_cmd += ncmd;
     put(cmd, ncmd);
     w_head = (size_t)-1;
     q[nq].dst = dst; q[nq].n = n; nq++;
