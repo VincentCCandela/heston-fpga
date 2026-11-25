@@ -286,6 +286,7 @@ int lsv_model_european(const desk_t *d, lsv_fit_t *fit) {
             }
         }
         fit->status = st;
+        if (st & NO_MARK) return -13;           /* unstable at every step count, narrowed too: none of it is a price */
         double ss = 0.0;
         fit->eu_worst = 0.0; fit->eu_inside = 0; fit->eu_n = 0;
         for (int i = 0; i < nr; i++) {
@@ -406,7 +407,7 @@ int lsv_model_price(const desk_t *d, const desk_t *d1, lsv_fit_t *fit, lsv_leg_t
         if (ln[i] < 0 || ln[i] >= sm0.n) continue;
         double u0 = usd_of(d, a0, l->T, l->K, l->call), u1 = usd_of(d1, a1, l->T, l->K, l->call);
         double uu = usd_of(&du, au, l->T, l->K, l->call), ud = usd_of(&dd, ad, l->T, l->K, l->call);
-        if (m_isfinite(uu) && m_isfinite(ud)) l->delta = (uu - ud) / (2.0 * DELTA_H * S1);
+        if (m_isfinite(uu) && m_isfinite(ud) && !((au->st | ad->st) & NO_MARK)) l->delta = (uu - ud) / (2.0 * DELTA_H * S1);
         if (is_mark(d, a0, u0, l->T, l->K, l->call) && is_mark(d1, a1, u1, l->T, l->K, l->call)) {
             double prem = premium_of(d, l->T, l->K, l->call);              /* one premium for both (the PDE path's) */
             l->fair0 = u0 + prem;
@@ -425,7 +426,7 @@ int lsv_model_price(const desk_t *d, const desk_t *d1, lsv_fit_t *fit, lsv_leg_t
     int na = 0;
     for (int k = 0; k < natm; k++) {
         const req_t *q = &r0[atm0 + k];
-        if (!m_isfinite(q->v)) continue;
+        if (!m_isfinite(q->v) || (q->st & NO_MARK)) continue;
         atm_T[na] = sm0.T[q->n];
         atm_w[na] = atm_variance(q->v);
         na++;
@@ -443,7 +444,10 @@ int st_price_lsv(void *ctx, strategy_t *s, book_t *b, const desk_t *d, const des
     const lsv_sv *start = (w < p->nwarm && p->warm_ok[w]) ? &p->warm[w] : 0;
     int r = lsv_model_fit(d, start, &p->fit);
     if (!r) r = lsv_model_european(d, &p->fit);
-    if (r) return r;
+    if (r) {
+        if (w < p->nwarm) p->warm_ok[w] = 0;              /* the next cycle's fit from the start, not from this one */
+        return r;
+    }
     if (w < p->nwarm) { p->warm[w] = p->fit.sv; p->warm_ok[w] = 1; }
     static lsv_leg_t legs[LEG_MAX];
     for (int i = 0; i < b->nlegs; i++) {

@@ -336,15 +336,40 @@ order, filled, held, half the credit gone, the order to close it, cancelled, a c
 module's own code with the board asking for every next cycle, through three and a half simulated days with Wi-Fi gone,
 the board restarted, Thanksgiving and a 13:00 close (esp01s/test/test_schedule.c: a cycle 6 s after the one before, none
 after a close). The LSV cycle's every number is as before but the order's times (410.4 s now: the same
-steps, its arrays elsewhere in the cache). Not yet seen with the market open.
+steps, its arrays elsewhere in the cache). Seen with the market open on 25 November: below.
 
 **No lights, 25 November 2026.** The builds with the processor drive none of the board's 18 LEDs (the wrappers' WITH_SOC),
-and the module as the fetcher keeps its blue one off (esp01s/README.md; built and tested on the PC, not yet flashed). The
-fitter's result moves with it, and LSV's and Bates' seeds were chosen again: LSV's bitstream 28,653 ALMs, setup slack
-0.47 ns, hold 0.07 (seed 2); Heston 3.19 and 0.04 (seed 2, as it was); Bates 2.02 and 0.018 (seed 4: seed 2 now misses
-the hold by 0.018); rough Bergomi 1.81 and 0.09. On the board LSV's: the recorded cycle's 92 records are those of the
-bitstream before, 3,019 numbers with every stage's milliseconds (410.4 s), and a cycle the module sent came whole. The
-other three have only been compiled.
+and the module as the fetcher keeps its blue one off (esp01s/README.md; flashed that day after the close, a whole cycle
+since). The fitter's result moves with it, and LSV's and Bates' seeds were chosen again: LSV's bitstream 28,653 ALMs,
+setup slack 0.47 ns, hold 0.07 (seed 2); Heston 3.19 and 0.04 (seed 2, as it was); Bates 2.02 and 0.018 (seed 4: seed 2
+now misses the hold by 0.018); rough Bergomi 1.81 and 0.09. On the board LSV's: the recorded cycle's 92 records are those
+of the bitstream before, 3,019 numbers with every stage's milliseconds (410.4 s), and a cycle the module sent came whole.
+The other three's recorded cycles there (386.5, 659.6 and 844.0 s): the 8,472 numbers are those of the bitstreams before
+but the stages' milliseconds and the orders' times, which the programs' changes since have moved.
+
+**The first session, 25 November 2026.** The dark LSV build and its program, loaded at 06:48, with nobody touching
+anything: the module began its first cycle at 9:30:06 and the board's cycles followed one another to 16:03:59, 31 of
+them, 719 to 799 s each (the processor's share 405 to 480 s) and 7 to 8 s apart, every one with all six books (186 in
+all; 3,116 candidates, 78 passing). The computer read all 3,432 records, none missed; the module made 1,210 requests,
+none failed, and its free memory was the same at the close as at the open. Three orders, the day's three: SOFI's condor
+of 11 December, two, for 0.25 (10:19:25), F's of 4 December for 0.20 (10:31:55) and for 0.17 (10:44:24), each cancelled
+at the next look at its prices (F's natural price then 0.13 and 0.04). No fill, so no position and no exit yet live. Two
+things showed. Twice, about 13:55 to 14:06 and 14:15 to 14:26, Alpaca's option quotes stopped coming: a chain's newest
+quote was up to 584 s old when the module had read it, against 41 s at the median, and the strategy checks the quotes'
+age only against the session's open. And AMC's LSV failed in two cycles (below).
+
+**AMC's LSV unstable, 25 November 2026.** At 13:22 and 13:35 AMC's book had no legs: the engine's march was unstable at
+every step count and with the narrowed box (the Python's steps), and the program took the deltas of those marches
+anyway, which put every leg outside the band. Reproduced on this computer with the board's engine (tools/
+check_lsv_unstable.py): AMC's chain of the close with its quotes moved a cent here and there, 8 of 80 such chains. AMC
+trades near $3 and its options in cents, and the desk surfaces such quotes give can have smiles that cross far out in
+the wings, a local variance there from -100 to +750; no stochastic part given to the engine made those marches stable.
+Now nothing of an unstable march is used, neither its prices nor its deltas nor its at-the-money variances: the book
+takes the desk's prices (the say record "the desk's prices", as when the engine fails otherwise), and the name's next
+fit starts afresh rather than from the failed one. Checked: the program before and after on 82 inputs, the board's
+engine for both (the six recorded chains, AMC's of the close and 80 moved ones): 71 the same to the last number but the
+times, 7 at the desk's prices where the engine was unstable (10 to 13 legs, where before there were 0 to 12 at no price
+of the engine's), and 4 with a leg or two more, whose delta's march alone was unstable.
 
 The parts of the C checked against the Python: the PDE client word for word, the carry and the European equivalents
 to rounding at the same tree steps, the strategy's candidates and entries exactly (tools/check_strategy_c.py: the
