@@ -282,6 +282,66 @@ Over Wi-Fi the link takes longer and varies more (one filter observation:
 8.4 ms at the median against 2.0 over USB); the engine's clock counts are the
 same.
 
+### The board alone
+
+The same six jobs with neither the computer nor the link in them (24 November;
+the experiment of [docs/all_on_board.md](docs/all_on_board.md)): the board's own
+processor - a 50 MHz RISC-V with a floating-point unit, in the FPGA beside the
+engine - makes the job's words, starts the engine, reads the results and turns
+them into prices, timed by its clock-cycle counter around the whole job
+(`tools/jitter_alone.py`, `sw/timing.c`). The three ways side by side, mean ±
+standard deviation (the first two columns are the table's above):
+
+| job | all on the computer (C), unloaded | computer and board, there and back | board alone | of it its processor's work | of it the engine |
+|---|---|---|---|---|---|
+| filter observation | 65.14 µs ± 42.6 µs | 2.111 ms ± 315 µs | 208.3 µs ± 1.77 µs | 125.2 µs | 83.10 µs |
+| Heston solve | 2.501 ms ± 105 µs | 40.96 ms ± 45.9 µs | 36.70 ms ± 0.931 µs | 1.652 ms | 35.052 ms |
+| Bates solve | 12.28 ms ± 214 µs | 105.9 ms ± 95.2 µs | 102.0 ms ± 1.49 µs | 1.955 ms | 100.04 ms |
+| rough Bergomi solve | 19.37 ms ± 109 µs | 47.04 ms ± 471 µs | 1.487 s ± 0.367 µs | 1.481 s | 5.8753 ms |
+| LSV fine march | 12.07 ms ± 83.5 µs | 98.91 ms ± 72.8 µs | 100.7 ms ± 1.94 µs | 7.170 ms | 93.495 ms |
+| LSV coarse march | 19.51 ms ± 181 µs | 163.9 ms ± 341 µs | 168.6 ms ± 2.92 µs | 11.73 ms | 156.85 ms |
+
+Without the link the board alone takes a tenth of the computer and board's time
+for a filter observation, and 4 % and 10 % less for a Bates and a Heston solve.
+An LSV march takes 2 to 3 % longer: the processor makes and writes every word of
+it each time, which over USB were on the board already. A rough Bergomi solve
+takes 32 times as long: the processor fits the kernel's exponentials for every
+solve (1.02 s) and inverts the quotes' implied vols, work the computer does in
+12 ms. The computer alone is the fastest for all six (its rough Bergomi column
+is the simulation only, without that fit and those vols). The board alone is the
+steadiest: standard deviations of 0.4 to 3 µs, and nothing the computer does
+reaches it. Every result is, to the bit, what the computer's clients get from
+the bit-accurate models (rough Bergomi's, whose kernel fit is a lighter one:
+what the same C gets). What differs in the jobs - the filter is the Heston
+processor build's, 4 x 1024 particles where the other two columns have 2 x 1024;
+the LSV marches use the smiles' raw SVI, with no correction pieces to walk
+(a few thousand clocks fewer) - and every number: [docs/timing.md](docs/timing.md).
+
+**A whole cycle of the option-selling strategy** (`lsv/docs/strategy.md`): six
+names, from recorded chains to orders, one run each on the same inputs. The
+computer and board run it two ways: the Python strategy with its full numerics
+(23 November), and the board's own C program, whose numerics are the lighter ones
+of `sw/README.md`, run on the computer with the engine over USB (24 November).
+The board alone runs that same program, the recorded inputs fed to it in the
+ESP-01S's place, and every number it gives is the same. No cycle has been run on
+the computer alone: the prices come from the engines.
+
+| model | computer and board: the Python strategy | computer and board: the board's program | board alone | of it the model's fits and prices |
+|---|---|---|---|---|
+| Heston | 129.5 s | 46.1 s | 386.3 s | 51.4 s |
+| Bates | 2,135.2 s | 330.9 s | 659.6 s | 324.7 s |
+| LSV | 192.0 s | 34.8 s | 421.3 s | 66.0 s |
+| rough Bergomi | no such path | 16.6 s | 882.5 s | 572.3 s |
+
+Most of the rest, 280 to 315 s, is the board's processor working out the
+forwards, the European equivalents and the desk surfaces of the six names, which
+the computer does in 0.04 s. Live, with the ESP-01S fetching, an LSV cycle took
+705 and 709 s (24 November, after the close): 392 and 396 s of them the
+processor's, the other 313 s waiting for the module's 39 requests and their
+data. The other three models have not run live. With the same 313 s Heston's
+cycle would take about 670 s, but Bates' about 940 s and rough Bergomi's about
+1,170 s: longer than the strategy's 15 minutes.
+
 ## Correctness: how the results are checked
 
 Every engine is checked against a bit-accurate integer model of itself, on the
@@ -1211,11 +1271,12 @@ a free shape per expiry, which the computer fits next to the engines
                 selftest.py, pde_probe.py, pde_field_probe.py, virtual_board.py, hestonfpga/ (library),
                 data/ (saved chains and trades, a sample book)
     quartus/    project with two revisions, pins, constraints, compile notes and checklist
+    sw/         the board's own processor's programs: the strategy (docs/all_on_board.md), timing.c
     esp01s/     the ESP-01S Wi-Fi module's firmware (ESP8266_RTOS_SDK), its flashing and its tests; the
                 board's side of it is rtl/top/esp_link.v, in every bitstream
     tools/      spread.py: runs a long job with its busy threads moved from core to core
                 jitter.py: the engines' timing stability, on the board and on the computer;
-                cjobs.c, cjobs.py: its jobs in C
+                cjobs.c, cjobs.py: its jobs in C; jitter_alone.py: the same jobs on the board alone
                 correctness.py, correctness_plots.py: the figures of Correctness, their data from the board;
                 correctness_more.py, correctness_plots_more.py: the further checks (pde-more, lsv-more, rb-more)
     docs/       design.md: how everything works, register maps, what the tests cover;

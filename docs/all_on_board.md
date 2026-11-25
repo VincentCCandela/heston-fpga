@@ -100,6 +100,25 @@ came: in these chains all but SOFI's (752) and INTC's (1,976), of which it had t
 expiries. What the board's side of the table says of SOFI and INTC is therefore of a part of their chains. The program
 now keeps the 696 quotes the book can use (sw/lib/cycle.c quote_rank), whatever the order they come in.
 
+### Timing, 24 November 2026
+
+One engine's job at a time, all on the computer, on the computer and the board, and on the board alone: README *The board
+alone*, docs/timing.md (tools/jitter_alone.py, sw/timing.c). A whole cycle of each model with the current programs, on
+the same six recorded chains, now whole (tools/run_cycle.py, one run each; every number of the board's cycle is the
+computer's, about 7,900 in the four models):
+
+| | board alone | of it carry, equivalents, surface | of it the model | the same C on this computer, the engine over USB | of it carry, equivalents, surface |
+|---|---|---|---|---|---|
+| Heston | 386.3 s | 304 s | 51.4 s | 46.1 s | 0.04 s |
+| Bates | 659.6 s | 305 s | 324.7 s | 330.9 s | 0.03 s |
+| LSV | 421.3 s | 315 s | 66.0 s | 34.8 s | 0.03 s |
+| rough Bergomi | 882.5 s | 280 s | 572.3 s | 16.6 s | 0.03 s |
+
+The tables of 23 November, above and below, are of the programs before: part of two chains, the smiles' fit of then. What
+is left of a cycle (30 to 40 s) is the recorded inputs' feed over USB and the strategy's own logic. Live, an LSV cycle
+took 705 and 709 s, of them 392 and 396 s the processor's; the other models have not run live, and Bates and rough
+Bergomi, with the module's 313 s on top of their own work, would take longer than the strategy's 15 minutes.
+
 ## Phases
 
 0. **Foundations** (done): the processor in simulation and on the board, driving an engine as the host does.

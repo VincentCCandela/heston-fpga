@@ -210,8 +210,9 @@ static speed_t baud_of(long b) {
 }
 
 void bus_open(const char *spec) {
-    const char *log = getenv("BUS_TX_LOG");
+    const char *log = getenv("BUS_TX_LOG"), *limit = getenv("BUS_TIMEOUT");
     if (log && *log) tx_log = fopen(log, "wb");
+    if (limit && *limit) timeout_s = atof(limit);       /* seconds a reply may take (the simulated LSV engine's march) */
     if (!strncmp(spec, "sim:", 4)) {
         int to_sim[2], from_sim[2];
         if (pipe(to_sim) || pipe(from_sim)) die("pipe");

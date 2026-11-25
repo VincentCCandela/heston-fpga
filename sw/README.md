@@ -40,6 +40,10 @@ in the board's 512 KB (1.8 to 5.8 KB left). `tools/run_cycle.py` runs a cycle of
 of the module's records (`--records`); `tools/board_live.py` loads the board's program, starts it and prints what it
 says as the ESP-01S feeds it.
 
+**Timing**: `sw/timing.c` runs the README's timing jobs (a filter observation, a Heston, Bates and rough Bergomi solve,
+the two LSV marches) on the board alone; `tools/jitter_alone.py` builds it with the jobs' inputs, loads it and takes the
+samples (docs/timing.md *The board alone*; `--check`: its results from the bit-accurate simulators).
+
 The board's program and this computer's builds: `sw/test_marks.c` (carry, equivalents, surface) gives the same hash
 on both (23.1 s on the board, 3.7 ms here, for AMC's chain).
 

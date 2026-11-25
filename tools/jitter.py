@@ -22,6 +22,8 @@ Each job is timed in several ways:
     board, there and back  the computer's clock around the job's transfer: the inputs out, the engine, the
                            results back (what a program on the computer waits)
     board, other inputs    the job with other parameters every time: the clocks do not depend on them
+    board alone            the job on the board's own processor and engine, the computer out of it (its processor's
+                           clock-cycle counter around the job): tools/jitter_alone.py, the processor builds
     link alone             one register read there and back: what the link takes by itself
     computer               the same job on the computer, in a process of its own: in C by default
                            (tools/cjobs.c, one core, -O3 -march=native; each job checked against its float64
@@ -804,6 +806,8 @@ def stats(ns) -> dict:
 
 
 def series_name(s: dict, link: str, types: Dict[int, str]) -> str:
+    if s["where"] == "alone":
+        return "board alone" + (", the computer busy" if s["condition"] == "busy" else "")
     if s["where"] == "board":
         if s.get("clock_series"):
             return "board, engine clocks" + {"varied": ", other parameters", "busy": ", computer busy"}.get(
@@ -827,7 +831,7 @@ def fmt(x, unit: float) -> str:
 
 
 JOB_NAMES = {"pf": "filter observation", "heston": "Heston solve", "bates": "Bates solve", "rb": "rough Bergomi solve",
-             "fine": "LSV fine march", "coarse": "LSV coarse march"}
+             "rb_fit": "  of it the kernel's fit", "fine": "LSV fine march", "coarse": "LSV coarse march"}
 
 
 def job_order(k):
@@ -854,7 +858,7 @@ def summary(runs: List[dict], say=print):
     for r in runs:
         clk = r.get("board", {}).get("clk_hz", 50_000_000)
         for s in r["series"]:
-            if s["job"] == "link":
+            if s["job"] == "link" or s["where"] == "alone":
                 continue
             key = (r["build"], s["job"])
             if s["where"] == "board":
@@ -912,7 +916,53 @@ def pm(mean: float, sd: float) -> str:
 
 PARTS = (("overall", "there and back"), ("computer", "the computer's work"), ("link", "the link"),
          ("engine", "the engine"))
+ALONE_PARTS = (("overall", "the whole job"), ("processor", "its processor's work"), ("engine", "the engine"))
 LINK_NAMES = {"wifi": "Wi-Fi", "usb": "USB"}
+
+
+def alone_parts(runs: List[dict]) -> Dict[tuple, dict]:
+    """Per (build, job) and condition, the board alone (tools/jitter_alone.py): the whole job by its processor's
+    clock-cycle counter (overall), the engine (its own clock count), and the rest, the processor's work: the words made
+    and written over the on-chip bus, the results read and turned into prices.  {"overall": [ns], ...}."""
+    out: Dict[tuple, dict] = {}
+    for r in runs:
+        clk = r.get("alone", {}).get("clk_hz", 50_000_000)
+        for s in r["series"]:
+            if s["where"] != "alone":
+                continue
+            eng = [c * 1e9 / clk for c in s["cycles"]]
+            d = out.setdefault((r["build"], s["job"]), {}).setdefault(
+                s["condition"], dict(overall=[], processor=[], engine=[], label=s["label"],
+                                     bitstream=r["alone"]["bitstream"], date=r["date"][:10]))
+            d["overall"] += list(s["wall_ns"])
+            d["processor"] += [w - e for w, e in zip(s["wall_ns"], eng)]
+            d["engine"] += eng
+    return out
+
+
+def alone_table(runs: List[dict], say=print):
+    """The board alone: every job's mean and standard deviation, with its parts."""
+    alone = alone_parts(runs)
+    if not alone:
+        return
+    say("")
+    say("The board alone, its own processor (PicoRV32 with a floating-point unit, 50 MHz) in the computer's place: mean +-")
+    say("standard deviation (n - 1) of the job by the processor's clock-cycle counter, from the first word made to the last")
+    say("result had; the engine's own clock count; and the rest, the processor's work: the words made and written over the")
+    say("on-chip bus, the results read and turned into prices.  No computer and no link are in it.")
+    for cond in ("idle", "busy"):
+        rows_ = [(k, v[cond]) for k, v in sorted(alone.items(), key=lambda kv: job_order(kv[0])) if cond in v]
+        if not rows_:
+            continue
+        say("")
+        say("  the board alone" + (", every core of the computer busy" if cond == "busy" else ""))
+        say(f"  {'job':28s} {'runs':>6s}" + "".join(f" {label:>26s}" for _, label in ALONE_PARTS) + f" {'spread':>10s}")
+        for key, d in rows_:
+            def cell(v):
+                return f"{tfmt(sum(v) / len(v))} +- {tfmt(stats(v)['sd'])}" if any(v) else "-"
+            say(f"  {JOB_NAMES.get(key[1], key[1]):28s} {len(d['overall']):>6,d}" + "".join(
+                f" {cell(d[p]):>26s}" for p, _ in ALONE_PARTS)
+                + f" {tfmt(max(d['overall']) - min(d['overall'])):>10s}")
 
 
 def board_parts(runs: List[dict]) -> Dict[tuple, dict]:
@@ -944,7 +994,7 @@ def sd_table(runs: List[dict], say=print):
     for r in runs:
         clk = r.get("board", {}).get("clk_hz", 50_000_000)
         for s in r["series"]:
-            if s["job"] == "link":
+            if s["job"] == "link" or s["where"] == "alone":
                 continue
             key = (r["build"], s["job"])
             if s["where"] == "board":
@@ -970,6 +1020,7 @@ def sd_table(runs: List[dict], say=print):
             for key, d in rows_:
                 say(f"  {JOB_NAMES.get(key[1], key[1]):20s}" + "".join(
                     f" {pm(sum(d[p]) / len(d[p]), stats(d[p])['sd']):>24s}" for p, _ in PARTS))
+    alone_table(runs, say)
     say("")
     say("Standard deviation of the run times: mean +- standard deviation of all runs (the sample's, n - 1).  The")
     say("board's engine: its clock count, the same in every run of a job, so 0; the computer alone, per condition.")
@@ -1010,7 +1061,7 @@ def over_board_table(runs: List[dict], say=print):
     for r in runs:
         clk = r.get("board", {}).get("clk_hz", 50_000_000)
         for s in r["series"]:
-            if s["job"] == "link":
+            if s["job"] == "link" or s["where"] == "alone":
                 continue
             key = (r["build"], s["job"])
             if s["where"] == "board":
@@ -1066,13 +1117,13 @@ COND_NAMES = {"default": "quiet", "tuned": "quiet, pinned to a P-core at real-ti
 
 
 def summary_rows(runs: List[dict]) -> List[dict]:
-    """One row per job and place: the board (all its runs of the job) and the computer under each condition, in C
-    and in numpy: runs, mean, standard deviation (n - 1), min, median, p99, max, all in seconds."""
+    """One row per job and place: the board (all its runs of the job), the board alone and the computer under each
+    condition, in C and in numpy: runs, mean, standard deviation (n - 1), min, median, p99, max, all in seconds."""
     board, comp, labels = {}, {}, {}
     for r in runs:
         clk = r.get("board", {}).get("clk_hz", 50_000_000)
         for s in r["series"]:
-            if s["job"] == "link":
+            if s["job"] == "link" or s["where"] == "alone":
                 continue
             key = (r["build"], s["job"])
             if s["where"] == "board":
@@ -1082,15 +1133,16 @@ def summary_rows(runs: List[dict]) -> List[dict]:
                 comp.setdefault(key, {})[(s.get("impl", "numpy"), s["condition"])] = s["wall_ns"]
                 labels.setdefault(key, s.get("label", ""))
     parts = board_parts(runs)
+    alone = alone_parts(runs)
     rows = []
 
-    def row(key, where, impl, cond, v, part="overall"):
+    def row(key, where, impl, cond, v, part="overall", label=None):
         st = stats(v)
-        rows.append(dict(job=JOB_NAMES.get(key[1], key[1]), build=key[0], label=labels.get(key, ""), where=where,
-                         implementation=impl, condition=cond, part=part, runs=st["n"], mean_s=st["mean"] / 1e9,
-                         sd_s=st["sd"] / 1e9, min_s=st["min"] / 1e9, median_s=st["p50"] / 1e9,
+        rows.append(dict(job=JOB_NAMES.get(key[1], key[1]).strip(), build=key[0], label=label or labels.get(key, ""),
+                         where=where, implementation=impl, condition=cond, part=part, runs=st["n"],
+                         mean_s=st["mean"] / 1e9, sd_s=st["sd"] / 1e9, min_s=st["min"] / 1e9, median_s=st["p50"] / 1e9,
                          p99_s=(pct(sorted(v), 99) / 1e9) if st["n"] >= 100 else None, max_s=st["max"] / 1e9))
-    for key in sorted(set(board) | set(comp), key=job_order):
+    for key in sorted(set(board) | set(comp) | set(alone), key=job_order):
         for cond in ("idle", "busy"):
             d = parts.get(key, {}).get(cond)
             if d:
@@ -1098,6 +1150,12 @@ def summary_rows(runs: List[dict]) -> List[dict]:
                     row(key, "board", f"FPGA engine over {d['link_name']}", cond, d[p], p)
         if key in board:
             row(key, "board", "FPGA engine", "any", board[key], "engine, every run")
+        for cond in ("idle", "busy"):
+            d = alone.get(key, {}).get(cond)
+            if d:
+                for p, _ in ALONE_PARTS:
+                    if any(d[p]):
+                        row(key, "board alone", "the board's processor and engine", cond, d[p], p, d["label"])
         for impl in ("c", "numpy"):
             for c in CONDITIONS:
                 v = comp.get(key, {}).get((impl, c))
@@ -1123,7 +1181,7 @@ def write_markdown(runs: List[dict], path: str):
     board's jobs there and back over its link with their parts (the computer's work, the link, the engine), and the
     computer alone."""
     rows = summary_rows(runs)
-    jobs = list(dict.fromkeys(r["job"] for r in rows))
+    jobs = list(dict.fromkeys(r["job"] for r in rows if r["where"] != "board alone"))
     link = next((r["implementation"].split(" over ")[-1] for r in rows
                  if r["where"] == "board" and " over " in r["implementation"]), "its link")
     days = sorted({r_["date"][:10] for r_ in runs if r_.get("board", {}).get("link")})
@@ -1148,6 +1206,10 @@ def write_markdown(runs: List[dict], path: str):
 
     def board(job, cond, part):
         return next((r for r in rows if r["job"] == job and r["where"] == "board" and r["condition"] == cond
+                     and r["part"] == part), None)
+
+    def alone(job, cond, part):
+        return next((r for r in rows if r["job"] == job and r["where"] == "board alone" and r["condition"] == cond
                      and r["part"] == part), None)
 
     L = ["# Timing: the board against the computer", "",
@@ -1181,7 +1243,46 @@ def write_markdown(runs: List[dict], path: str):
         cells += [pmc(get(job, "computer", "C", "busy")), pmc(get(job, "computer", "C", "reserved_busy"))]
         L.append(f"| {job} | " + " | ".join(cells) + " |")
     L.append("")
+    alone_jobs = list(dict.fromkeys(r["job"] for r in rows if r["where"] == "board alone"))
+    if alone_jobs:
+        days_ = sorted({r_["date"][:10] for r_ in runs if r_.get("alone")})
+        L += ["## The board alone", "",
+              f"The same jobs with neither the computer nor the link in them ({', '.join(days_)}; "
+              "`tools/jitter_alone.py`, `sw/timing.c`): the board's own processor (a 50 MHz RISC-V with a floating-point "
+              "unit, [all_on_board.md](all_on_board.md)) makes the job's words, drives the engine on the on-chip register "
+              "bus, reads the results and turns them into prices. **The board alone**: its processor's clock-cycle "
+              "counter, from the first word made to the last result had; **the engine**: its own count, as above; **its "
+              "processor's work**: the rest. The computer only loads and starts the program and reads the samples out "
+              "once every run is done.", "",
+              "| job | board alone | its processor's work | the engine | computer and board, there and back | computer "
+              "alone (C), unloaded |", "|---|---|---|---|---|---|"]
+        for job in alone_jobs:
+            cells = [pmc(alone(job, "idle", p), 5 if p == "engine" else 4) for p, _ in ALONE_PARTS]
+            cells += [pmc(board(job, "idle", "overall")), pmc(get(job, "computer", "C", "default"))]
+            L.append(f"| {job} | " + " | ".join(cells) + " |")
+        if any(r["where"] == "board alone" and r["condition"] == "busy" for r in rows):
+            L += ["", "With every core of the computer busy:", "",
+                  "| job | board alone, the computer idle | every core of the computer busy | computer and board, every core "
+                  "busy | computer alone (C), every core busy |", "|---|---|---|---|---|"]
+            for job in alone_jobs:
+                cells = [pmc(alone(job, c, "overall")) for c in ("idle", "busy")]
+                cells += [pmc(board(job, "busy", "overall")), pmc(get(job, "computer", "C", "busy"))]
+                L.append(f"| {job} | " + " | ".join(cells) + " |")
+        fit, whole = alone("of it the kernel's fit", "idle", "overall"), alone("rough Bergomi solve", "idle", "overall")
+        L += ["", "What differs from the jobs above:", "",
+              "- **filter observation**: the filter of the Heston processor build, 4 x 1024 particles (the Bates processor "
+              "build has no filter; the other columns are its 2 x 1024, the engine's time the same: its lanes run side by "
+              "side).",
+              "- **rough Bergomi solve**: the processor fits the kernel's exponentials for every solve"
+              + (f" ({100.0 * fit['mean_s'] / whole['mean_s']:.0f} % of its time)" if fit and whole else "")
+              + ", on fewer samples than the computer (`sw/lib/rb.c`), and inverts the quotes' implied vols. The computer "
+              "alone's column is the simulation only, without the fit and the vols, which the two others have.",
+              "- **LSV marches**: the processor makes and writes every word of the march each time (over the link they "
+              "were on the board already: only the start went out), from the smiles' raw SVI: its surface has no "
+              "correction, so the engine has no correction pieces to walk (2,250 and 3,942 clocks fewer). Its engine is the "
+              "forward-only one (`lsv/quartus/lsv_soc_c5g`), whose forward marches take the full one's clocks.", ""]
     names = dict(PARTS)
+    anames = dict(ALONE_PARTS)
     for impl, title in (("C", "Every condition: the computer in C"),
                         ("numpy", "Every condition: the computer in Python and numpy (the float64 models; measured "
                                   "earlier the same day, with other programs open)")):
@@ -1193,11 +1294,16 @@ def write_markdown(runs: List[dict], path: str):
         for job in jobs:
             sel = [r for r in rows if r["job"] == job and r["where"] == "board" and r["part"] != "engine, every run"
                    and (r["condition"] == "idle" or r["part"] == "overall")]
+            sel += [r for r in rows if r["job"] == job and r["where"] == "board alone"
+                    and (r["condition"] == "idle" or r["part"] == "overall")]
             sel += [r for r in rows if r["job"] == job and r["where"] == "computer" and r["implementation"] == impl]
             for k, r in enumerate(sel):
                 if r["where"] == "board":
                     where = (f"board over {link}, " + ("the computer idle" if r["condition"] == "idle" else
                                                         "every core of the computer busy") + f": {names[r['part']]}")
+                elif r["where"] == "board alone":
+                    where = "board alone" + ("" if r["condition"] == "idle" else
+                                             ", every core of the computer busy") + f": {anames[r['part']]}"
                 else:
                     where = f"computer, {COND_NAMES[r['condition']]}"
                 d = 5 if r["part"] == "engine" else 4
@@ -1223,6 +1329,7 @@ def report(runs: List[dict], say=print, network: bool = False):
     """summary(), then every series of every job; network: the board's jobs there and back through the link and
     the link alone as well (the computer's clock around the transfer: the link, the network and the computer's own
     work are in those)."""
+    runs = sorted(runs, key=lambda r: bool(r.get("alone")))        # the board alone after the others
     runs_ = [r for r in runs if r.get("build") != "pauses"]
     summary(runs_, say)
     sd_table(runs_, say)
@@ -1308,7 +1415,7 @@ def plot(runs: List[dict], path: str, network: bool = False, impl: Optional[str]
     for r in runs:
         for s in r["series"]:
             k = (r["build"], s["job"])
-            if s["job"] != "link" and k not in keys:
+            if s["job"] != "link" and s["where"] != "alone" and k not in keys:
                 keys.append(k)
     keys.sort(key=job_order)
     if impl is None:
@@ -1331,7 +1438,7 @@ def plot(runs: List[dict], path: str, network: bool = False, impl: Optional[str]
             link = {"wifi": "Wi-Fi", "usb": "USB"}.get(r.get("board", {}).get("link", ""), "")
             clk = r.get("board", {}).get("clk_hz", 50_000_000)
             for s in r["series"]:
-                if s["job"] != k[1] or s["condition"] == "varied":
+                if s["job"] != k[1] or s["condition"] == "varied" or s["where"] == "alone":
                     continue
                 if s["where"] == "computer" and s.get("impl", "numpy") != impl:
                     continue

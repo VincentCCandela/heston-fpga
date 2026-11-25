@@ -3,6 +3,7 @@ Timing stability: the models on the board and on the computer alone
 
     python3 tools/jitter.py --port /dev/ttyUSB0 --no-cpu     the board over USB (SW0 down), each build in turn, 23 November 2026
     python3 tools/jitter.py --no-board --build all           the computer, in C, 22 November 2026
+    python3 tools/jitter_alone.py --build BUILD --program    the board alone, each processor build in turn, 24 November 2026
     python3 tools/jitter.py --report jitter_runs --network --plot docs/jitter.png     this report and its picture
 
 The samples behind every number are in jitter_runs/, one JSON file per run: every run's time, the engines'
@@ -27,6 +28,18 @@ runs with other parameters every time (random Heston, jump, rough Bergomi and LS
 and runs while every core of the computer was busy.  These runs over USB replace the board's runs over Wi-Fi
 of 22 November: USB is faster and steadier (one filter observation there and back: 2.0 ms at the median
 against 8.4 ms over Wi-Fi), and the engines' clock counts are the same either way.
+
+The board alone.  The same jobs with neither the computer nor the link in them, on the processor builds of the
+experiment docs/all_on_board.md (heston_soc_c5g for the filter, bates_soc_c5g, rbergomi_soc_c5g, lsv_soc_c5g): the
+board's own processor, a PicoRV32 at 50 MHz with a floating-point unit, makes a job's words, starts the engine on the
+on-chip register bus, reads the results and turns them into prices (sw/timing.c), timed by its clock-cycle counter
+from the first word made to the last result had.  Five runs first, then the timed ones, every sample in the board's
+memory until all are done; the computer loads and starts the program and reads the samples out.  The results, hashed
+every run, never differ, and are to the bit those of the computer's clients on the bit-accurate models for the filter,
+the Heston and Bates solves (the same digests as over USB above) and the LSV marches (from the smiles' raw SVI);
+rough Bergomi's, whose kernel fit is the board's lighter one, those of the same C on the simulator.  The engines'
+clock counts: the same as over USB (4 155 for the 4 x 1024 filter), the LSV marches' 2 250 and 3 942 fewer (4 674 752
+and 7 842 551, the simulator's counts as well: raw SVI smiles have no correction pieces to walk).
 
 
 The computer alone, in C (tools/cjobs.c).  Each job written for one core, operation for operation as its
@@ -106,6 +119,21 @@ own clock count.  'idle': the computer driving the board did nothing else; 'busy
   rough Bergomi solve          176.9 +- 22.7 ms         141.8 +- 22.6 ms         29.3 +- 0.751 ms           5.8753 +- 0 ms
   LSV fine march               113.5 +- 3.03 ms         14.66 +- 2.89 ms        5.288 +- 0.799 ms            93.54 +- 0 ms
   LSV coarse march             187.6 +- 3.78 ms         24.35 +- 3.75 ms        6.313 +- 0.542 ms           156.93 +- 0 ms
+
+The board alone, its own processor (PicoRV32 with a floating-point unit, 50 MHz) in the computer's place: mean +-
+standard deviation (n - 1) of the job by the processor's clock-cycle counter, from the first word made to the last
+result had; the engine's own clock count; and the rest, the processor's work: the words made and written over the
+on-chip bus, the results read and turned into prices.  No computer and no link are in it.
+
+  the board alone
+  job                            runs              the whole job       its processor's work                 the engine     spread
+  filter observation            3,000        208.3 us +- 1.77 us        125.2 us +- 1.77 us            83.1 us +- 0 us   34.98 us
+  Heston solve                    300       36.7 ms +- 0.9311 us      1.652 ms +- 0.9311 us           35.05 ms +- 0 us   16.12 us
+  Bates solve                     150         102 ms +- 1.486 us       1.955 ms +- 1.486 us             100 ms +- 0 us    18.2 us
+  rough Bergomi solve             100       1.487 s +- 0.3672 us       1.481 s +- 0.3672 us           5.875 ms +- 0 us    3.64 us
+    of it the kernel's fit        100       1.021 s +- 0.6256 us       1.021 s +- 0.6256 us                          -    6.24 us
+  LSV fine march                  200       100.7 ms +- 1.942 us        7.17 ms +- 1.942 us            93.5 ms +- 0 us   27.98 us
+  LSV coarse march                150       168.6 ms +- 2.922 us       11.73 ms +- 2.922 us           156.9 ms +- 0 us    36.3 us
 
 Standard deviation of the run times: mean +- standard deviation of all runs (the sample's, n - 1).  The
 board's engine: its clock count, the same in every run of a job, so 0; the computer alone, per condition.
@@ -192,6 +220,7 @@ bates / pf: one particle-filter observation (2048 particles)   (times in us)
                                                4,151 clocks every run
   board, there and back (USB), computer busy     1500    1,747    3,078    5,039    6,170    7,597    8,136    2.005    2.643    257
                                                of it the link: median 2,141, p99 5,073, longest 6,986; the computer's own work: median 950.2, p99 1,310, longest 4,801; 65 bytes out, 17 back
+  board alone                                    3000    203.7    208.2    208.8    214.4    224.6    238.7    1.029    1.146      0
 
 bates / heston: one Heston solve of the short-dated sample chain (6 expiries, 50 steps, 55 quotes, short grid)   (times in ms)
                                                     n      min      p50      p90      p99    p99.9      max  p99/p50  max/p50  >1.5x
@@ -227,6 +256,8 @@ bates / heston: one Heston solve of the short-dated sample chain (6 expiries, 50
                                                1,752,617 clocks every run; the same results every run
   board, there and back (USB), computer busy      150    42.11    42.95    43.25    46.22        -    46.54    1.076    1.084      0
                                                the same results every run; of it the link: median 6.18, p99 8.895, longest 9.747; the computer's own work: median 1.724, p99 3.863, longest 4.992; 88 bytes out, 449 back
+  board alone                                     300    36.69     36.7     36.7     36.7        -     36.7    1.000    1.000      0
+                                               the same results every run
 
 bates / bates: one Bates solve of the short-dated sample chain (6 expiries, 50 steps, 55 quotes, short grid)   (times in ms)
                                                     n      min      p50      p90      p99    p99.9      max  p99/p50  max/p50  >1.5x
@@ -262,6 +293,8 @@ bates / bates: one Bates solve of the short-dated sample chain (6 expiries, 50 s
                                                5,002,125 clocks every run; the same results every run
   board, there and back (USB), computer busy       75    107.3    107.9    108.5        -        -    110.3      nan    1.023      0
                                                the same results every run; of it the link: median 6.007, p99 8.143, longest 8.634; the computer's own work: median 1.968, p99 2.436, longest 2.811; 88 bytes out, 449 back
+  board alone                                     150      102      102      102      102        -      102    1.000    1.000      0
+                                               the same results every run
 
 bates / link: one register read there and back   (times in us)
                                                     n      min      p50      p90      p99    p99.9      max  p99/p50  max/p50  >1.5x
@@ -302,6 +335,13 @@ rbergomi / rb: one rough Bergomi calibration solve of the short-dated sample cha
                                                293,766 clocks every run; the same results every run
   board, there and back (USB), computer busy      150    136.7    172.6    207.5    221.4        -    226.7    1.282    1.313      0
                                                the same results every run; of it the link: median 29.13, p99 32.08, longest 33.14; the computer's own work: median 138, p99 184.9, longest 191.3; 1,440 bytes out, 1,661 back
+  board alone                                     100    1,487    1,487    1,487    1,487        -    1,487    1.000    1.000      0
+                                               the same results every run
+
+rbergomi / rb_fit: of it the fit of the kernel's exponentials   (times in ms)
+                                                    n      min      p50      p90      p99    p99.9      max  p99/p50  max/p50  >1.5x
+  board alone                                     100    1,021    1,021    1,021    1,021        -    1,021    1.000    1.000      0
+                                               the same results every run
 
 rbergomi / link: one register read there and back   (times in us)
                                                     n      min      p50      p90      p99    p99.9      max  p99/p50  max/p50  >1.5x
@@ -342,6 +382,8 @@ lsv / fine: the fine LSV march of BTC 11 Oct (120 steps, 6 expiries, 184 quotes,
                                                4,677,002 clocks every run; the same results every run
   board, there and back (USB), computer busy      100    104.5    113.6    116.6    121.3        -    123.6    1.067    1.088      0
                                                the same results every run; of it the link: median 5.097, p99 7.732, longest 7.753; the computer's own work: median 14.55, p99 22.55, longest 25.38; 31 bytes out, 801 back
+  board alone                                     200    100.6    100.7    100.7    100.7        -    100.7    1.000    1.000      0
+                                               the same results every run
 
 lsv / coarse: the coarse LSV march of BTC 11 Oct (200 steps, 5 expiries, 249 quotes, coarse grid)   (times in ms)
                                                     n      min      p50      p90      p99    p99.9      max  p99/p50  max/p50  >1.5x
@@ -377,6 +419,8 @@ lsv / coarse: the coarse LSV march of BTC 11 Oct (200 steps, 5 expiries, 249 quo
                                                7,846,493 clocks every run; the same results every run
   board, there and back (USB), computer busy       75    178.3    187.9      192        -        -    195.8      nan    1.042      0
                                                the same results every run; of it the link: median 6.235, p99 8.948, longest 9.074; the computer's own work: median 24.8, p99 32.1, longest 32.25; 31 bytes out, 1,061 back
+  board alone                                     150    168.5    168.6    168.6    168.6        -    168.6    1.000    1.000      0
+                                               the same results every run
 
 lsv / link: one register read there and back   (times in us)
                                                     n      min      p50      p90      p99    p99.9      max  p99/p50  max/p50  >1.5x

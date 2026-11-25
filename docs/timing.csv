@@ -8,6 +8,9 @@ filter observation,bates,board,FPGA engine over USB,busy,computer,1500,0.0009586
 filter observation,bates,board,FPGA engine over USB,busy,link,1500,0.00257424042,0.00087135549,0.000963391,0.0021410985,0.00507277306,0.00698576
 filter observation,bates,board,FPGA engine over USB,busy,engine,1500,8.302e-05,0,8.302e-05,8.302e-05,8.302e-05,8.302e-05
 filter observation,bates,board,FPGA engine,any,"engine, every run",4500,8.302e-05,0,8.302e-05,8.302e-05,8.302e-05,8.302e-05
+filter observation,bates,board alone,the board's processor and engine,idle,overall,3000,0.000208342793,1.7695847e-06,0.0002037,0.00020824,0.00021438,0.00023868
+filter observation,bates,board alone,the board's processor and engine,idle,processor,3000,0.000125242793,1.7695847e-06,0.0001206,0.00012514,0.00013128,0.00015558
+filter observation,bates,board alone,the board's processor and engine,idle,engine,3000,8.31e-05,0,8.31e-05,8.31e-05,8.31e-05,8.31e-05
 filter observation,bates,computer,C,default,overall,17867,6.51408557e-05,4.25867385e-05,3.627e-05,3.7632e-05,0.00016753036,0.000268014
 filter observation,bates,computer,C,tuned,overall,18514,7.5068076e-05,4.57789255e-05,3.6152e-05,3.78e-05,0.00017042436,0.000217548
 filter observation,bates,computer,C,busy,overall,15299,0.000104614931,2.50228468e-05,5.2087e-05,0.000105609,0.00015779508,0.001570857
@@ -28,6 +31,9 @@ Heston solve,bates,board,FPGA engine over USB,busy,computer,150,0.00177624565,0.
 Heston solve,bates,board,FPGA engine over USB,busy,link,150,0.00625343895,0.000529458119,0.005551797,0.00618009,0.00889503125,0.009747331
 Heston solve,bates,board,FPGA engine over USB,busy,engine,150,0.03505234,0,0.03505234,0.03505234,0.03505234,0.03505234
 Heston solve,bates,board,FPGA engine,any,"engine, every run",490,0.03505234,0,0.03505234,0.03505234,0.03505234,0.03505234
+Heston solve,bates,board alone,the board's processor and engine,idle,overall,300,0.0367043645,9.31072375e-07,0.0366883,0.03670442,0.03670442,0.03670442
+Heston solve,bates,board alone,the board's processor and engine,idle,processor,300,0.00165202453,9.31072375e-07,0.00163596,0.00165208,0.00165208,0.00165208
+Heston solve,bates,board alone,the board's processor and engine,idle,engine,300,0.03505234,0,0.03505234,0.03505234,0.03505234,0.03505234
 Heston solve,bates,computer,C,default,overall,5567,0.00250079695,0.000105033843,0.002223927,0.002508887,0.00260605492,0.004574488
 Heston solve,bates,computer,C,tuned,overall,6063,0.00229458957,6.51060505e-05,0.002234936,0.00226926,0.00252730282,0.002624883
 Heston solve,bates,computer,C,busy,overall,746,0.0219510326,0.0100474281,0.010515809,0.014738072,0.039502763,0.040542439
@@ -48,6 +54,9 @@ Bates solve,bates,board,FPGA engine over USB,busy,computer,75,0.00191658692,0.00
 Bates solve,bates,board,FPGA engine over USB,busy,link,75,0.00608732192,0.000496480387,0.00555334,0.006006904,,0.008634093
 Bates solve,bates,board,FPGA engine over USB,busy,engine,75,0.1000425,0,0.1000425,0.1000425,,0.1000425
 Bates solve,bates,board,FPGA engine,any,"engine, every run",255,0.1000425,0,0.1000425,0.1000425,0.1000425,0.1000425
+Bates solve,bates,board alone,the board's processor and engine,idle,overall,150,0.101997519,1.48602378e-06,0.10197944,0.10199764,0.10199764,0.10199764
+Bates solve,bates,board alone,the board's processor and engine,idle,processor,150,0.00195501867,1.48602378e-06,0.00193694,0.00195514,0.00195514,0.00195514
+Bates solve,bates,board alone,the board's processor and engine,idle,engine,150,0.1000425,0,0.1000425,0.1000425,0.1000425,0.1000425
 Bates solve,bates,computer,C,default,overall,1408,0.0122781845,0.000213989708,0.01196706,0.0123045965,0.0123995457,0.019356987
 Bates solve,bates,computer,C,tuned,overall,1411,0.0123062815,9.46471285e-05,0.012022992,0.012335895,0.0124479637,0.01248653
 Bates solve,bates,computer,C,busy,overall,156,0.109965496,0.024088709,0.085519123,0.093913593,0.15574898,0.159494329
@@ -68,6 +77,9 @@ rough Bergomi solve,rbergomi,board,FPGA engine over USB,busy,computer,150,0.1417
 rough Bergomi solve,rbergomi,board,FPGA engine over USB,busy,link,150,0.0292957839,0.000751233875,0.028611207,0.0291278265,0.0320809497,0.033141202
 rough Bergomi solve,rbergomi,board,FPGA engine over USB,busy,engine,150,0.00587532,0,0.00587532,0.00587532,0.00587532,0.00587532
 rough Bergomi solve,rbergomi,board,FPGA engine,any,"engine, every run",480,0.00587532,0,0.00587532,0.00587532,0.00587532,0.00587532
+rough Bergomi solve,rbergomi,board alone,the board's processor and engine,idle,overall,100,1.48707716,3.67175185e-07,1.48707356,1.4870772,1.4870772,1.4870772
+rough Bergomi solve,rbergomi,board alone,the board's processor and engine,idle,processor,100,1.48120184,3.67175185e-07,1.48119824,1.48120188,1.48120188,1.48120188
+rough Bergomi solve,rbergomi,board alone,the board's processor and engine,idle,engine,100,0.00587532,0,0.00587532,0.00587532,0.00587532,0.00587532
 rough Bergomi solve,rbergomi,computer,C,default,overall,895,0.0193711307,0.000108657303,0.019297142,0.019361256,0.0194741695,0.022464403
 rough Bergomi solve,rbergomi,computer,C,tuned,overall,899,0.0193401608,3.73701308e-05,0.019256313,0.019335906,0.0194430691,0.019735876
 rough Bergomi solve,rbergomi,computer,C,busy,overall,56,0.309249784,0.0479210577,0.228010342,0.328489286,,0.373632223
@@ -79,6 +91,8 @@ rough Bergomi solve,rbergomi,computer,numpy,busy,overall,75,3.02283271,0.1256570
 rough Bergomi solve,rbergomi,computer,numpy,blas1_busy,overall,75,3.00954603,0.131742604,2.80477115,2.974772,,3.40494694
 rough Bergomi solve,rbergomi,computer,numpy,tuned_busy,overall,75,1.32843685,0.0918036809,1.0807283,1.34865452,,1.47556696
 rough Bergomi solve,rbergomi,computer,numpy,reserved_busy,overall,75,0.894710142,0.0359427274,0.775453884,0.89967098,,0.965443207
+of it the kernel's fit,rbergomi,board alone,the board's processor and engine,idle,overall,100,1.02070017,6.25639261e-07,1.020694,1.02070024,1.02070024,1.02070024
+of it the kernel's fit,rbergomi,board alone,the board's processor and engine,idle,processor,100,1.02070017,6.25639261e-07,1.020694,1.02070024,1.02070024,1.02070024
 LSV fine march,lsv,board,FPGA engine over USB,idle,overall,200,0.0989077832,7.2834824e-05,0.098692872,0.0989101555,0.0991015437,0.099153757
 LSV fine march,lsv,board,FPGA engine over USB,idle,computer,200,0.00048923586,4.58648035e-05,0.000435228,0.000473729,0.0006611212,0.000718299
 LSV fine march,lsv,board,FPGA engine over USB,idle,link,200,0.00487850736,8.46943928e-05,0.004553462,0.004880611,0.00507964825,0.005147746
@@ -88,6 +102,9 @@ LSV fine march,lsv,board,FPGA engine over USB,busy,computer,100,0.0146606462,0.0
 LSV fine march,lsv,board,FPGA engine over USB,busy,link,100,0.00528837616,0.000799495468,0.00438914,0.00509707,0.00773165102,0.007753037
 LSV fine march,lsv,board,FPGA engine over USB,busy,engine,100,0.09354004,0,0.09354004,0.09354004,0.09354004,0.09354004
 LSV fine march,lsv,board,FPGA engine,any,"engine, every run",330,0.09354004,0,0.09354004,0.09354004,0.09354004,0.09354004
+LSV fine march,lsv,board alone,the board's processor and engine,idle,overall,200,0.100665525,1.94224807e-06,0.1006382,0.10066566,0.10066566,0.10066618
+LSV fine march,lsv,board alone,the board's processor and engine,idle,processor,200,0.0071704853,1.94224807e-06,0.00714316,0.00717062,0.00717062,0.00717114
+LSV fine march,lsv,board alone,the board's processor and engine,idle,engine,200,0.09349504,0,0.09349504,0.09349504,0.09349504,0.09349504
 LSV fine march,lsv,computer,C,default,overall,1432,0.0120653278,8.35437344e-05,0.011909573,0.012063284,0.0121969223,0.014512089
 LSV fine march,lsv,computer,C,tuned,overall,1452,0.0119485467,5.33713671e-05,0.011802206,0.011945176,0.012089357,0.012300537
 LSV fine march,lsv,computer,C,busy,overall,196,0.0876282554,0.0326119935,0.046511221,0.06696116,0.144920207,0.152719257
@@ -108,6 +125,9 @@ LSV coarse march,lsv,board,FPGA engine over USB,busy,computer,75,0.0243486199,0.
 LSV coarse march,lsv,board,FPGA engine over USB,busy,link,75,0.00631302669,0.000542023441,0.005697317,0.006235366,,0.009073878
 LSV coarse march,lsv,board,FPGA engine over USB,busy,engine,75,0.15692986,0,0.15692986,0.15692986,,0.15692986
 LSV coarse march,lsv,board,FPGA engine,any,"engine, every run",255,0.15692986,0,0.15692986,0.15692986,0.15692986,0.15692986
+LSV coarse march,lsv,board alone,the board's processor and engine,idle,overall,150,0.168577385,2.92201818e-06,0.16854184,0.16857762,0.16857762,0.16857814
+LSV coarse march,lsv,board alone,the board's processor and engine,idle,processor,150,0.0117263649,2.92201818e-06,0.01169082,0.0117266,0.0117266,0.01172712
+LSV coarse march,lsv,board alone,the board's processor and engine,idle,engine,150,0.15685102,0,0.15685102,0.15685102,0.15685102,0.15685102
 LSV coarse march,lsv,computer,C,default,overall,889,0.0195080687,0.000180762242,0.019294532,0.019504694,0.0196605726,0.024458387
 LSV coarse march,lsv,computer,C,tuned,overall,893,0.0194537416,8.82087007e-05,0.019241664,0.01945038,0.0196315782,0.020424338
 LSV coarse march,lsv,computer,C,busy,overall,105,0.165411834,0.0622228441,0.10725727,0.114891104,0.247451964,0.253545492
