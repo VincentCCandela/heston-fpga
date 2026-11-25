@@ -11,6 +11,7 @@
  *     on and off twice a second   joining the network
  *     two flashes, a pause        the network refuses the password
  *     three flashes, a pause      no settings (esp01s/scripts/flash.py --ssid)
+ * As the board's fetcher (fetch=1) it never lights it: RUN_n stays high.
  */
 #include <stdlib.h>
 #include <string.h>
@@ -236,5 +237,7 @@ void app_main(void)
     }
     fetch_start(&cfg);                    /* with fetch=1: the board's inputs */
     status_start(cfg.fetch);
-    xTaskCreate(indicator_task, "led", 1536, NULL, 2, NULL);
+    if (!cfg.fetch) {                     /* the fetcher runs dark (its state is on the status page) */
+        xTaskCreate(indicator_task, "led", 1536, NULL, 2, NULL);
+    }
 }

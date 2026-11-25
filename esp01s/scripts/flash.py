@@ -22,7 +22,8 @@ repository's, with the ESP-01S link: rtl/top/esp_link.v):
   2. Run this.  It finds the C5G's FT232R by itself (or give --port).
   3. Flip SW1 down: the module restarts with what was written.
 
-Either way its blue LED then says how Wi-Fi is doing (esp01s/README.md).
+Either way its blue LED then says how Wi-Fi is doing (esp01s/README.md); as the
+board's fetcher (--fetch) it stays off.
 With any other 3.3 V USB-serial adapter: hold GPIO0 low while the module
 powers up, then run this with --port; one that wires DTR and RTS to GPIO0
 and RST does that by itself with --before default_reset.
@@ -278,7 +279,7 @@ def main():
                FT232R: "Now flip SW1 down: the module restarts with what was written."}.get(
                    kind, "Now restart the module normally (GPIO0 high).")
         print(f"done.  {nxt}\n"
-              "Its blue LED then flashes briefly every 2 s once it is on the network (esp01s/README.md), and\n"
+              "Its blue LED then flashes briefly every 2 s once it is on the network (the board's fetcher keeps it off), and\n"
               f"  curl http://{args.host}.local/        shows its status page" +
               ("\nThe board is reached once the module is wired to the C5G (docs/pin_layouts.html, ESP-01S)."
                if kind == CH340 else

@@ -5,6 +5,8 @@
 # FPU_NARROW, CPU_DIV; the program built with sw/build.py --lite): the WITH_SOC macro, its sources, its SRAM's pins.
 # ---------------------------------------------------------------------------
 set_parameter -name FWD_ONLY 1
+# the fitter's seed: 2 gives 0.47 ns of setup slack and 0.07 ns of hold, 1 gives 0.43 and 0.02, 3 misses by 0.27
+set_global_assignment -name SEED 2
 # ---------------------------------------------------------------------------
 # LSV engine (the desk surface's marks by a local-stochastic-volatility march),
 # Terasic Cyclone V GX Starter Kit (C5G).  Revision lsv_c5g

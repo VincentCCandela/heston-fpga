@@ -135,6 +135,8 @@ shared with the Arduino header or the 7-segment displays.
 | LEDG7 | the module asked the FPGA to pause (stretched to 80 ms so that a short one shows) |
 | LEDR1 | the C5G is restarting the module |
 
+The bitstreams with the board's own processor (`*_soc_c5g`, *The board's fetcher*) light none of them.
+
 Any change of SW0 or SW1 resets the engines, so that no half-received
 command carries over from one link to the other. While SW1 is up the
 UART-to-USB socket belongs to the module, not to the board.
@@ -260,6 +262,8 @@ Flip **SW0 up**. The module's blue LED (and LEDG5) says how it is doing:
 | two flashes, a pause | the network refuses the password |
 | three flashes, a pause | no settings: `flash.py --ssid` |
 
+(As the board's fetcher the module keeps its LED off: its status page says the same.)
+
 Then, from any computer on the network:
 
     curl http://hft-c5g.local/                          # the module's status page and log
@@ -318,6 +322,9 @@ feed refused requests from here on 23 November.
 
 - **Its status page** is at the module's address, `http://<address>/` (its log says it; there is no mDNS name in this
   mode): what it is doing, the market, the requests, the memory. `/fetch` asks for a cycle at once.
+- **No lights.** The module's blue LED stays off in this mode, and the bitstreams with the processor light none of the
+  board's 18. What is left is wired to the supplies and the USB chips: the two power LEDs (D5, D6), the USB-Blaster's
+  (D7) and the UART's two (D8, D9), which flicker while the computer reads.
 - **Keeping the processor in step** (`main/credit.c`, `sw/plat_board.c`): the processor tells the module how many bytes
   it has read ('K', an absolute count, every half window and every second while it waits for a cycle; 'S' as its program
   starts), and the module never has more on the way than the processor has room for. Each side may restart: the module
@@ -532,7 +539,7 @@ Not tried yet: KEY0 and KEY1, the log through the pass-through, a long
   takes some CH340 adapters. Ubuntu 24.04's only claims them behind a braille
   display's own hub, so it should not happen; if it does,
   `sudo apt remove brltty` (unless you use a braille display).
-- **The LED stays dark** after SW1 goes down: no firmware running. Flash
+- **The LED stays dark** after SW1 goes down (not the fetcher's, which is always dark): no firmware running. Flash
   again; watch the log (above).
 - **It keeps restarting** (the status page says "brownout", or the log
   restarts): the supply sags when it transmits. The capacitor, shorter power

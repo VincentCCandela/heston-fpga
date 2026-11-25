@@ -338,6 +338,14 @@ the board restarted, Thanksgiving and a 13:00 close (esp01s/test/test_schedule.c
 after a close). The LSV cycle's every number is as before but the order's times (410.4 s now: the same
 steps, its arrays elsewhere in the cache). Not yet seen with the market open.
 
+**No lights, 25 November 2026.** The builds with the processor drive none of the board's 18 LEDs (the wrappers' WITH_SOC),
+and the module as the fetcher keeps its blue one off (esp01s/README.md; built and tested on the PC, not yet flashed). The
+fitter's result moves with it, and LSV's and Bates' seeds were chosen again: LSV's bitstream 28,653 ALMs, setup slack
+0.47 ns, hold 0.07 (seed 2); Heston 3.19 and 0.04 (seed 2, as it was); Bates 2.02 and 0.018 (seed 4: seed 2 now misses
+the hold by 0.018); rough Bergomi 1.81 and 0.09. On the board LSV's: the recorded cycle's 92 records are those of the
+bitstream before, 3,019 numbers with every stage's milliseconds (410.4 s), and a cycle the module sent came whole. The
+other three have only been compiled.
+
 The parts of the C checked against the Python: the PDE client word for word, the carry and the European equivalents
 to rounding at the same tree steps, the strategy's candidates and entries exactly (tools/check_strategy_c.py: the
 Python's books through the C). What differs is the lighter numerics' (sw/README.md).

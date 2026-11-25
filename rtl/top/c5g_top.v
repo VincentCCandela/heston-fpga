@@ -33,6 +33,7 @@
 //       LEDG5 the ESP-01S has a client (its RUN_n), LEDG6 SW1: passthrough to the ESP-01S,
 //       LEDG7 the ESP-01S asked for a pause (stretched so that a short one shows);
 //       LEDR0 receive FIFO overflow, LEDR1 the ESP-01S is being restarted.
+//       With the board's processor (WITH_SOC) none of them is ever on.
 `default_nettype none
 module c5g_top #(
     parameter JUMP_LNL = 0,
@@ -123,6 +124,10 @@ module c5g_top #(
 `endif
         );
 
+`ifdef WITH_SOC
+    assign LEDG = 8'd0;                         // the processor's build runs dark
+    assign LEDR = 10'd0;
+`else
     reg [25:0] beat = 26'd0;
     always @(posedge clk) beat <= beat + 26'd1;
 
@@ -133,5 +138,6 @@ module c5g_top #(
 
     assign LEDG = {hold_led != 0, sel_pass, esp_run, sel_esp, rx_activity, pf_busy, pde_busy, beat[25]};
     assign LEDR = {8'd0, esp_rst_low | gpio0_low, rx_overflow};
+`endif
 endmodule
 `default_nettype wire

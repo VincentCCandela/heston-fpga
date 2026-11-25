@@ -164,6 +164,7 @@ What the LEDs show
 CPU_RESET_n (the CPU reset push-button) resets the engines.  KEY1 restarts the ESP-01S;
 KEY0, with SW1 up, restarts it into its bootloader.  (LEDG4 to LEDG7, LEDR1 and the keys
 are the same in the rough Bergomi and LSV bitstreams.)
+The bitstreams with the board's processor (*_soc_c5g) light none of the LEDs.
 
 First compilation: what to check
 --------------------------------

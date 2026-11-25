@@ -16,7 +16,7 @@
 //       the link, LEDG5 the ESP-01S has a client (its RUN_n), LEDG6 SW1: passthrough to the ESP-01S, LEDG7 the
 //       ESP-01S asked for a pause (stretched so that a short one shows); LEDR0 receive FIFO overflow, LEDR1 the
 //       ESP-01S is being restarted, LEDR2 the rate converter dropped a byte (never expected; sticky until the
-//       next client).
+//       next client).  With the board's processor (WITH_SOC) none of them is ever on.
 //
 // WITH_SOC (revision lsv_soc_c5g, docs/all_on_board.md): the board's own processor and its SRAM; the USB link is
 // the computer's at 2 Mbaud (SW0 is not read), the ESP-01S the processor's at its 1 Mbaud (no rate converter); SW1
@@ -115,6 +115,10 @@ module lsv_c5g_top #(
 `endif
         );
 
+`ifdef WITH_SOC
+    assign LEDG = 8'd0;                         // the processor's build runs dark
+    assign LEDR = 10'd0;
+`else
     reg [25:0] beat = 26'd0;
     always @(posedge clk) beat <= beat + 26'd1;
 
@@ -125,5 +129,6 @@ module lsv_c5g_top #(
 
     assign LEDG = {hold_led != 0, sel_pass, esp_run, sel_esp, rx_activity, 1'b0, busy, beat[25]};
     assign LEDR = {7'd0, rate_lost, esp_rst_low | gpio0_low, rx_overflow};
+`endif
 endmodule
 `default_nettype wire
