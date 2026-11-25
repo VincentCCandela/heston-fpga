@@ -80,7 +80,7 @@ void st_default_config(st_config *c) {
     c->min_credit = 0.05; c->min_credit_frac = 0.20; c->edge_min = 0.0; c->vrp_min = 1.0; c->max_p_max = 0.35;
     c->take_profit = 0.5; c->stop_mult = 0.0; c->near_pct = 0.03;
     c->expiry_close = 15 * 60 + 30; c->entry_start = 10 * 60; c->entry_end = 15 * 60;
-    c->event_move = 0.03; c->event_ratio = 1.5; c->fee = 0.03; c->every = 15.0;
+    c->event_move = 0.03; c->event_ratio = 1.5; c->fee = 0.03;
     c->model = M_LSV; c->dry_fill_trades = 1;
 }
 
@@ -506,9 +506,11 @@ void st_say(strategy_t *s, int code, const char *sym, double a, double b) {
     s->emit(OUT_SAY, &o, sizeof o);
 }
 
-void st_cycle_begin(strategy_t *s, int64_t now, int trading) {
+void st_cycle_begin(strategy_t *s, int64_t now, int trading, int64_t close) {
     s->now = now;
     s->trading = trading;
+    s->t0 = s->clock ? s->clock() : 0;
+    s->close = close ? close : tm_expiry(tm_ny_days(now));
     s->nbooks = 0;
     s->nkeep = 0;
     int64_t day = tm_ny_days(now);
@@ -546,8 +548,15 @@ static double natural_price(const order_t *o) {
     return tot;
 }
 
-/* DryBroker.poll: filled at the limit by a chain shown within the order's life (its natural price reaching the
-   limit; or, "trades", every leg traded or quoted at its target) */
+/* The moment: the cycle's, and what has gone by since (a cycle takes minutes). */
+static int64_t moment(const strategy_t *s) {
+    return s->now + (s->clock ? (int64_t)((s->clock() - s->t0) / s->clock_per_ms / 1000) : 0);
+}
+
+/* An order stands until the board next sees its underlying's prices, at most until the session's close: then it is
+   filled at its limit - its natural price there reaching the limit; or, "trades", every leg traded since at its target
+   or quoted at it - or cancelled.  (The Python's DryBroker looks at quotes 15 minutes old and gives an order 15 minutes
+   from its cycle's start; here the quotes are live and a cycle takes most of that.) */
 static int dry_poll(const strategy_t *s, order_t *o, double *price) {
     if (!o->cur_ok || o->cur_now <= o->placed) return 0;
     if (o->cur_now > o->seen) o->seen = o->cur_now;
@@ -575,7 +584,7 @@ static int dry_poll(const strategy_t *s, order_t *o, double *price) {
     return 1;
 }
 
-static int dry_done(const order_t *o) { return o->seen && o->seen >= o->life; }
+static int dry_done(const order_t *o) { return o->seen != 0; }
 
 static position_t *position_by_id(st_state *st, int id) {
     for (int i = 0; i < st->npos; i++) if (st->pos[i].id == id) return &st->pos[i];
@@ -657,8 +666,8 @@ static void settle(strategy_t *s, const st_closes *cl, int ncl) {
 static void place(strategy_t *s, order_t *o) {
     st_state *st = &s->st;
     o->id = st->next_id++;
-    o->placed = s->now;
-    o->life = s->now + (int64_t)(s->cfg.every * 60.0);
+    o->placed = moment(s);
+    o->life = s->close;
     o->status = 0;
     o->seen = 0;
     if (st->nord >= ORD_MAX) {                            /* the oldest done order makes room */

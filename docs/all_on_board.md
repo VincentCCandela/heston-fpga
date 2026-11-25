@@ -318,6 +318,26 @@ before it (then up to 20 ms). The cycles with these programs, one run each: Hest
 rough Bergomi 845.0 s. The table above has the programs before (386.3, 659.6, 421.3, 882.5 s); part of the difference is
 the recorded inputs' feed, which the reader in C does faster.
 
+**How long an order stands, and when the next cycle starts, 25 November 2026.** The Python strategy gives an order 15
+minutes from its cycle's start, and checks it on the next cycle's chain. Its chains are Cboe's, 15 minutes old, so that
+chain shows a moment within the order's 15 minutes. The board's are live and its cycle takes 11 to 13 minutes: an order
+went out with 1.5 to 4 of its minutes left, and the next cycle's prices came after them. On paper it could be filled by
+the legs' trades only, and a board that holds nothing has nothing to close (the program as it was, on the timing of 24
+November: an order for 0.10 cancelled while the market paid 0.11). Now an order stands until the board next sees its
+underlying's prices after it was sent, and is filled or cancelled then; the session's close ends it at the latest
+(sw/lib/strategy.c). And the board asks the module for the next cycle as soon as one has ended - the 'S' it sends when a
+program starts, after which the module begins a cycle within seconds while the market is open - instead of waiting for
+the module's next quarter of an hour. An LSV cycle then begins about every 12 minutes, and an order's prices are read 1
+to 10 minutes after it has gone out, by its underlying's place in the list. The module is as it was.
+
+Checked: an order's every end (sw/host/test_orders.c, in tools/check_strategy_c.py); a trade from its order to its close
+on the board alone, six cycles on SOFI's recorded chain with two legs' quotes moved by hand (tools/check_trade.py: the
+order, filled, held, half the credit gone, the order to close it, cancelled, a cent more, filled, the money right); the
+module's own code with the board asking for every next cycle, through three and a half simulated days with Wi-Fi gone,
+the board restarted, Thanksgiving and a 13:00 close (esp01s/test/test_schedule.c: a cycle 6 s after the one before, none
+after a close). The LSV cycle's every number is as before but the order's times (410.4 s now: the same
+steps, its arrays elsewhere in the cache). Not yet seen with the market open.
+
 The parts of the C checked against the Python: the PDE client word for word, the carry and the European equivalents
 to rounding at the same tree steps, the strategy's candidates and entries exactly (tools/check_strategy_c.py: the
 Python's books through the C). What differs is the lighter numerics' (sw/README.md).

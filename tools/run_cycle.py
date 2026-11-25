@@ -76,7 +76,7 @@ def run_host(data, model):
     return words, secs
 
 
-def run_board(data, program, model):
+def run_board(data, program, model, cycles=1):
     from hestonfpga import cpu as cp
     from hestonfpga import link as lk
     exe = listener()
@@ -94,7 +94,7 @@ def run_board(data, program, model):
     lines = os.path.join(OUT, f"{model}_board.jsonl")    # the same records as the reader prints them, with their times
     if os.path.exists(lines):
         os.remove(lines)
-    r = subprocess.run([exe, "--baud", str(baud), "--feed", fin, "--raw", fout, "--jsonl", lines, "--cycles", "1"],
+    r = subprocess.run([exe, "--baud", str(baud), "--feed", fin, "--raw", fout, "--jsonl", lines, "--cycles", str(cycles)],
                        capture_output=True, text=True, timeout=3600)
     secs = time.time() - t0
     with open(os.path.join(OUT, f"{model}_board.log"), "w") as f:

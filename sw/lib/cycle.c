@@ -269,8 +269,10 @@ int cycle_run(strategy_t *s, st_price_fn price, void *pctx) {
         case REC_CLOCK: {
             uint8_t b[17];
             if (h.len != 17 || rd(b, 17)) return -1;
+            int64_t close;
+            memcpy(&close, b + 9, 8);
             is_open = b[0];
-            st_cycle_begin(s, now, is_open);
+            st_cycle_begin(s, now, is_open, close);
             break;
         }
         case REC_CURVE: {

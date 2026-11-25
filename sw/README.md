@@ -53,7 +53,8 @@ on both (23.1 s on the board, 3.7 ms here, for AMC's chain).
 Lighter than the computer's (decided 23 November: "it is ok if the model is slightly less strong"): no
 business-time clock and one jump law for Heston and Bates, the early-exercise premiums from a tree of 50 steps
 instead of 300 (the desk's American marks 50 instead of 600), implied vols by Newton's method, a desk surface of
-one SVI smile per expiry, fits with fewer evaluations. The strategy's own logic as it is. What that costs, measured
+one SVI smile per expiry, fits with fewer evaluations. The strategy's own logic as it is, but for how long an order
+stands (live prices, not 15 minutes old: docs/all_on_board.md). What that costs, measured
 so far: the European equivalents move by up to a third of a cent on the strategy's names; the SVI surface puts 92 %
 of their quotes inside the bid-ask (87-98 % by name; the computer's surface 99 %, 96-100 % by name), and of a liquid,
 dear name's like NVDA 68 % (the computer's 99 %: one SVI smile per expiry can't follow its tight short-dated

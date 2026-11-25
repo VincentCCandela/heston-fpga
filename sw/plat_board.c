@@ -74,6 +74,10 @@ int io_getc(void) {
 
 void io_sync(void) { esp_byte('Y'); }
 
+/* To the module the program has started: while the market is open it begins a cycle within seconds of that, rather than
+   at its next quarter of an hour (esp01s/main/fetch.c). */
+void io_again(void) { tell('S'); }
+
 #ifdef OUTQ
 #include "lib/outq.h"
 _Static_assert(IO_HEAD == OUTQ_HEAD && IO_TAIL == OUTQ_TAIL, "a record's room");

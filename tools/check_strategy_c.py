@@ -112,6 +112,14 @@ def main():
     subprocess.run(["gcc", "-O2", "-ffp-contract=off", "-Wall", "-Wextra", "-Wno-unused-parameter", "-I",
                     os.path.join(ROOT, "sw"), "-I", os.path.join(ROOT, "sw", "lib"), "-o", exe,
                     os.path.join(ROOT, "sw", "host", "test_strategy_logic.c")] + lib + objs + ["-lm"], check=True)
+    orders = os.path.join(BUILD, "test_orders")              # how long an order stands, how it is filled
+    subprocess.run(["gcc", "-O2", "-ffp-contract=off", "-Wall", "-Wextra", "-Wno-unused-parameter", "-I",
+                    os.path.join(ROOT, "sw"), "-I", os.path.join(ROOT, "sw", "lib"), "-o", orders,
+                    os.path.join(ROOT, "sw", "host", "test_orders.c")] + lib[1:] + objs + ["-lm"], check=True)
+    r = subprocess.run([orders], capture_output=True, text=True)
+    print(r.stdout, end="")
+    if r.returncode:
+        sys.exit(1)
     chains = {}
     for s in SYMBOLS:
         p = os.path.join(CHAINS, f"cboe_{s.lower()}_options_2026-10-16.csv")

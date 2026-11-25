@@ -115,6 +115,7 @@ static size_t n_to_m;
 static uint64_t restart_at[8];
 static int n_restart;
 static uint32_t resyncs;
+static int again;                                         /* the processor asks for the next cycle at each one's end */
 
 /* the records as the processor's program reads them (sw/lib/cycle.c): a cycle's log */
 struct cyc { uint64_t begun, ended; int is_open, syms, chains, ends, zero_ends, syncs, whole; };
@@ -169,7 +170,7 @@ static void record(int type, int len)
     case REC_SYNC: if (len) say_bad("REC_SYNC's length"); c->syncs++; m_byte('Y'); break;
     case REC_CURVE: if ((len - 6) % 6) say_bad("REC_CURVE's length"); break;
     case REC_CLOSES: case REC_DIVS: if ((len - 10) % 12) say_bad("REC_CLOSES's or REC_DIVS's length"); break;
-    case REC_END: c->whole = 1; c->ended = vt; in_cycle = 0; break;
+    case REC_END: c->whole = 1; c->ended = vt; in_cycle = 0; if (again && c->is_open) tell('S'); break;      /* sw/main.c */
     default: say_bad("a record of an unknown type");
     }
 }
@@ -388,8 +389,49 @@ static int count(uint64_t a, uint64_t b, uint64_t *first, uint64_t *gap, int *wh
     return n;
 }
 
+/* the processor asking for the next cycle at each one's end: three days, Wi-Fi gone in the first one's middle, the
+ * processor restarted in the second's, the second at half past nine without Wi-Fi */
+static int again_checks(void)
+{
+    uint64_t f, g, most = 0, least = ~0ull;
+    int w, n = count(at(0, 8, 0, 0), at(0, 9, 30, 0), &f, &g, &w);
+    check(n == 0, "before the open: no cycle (%d)", n);
+    n = count(at(0, 9, 30, 0), at(0, 12, 0, 0), &f, &g, &w);
+    for (int i = 1; i < ncyc; i++) {
+        if (cycles[i].begun < at(0, 9, 40, 0) || cycles[i].begun >= at(0, 12, 0, 0)) continue;
+        uint64_t d = cycles[i].begun - cycles[i - 1].ended;
+        if (d > most) most = d;
+        if (d < least) least = d;
+    }
+    check(f < at(0, 9, 31, 0) && w == n && n >= 14 && most < 15000, "the first at %s, %d cycles by 12:00, %d whole, each %.0f to %.0f s "
+          "after the end of the one before", clk(f), n, w, (double)least / 1000.0, (double)most / 1000.0);
+    n = count(at(0, 12, 0, 0), at(0, 13, 0, 0), &f, &g, &w);
+    check(n >= 4 && g < 900000, "Wi-Fi gone from 12:03 to 12:08, in a cycle: %d cycles in the hour, %d whole", n, w);
+    n = count(at(0, 13, 0, 0), at(0, 16, 0, 0), &f, &g, &w);
+    int last = 0;
+    for (int i = 0; i < ncyc; i++) if (cycles[i].begun < at(0, 16, 0, 5)) last = i;
+    check(w >= n - 1 && n >= 17, "the afternoon: %d cycles, %d whole; the last begins at %s and ends at %s", n, w, clk(cycles[last].begun),
+          clk(cycles[last].ended));
+    n = count(at(0, 16, 0, 5), at(1, 9, 30, 0), &f, &g, &w);
+    check(n == 0, "after the close, the night: no cycle (%d)", n);
+    n = count(at(1, 9, 30, 0), at(1, 16, 0, 5), &f, &g, &w);
+    check(f < at(1, 9, 37, 0) && n >= 30 && w >= n - 1, "Wi-Fi gone over the second day's open, until 09:33, and the processor restarted at "
+          "13:47: the first at %s, %d cycles, %d whole", clk(f), n, w);
+    n = count(at(1, 16, 0, 5), at(3, 9, 30, 0), &f, &g, &w);
+    check(n == 0, "the night, Thanksgiving, its night: no cycle (%d)", n);
+    n = count(at(3, 9, 30, 0), at(3, 13, 0, 5), &f, &g, &w);
+    int after = count(at(3, 13, 0, 5), at(3, 20, 0, 0), &f, &g, NULL);
+    check(n >= 20 && after == 0, "the Friday that closes at 13:00: %d cycles, %d whole, %d after the close", n, w, after);
+    check(!overflow && !bad[0] && !hunting && resyncs <= 2, "every record whole and in order, the processor's buffer never over (%d lost%s%s); "
+          "%u times it had to look for the next cycle", overflow, bad[0] ? "; " : "", bad, resyncs);
+    check(!connections_during_compute && open_handles <= 1 && max_open == 1, "one connection at a time, none while the processor computes");
+    printf("%d cycles; %d of %d checks passed\n%s\n", ncyc, nchecks - fails, nchecks, fails ? "FAIL" : "PASS");
+    return fails != 0;
+}
+
 int main(int argc, char **argv)
 {
+    again = argc > 1 && !strcmp(argv[1], "again");
     MS0 = argc > 1 && !strcmp(argv[1], "wrap") ? 0xFFFFFFFFu - 5u * 3600 * 1000 : 0;
     upset[CLOCK_FAILS][0].from = at(0, 11, 0, 0); upset[CLOCK_FAILS][0].to = at(0, 11, 10, 0);
     upset[CLOCK_FAILS][1].from = at(1, 20, 0, 0); upset[CLOCK_FAILS][1].to = at(1, 21, 10, 0);   /* long enough for a restart */
@@ -404,18 +446,30 @@ int main(int argc, char **argv)
     upset[CONTRACTS_FAIL][0].from = at(1, 14, 0, 0); upset[CONTRACTS_FAIL][0].to = at(1, 14, 15, 0);
     upset[CLOCK_SLOW][0].from = at(6, 9, 25, 0); upset[CLOCK_SLOW][0].to = at(6, 9, 40, 0);
     end_vt = at(7, 8, 0, 0);
+    if (again) {                                          /* its own days: no other upsets */
+        memset(upset, 0, sizeof upset);
+        upset[WIFI_GONE][0].from = at(0, 12, 3, 0); upset[WIFI_GONE][0].to = at(0, 12, 8, 0);
+        upset[WIFI_GONE][1].from = at(1, 9, 0, 0); upset[WIFI_GONE][1].to = at(1, 9, 33, 0);
+        upset[FOREIGN][0].to = 1;                          /* (the computer never feeds it) */
+        restart_at[0] = 0;
+        restart_at[1] = at(1, 13, 47, 0);
+        end_vt = at(3, 20, 0, 0);
+    }
 
     static struct hft_config cfg = {.fetch = 1, .every = 15, .nsym = 6, .apca_key = "k", .apca_secret = "s",
                                     .sym = {"SOFI", "F", "AMC", "INTC", "PFE", "T"}};
     fetch_start(&cfg);
     tell('S');
+    if (!again) {
     fetch_at[0] = at(0, 20, 0, 0);                         /* /fetch at night */
     fetch_at[1] = at(1, 10, 45, 0);                        /* ... with no processor there */
     fetch_at[2] = at(2, 12, 0, 0);                         /* ... on Thanksgiving */
+    }
     if (!setjmp(done)) task(NULL);
 
     uint64_t f, g;
     int w, n;
+    if (again) return again_checks();
     n = count(at(0, 8, 0, 0), at(0, 9, 30, 0), &f, &g, &w);
     check(n == 0, "Tuesday before the open: no cycle (%d)", n);
     n = count(at(0, 9, 30, 0), at(0, 11, 0, 0), &f, &g, &w);

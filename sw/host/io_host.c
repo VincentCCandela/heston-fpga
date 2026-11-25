@@ -29,3 +29,4 @@ uint64_t io_clock(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
 uint64_t io_clock_per_ms(void) { return 1000000u; }
 void io_progress(uint32_t w) { (void)w; }
 void io_sync(void) { }
+void io_again(void) { }

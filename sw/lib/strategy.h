@@ -41,7 +41,7 @@ typedef struct {
     double take_profit, stop_mult;                           /* stop_mult 0: none */
     double near_pct;
     int expiry_close, entry_start, entry_end;                /* New York minutes of the day */
-    double event_move, event_ratio, fee, every;              /* every: minutes */
+    double event_move, event_ratio, fee;
     int model;
     int dry_fill_trades;                                     /* 1 "trades", 0 "natural" */
 } st_config;
@@ -115,7 +115,8 @@ typedef struct {
     int position;                 /* close: the position's id */
     char sym[8]; int64_t expiry; int kind; int nl; pleg_t legs[4]; double targets[4];
     int qty; double limit, width;
-    int64_t placed, life, seen; int status;                  /* 0 open, 1 filled, 2 cancelled */
+    int64_t placed, life, seen;   /* sent; the session's close; the first look at its prices after that (0: not yet) */
+    int status;                   /* 0 open, 1 filled, 2 cancelled */
     double fill_price; int64_t filled; int fill_how;         /* 1 the quotes, 2 trades or quotes at the targets */
     int reason_code; double reason_a;                        /* closing: CLOSE_*; opening: the edge */
     /* its legs in the latest chain of its underlying (taken while that is loaded) */
@@ -165,7 +166,8 @@ struct strategy {
     st_state st;
     st_emit_fn emit;
     uint64_t (*clock)(void); uint64_t clock_per_ms;
-    int64_t now; int trading;
+    int64_t now; int trading;     /* the cycle's moment; the market open then */
+    uint64_t t0; int64_t close;   /* the clock then; the session's close */
     book_t work;                  /* the book being built */
     int nbooks; kbook_t books[ST_SYMBOLS];
     int nkeep; cand_t keep[KEEP_MAX];
@@ -173,7 +175,7 @@ struct strategy {
 
 void st_default_config(st_config *c);
 void st_init(strategy_t *s, const st_config *cfg, st_emit_fn emit, uint64_t (*clock)(void), uint64_t per_ms);
-void st_cycle_begin(strategy_t *s, int64_t now, int trading);
+void st_cycle_begin(strategy_t *s, int64_t now, int trading, int64_t close);      /* close: the session's (0: 16:00) */
 int  st_held(const st_state *st, const char *sym, opt_id *out, int max);
 /* one underlying's book and candidates: the chain and its desk (built with the held options kept), the stock now
    (0: none), its daily closes, the dates listed as events (events.csv) */

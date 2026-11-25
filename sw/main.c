@@ -69,5 +69,6 @@ int main(void) {
 #endif
         if (r <= 0) return r < 0 ? 2 : 0;
         n++;
+        if (S.trading) io_again();
     }
 }

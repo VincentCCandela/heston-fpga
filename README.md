@@ -341,8 +341,8 @@ the computer does in 0.04 s. Live, with the ESP-01S fetching, an LSV cycle took
 705 and 709 s (24 November, after the close): 392 and 396 s of them the
 processor's, the other 313 s waiting for the module's 39 requests and their
 data. The other three models have not run live. With the same 313 s Heston's
-cycle would take about 670 s, but Bates' about 940 s and rough Bergomi's about
-1,140 s: longer than the strategy's 15 minutes.
+cycle would take about 670 s, Bates' about 940 s and rough Bergomi's about
+1,140 s. The next cycle starts as soon as one has ended.
 
 ## Correctness: how the results are checked
 

@@ -479,7 +479,7 @@ static void open_key(const char *k, char c) { key(k); js("%c", c); comma = 0; }
 
 static void date_of(int32_t day, char *s) {              /* days since 1970 */
     time_t t = (time_t)day * 86400;
-    struct tm g;
+    struct tm g = {0};
     gmtime_r(&t, &g);
     strftime(s, 16, "%Y-%m-%d", &g);
 }
@@ -518,7 +518,7 @@ static int64_t wall_of(int64_t t) { return now_ns(CLOCK_REALTIME) - (mono() - t)
 
 static void clock_text(int64_t unix_s, char *s) {
     time_t t = (time_t)unix_s;
-    struct tm l;
+    struct tm l = {0};
     localtime_r(&t, &l);
     strftime(s, 16, "%H:%M:%S", &l);
 }
@@ -574,7 +574,8 @@ static void record(uint32_t type, const uint32_t *w, uint32_t n, int64_t t) {
             date_of(d, day);
             j_i("side", side); j_s("day", day); j_f("strike", sm / 1000.0); j_b("call", call); j_f("K", K); j_f("target", tgt);
             close_obj();
-            ln += (size_t)snprintf(legs + ln, sizeof legs - ln, " %c%c%g", side > 0 ? '+' : '-', call ? 'C' : 'P', K);
+            ln += (size_t)snprintf(legs + ln, sizeof legs - ln, "%s%s %c%g", i ? ", " : "", (side > 0) == (opening != 0) ? "buy" : "sell",
+                                   call ? 'C' : 'P', K);
         }
         js("]"); comma = 1;
         int qty = ri(&r);
@@ -586,19 +587,22 @@ static void record(uint32_t type, const uint32_t *w, uint32_t n, int64_t t) {
         j_i("reason", reason); j_f("reason_a", why);
         n_orders++;
         if (!r.bad) {
-            char until[16];
-            clock_text(life, until);
+            char at[16], age[64] = "";
+            int64_t now = now_ns(CLOCK_REALTIME) / 1000000000;
+            clock_text(placed, at);
             date_of((int32_t)(expiry / 86400), day);
-            int over = now_ns(CLOCK_REALTIME) / 1000000000 > life;
-            say("ORDER %d: %s %s %s %s%s x%d at %.2f, good until %s%s", id, opening ? "open" : "close", sym, day,
-                kind_name(kind), legs, qty, limit, until, over ? " - OVER, from before" : "");
+            if (now > life) snprintf(age, sizeof age, " - OVER, from before");
+            else if (placed > 0 && placed < now - 120) snprintf(age, sizeof age, " - sent %lld minutes ago", (long long)(now - placed) / 60);
+            say("ORDER %d, %s, sent %s: %s %s, %s: %s, x%d, for %.2f or %s%s", id, opening ? "OPEN" : "CLOSE", at, sym,
+                kind == 2 ? "iron condor" : kind == 1 ? "call spread" : "put spread", day, legs, qty, limit,
+                opening ? "more" : "less", age);
         }
         break;
     }
     case OUT_CANCEL: {
         int o = ri(&r);
         j_s("type", "cancel"); j_i("order", o); j_i("now", rq(&r));
-        say("cancel: order %d", o);
+        say("order %d cancelled: the market did not pay its price", o);
         break;
     }
     case OUT_OPENED: {
@@ -607,7 +611,7 @@ static void record(uint32_t type, const uint32_t *w, uint32_t n, int64_t t) {
         int how = ri(&r);
         j_s("type", "opened"); j_i("position", position); j_i("order", o); j_i("qty", qty); j_f("credit", credit);
         j_f("fees", fees); j_i("how", how); j_i("now", rq(&r));
-        say("opened: position %d from order %d, x%d for a credit of %.2f", position, o, qty, credit);
+        say("order %d filled: position %d opened, x%d for %.2f", o, position, qty, credit);
         break;
     }
     case OUT_CLOSED: {
@@ -617,7 +621,7 @@ static void record(uint32_t type, const uint32_t *w, uint32_t n, int64_t t) {
         double a = rf(&r);
         j_s("type", "closed"); j_i("position", position); j_i("qty", qty); j_f("debit", debit); j_f("fees", fees);
         j_f("pnl", pnl); j_i("reason", reason); j_f("a", a); j_i("now", rq(&r));
-        say("closed: position %d x%d for %.2f, %+.2f after fees", position, qty, debit, pnl);
+        say("position %d closed, x%d for %.2f: %+.2f after fees", position, qty, debit, pnl);
         break;
     }
     case OUT_CANDIDATE: {

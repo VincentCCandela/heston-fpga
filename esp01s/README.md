@@ -323,6 +323,8 @@ feed refused requests from here on 23 November.
   starts), and the module never has more on the way than the processor has room for. Each side may restart: the module
   is in step again at two equal counts. While the computer feeds the processor the counts are not the module's, and it
   stays away. No cycle is begun without a word from the processor, so nothing is sent to a board with another build.
+- **The next cycle** begins `--every` minutes after the last one began (15), or within seconds of the processor's 'S' while
+  the market is open: the strategy's programs send one at each cycle's end (`sw/main.c`), so their cycles follow one another.
 - **Before each chain** it sends a `REC_SYNC` and waits for the processor's 'Y': the processor works on the symbol before
   for a minute or more, and no download is left open meanwhile.
 - **The keys** come from `~/.config/lsv/alpaca.env` (or `ALPACA_KEY_ID`, `ALPACA_SECRET_KEY`) and go only into the

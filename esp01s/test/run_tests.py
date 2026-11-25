@@ -137,10 +137,12 @@ def main():
     subprocess.run(["gcc", "-O2", "-Wall", "-Wno-unused-function", "-Werror", "-I", os.path.join(HERE, "stub"), "-o", exe,
                     os.path.join(HERE, "test_schedule.c")]
                    + [os.path.join(ESP01S, "main", f) for f in ("feeds.c", "jstream.c", "recenc.c", "credit.c")], check=True)
-    for arg in ([], ["wrap"]):
+    for arg in ([], ["wrap"], ["again"]):
         r = subprocess.run([exe] + arg, capture_output=True, text=True, timeout=300)
         bad = [line for line in r.stdout.splitlines() if line.startswith("[FAIL")]
-        check("the schedule through six days" + (", the millisecond clock wrapping" if arg else ""), r.returncode == 0,
+        what = {"": "through six days", "wrap": "through six days, the millisecond clock wrapping",
+                "again": "with the board asking for the next cycle at each one's end"}[arg[0] if arg else ""]
+        check("the schedule " + what, r.returncode == 0,
               "; ".join(bad) or (r.stdout.splitlines() or [""])[-2])
 
     # the fetcher itself (main/fetch.c) on this computer: built here; run against the live sources by hand

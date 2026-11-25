@@ -29,7 +29,7 @@ def main():
         diffs.append(f"{len(host)} records on this computer, {len(board)} on the board")
     for i, (h, b) in enumerate(zip(host, board)):
         for k in sorted(set(h) | set(b)):
-            if k == "ms":
+            if k in ("ms", "placed"):                    # the stages' times; the moment an order was sent
                 continue
             if not same(h.get(k), b.get(k)):
                 diffs.append(f"record {i} ({h.get('type')} {h.get('symbol', '')}): {k} {h.get(k)!r} here, {b.get(k)!r} there")
