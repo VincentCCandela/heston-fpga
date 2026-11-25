@@ -17,7 +17,7 @@ ROOT = os.path.dirname(SW)
 TOOLS = os.path.expanduser("~/intelFPGA_lite/24.1std/riscfree/toolchain/riscv32-unknown-elf/bin/riscv32-unknown-elf-")
 RAM = 524288
 BASE = "black,carry,american,chain,tm,marks,surface,lm,desk"
-SMALL = "strategy,cycle,main,plat_board,chain,tm,surface"      # for size: little of a cycle's time, or none
+SMALL = "strategy,cycle,main,plat_board,outq,chain,tm,surface"      # for size: little of a cycle's time, or none
 MODELS = {                                                     # board: defines and flags, libraries, small; computer
     "heston": (["-D", "LM_MMAX=400"], "model_pde,pde", "", []),
     "bates": (["-D", "BUILD_MODEL=MODEL_BATES", "-D", "LM_MMAX=400"], "model_pde,pde", "", ["-DBUILD_MODEL=MODEL_BATES"]),
@@ -32,7 +32,8 @@ def board(m):
     flags, libs, small, _ = MODELS[m]
     out = os.path.join(ROOT, "build", "soc", f"strategy_{m}")
     r = subprocess.run([sys.executable, os.path.join(SW, "build.py"), os.path.join(SW, "main.c"),
-                        os.path.join(SW, "plat_board.c"), *flags, "--lib", f"{BASE},{libs},strategy,cycle,m",
+                        os.path.join(SW, "plat_board.c"), "-D", "OUTQ", *flags, "--lib",
+                        f"{BASE},{libs},strategy,cycle,outq,m",
                         "--small", SMALL + small, "--out", out], capture_output=True, text=True)
     if r.returncode:
         sys.exit(f"{m}: the board's program does not build:\n{r.stderr[-2000:]}")

@@ -16,6 +16,7 @@ inputs; the engines' clients write exactly the words the Python's clients write.
 | | | checked by |
 |---|---|---|
 | `sw/lib/bus.h` | the engines' register bus: writes, reads, waits (queued into one transfer on this computer) | |
+| `sw/lib/outq.c`, `outq.h` | the records on their way to the computer: two ring buffers in the FPGA (orders; the rest) that the processor writes without ever waiting for a reader, at a pace a reader can follow | `tools/check_outq.py`: against the reader (`tools/board_listen.c`) on a simulated board, word by word |
 | `sw/lib/mlib.h`, `sw/lib/m/` | exp, log, expm1, log1p, erf, erfc, pow; rint (numpy's), the normal distribution | glibc to 1 ulp |
 | `sw/lib/pde.c` | the PDE engine (Heston, Bates): `host/hestonfpga/pde.py`'s PdeClient, on the calendar clock, one jump law | `tools/check_pde_c.py`: every device word, the prices to 1e-16 |
 | `sw/lib/gen/` | constant tables generated from the Python (`tools/gen_sw_tables.py`): the PDE grids | |
@@ -37,8 +38,10 @@ inputs; the engines' clients write exactly the words the Python's clients write.
 **Building it**: `python3 sw/build_strategies.py` builds the strategy for the four models, for the board
 (`build/soc/strategy_<model>.words`) and for this computer (`build/sw_host/strategy...`), with the flags that fit each
 in the board's 512 KB (1.8 to 5.8 KB left). `tools/run_cycle.py` runs a cycle of either on recorded inputs or on a file
-of the module's records (`--records`); `tools/board_live.py` loads the board's program, starts it and prints what it
-says as the ESP-01S feeds it.
+of the module's records (`--records`); `tools/board_live.py` loads the board's program, starts it and becomes the reader,
+`tools/board_listen.c`: C, a real-time thread that only reads the board's ring buffers, about a thousand times a second,
+and another that prints the orders as they come and writes every record to `build/live/`. The board does not wait for it:
+stopped and started again, or with the cable out for a while, it goes on where it was and says what it missed.
 
 **Timing**: `sw/timing.c` runs the README's timing jobs (a filter observation, a Heston, Bates and rough Bergomi solve,
 the two LSV marches) on the board alone; `tools/jitter_alone.py` builds it with the jobs' inputs, loads it and takes the

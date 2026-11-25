@@ -30,8 +30,9 @@ Bergomi and LSV.
 - **Its memory**: the board's 4 Mbit SRAM (256 K x 16) for the program and the data (chains, surfaces); the
   memory blocks are nearly full in every build. The pins come from Terasic's C5G manual.
 - **Its inputs**: a UART from the ESP-01S (the module's line, today the Wi-Fi link).
-- **Its outputs**: a mailbox of orders on the register bus, which the computer reads over USB with the
-  existing protocol (`R` commands), so the link to the computer stays the USB cable.
+- **Its outputs**: two ring buffers in the FPGA, one for the orders and one for the rest, which the processor writes
+  without ever waiting for a reader (sw/lib/outq.h) and the computer reads over USB with the existing protocol (`R`
+  commands; tools/board_listen.c), so the link to the computer stays the USB cable.
 
 ## The ESP-01S's side
 
@@ -286,6 +287,36 @@ of two chains); against the Python on the same inputs, 69 candidates of the two'
 decision on each, the spreads' fair values 0.6 cents apart at the median. The candidates that differ come from the
 deltas: the Python's are the backward march's, the board's the prices with the stock either side. Heston, Bates and
 rough Bergomi: the October cycle's fits and orders as before (INTC's closer: its whole chain).
+
+**The records' ring buffers, 25 November 2026.** The board's program used to wait when the 512-word ring to the computer
+was full. A cycle writes about 6,000 words, so with nobody reading the board stopped at the first or second name. Now it
+waits for nobody (sw/lib/outq.h, outq.c). The same 512 words are two ring buffers, one for the orders, cancels, fills and
+closes, one for the rest, and their oldest words are overwritten, read or not. The processor counts a record's words as
+claimed, writes them, then counts them as written; every record has its number, the processor's clock and a hash. So the
+computer keeps its own place, never takes words that were overwritten while it read them, and knows what it missed. The
+board writes its candidates in bursts (49 words every 0.42 ms, 117 a millisecond; the USB link carries 50), so the records
+come at a pace a reader can follow, 3,052 words a second and half a ring at once. Those made faster wait in the memory of
+the surface's rows, which is free from the first candidate to the next surface, and go out while the processor waits for
+the module or for an engine. The bitstreams are the same; the programs load over USB.
+
+The computer's end is in C (tools/board_listen.c): one thread at real-time priority only reads, about 1,000 looks at the
+board a second, into a queue in memory; another prints the orders and writes every record down, so that neither a disk
+nor a terminal holds the reading up. Stopped and started, or with the cable out, it goes on from the last record it had.
+It takes 0.8 % of one core.
+
+Checked, without the board (tools/check_outq.py): the writer's very code against the reader's on a simulated board where
+the two take turns word by word, 210 runs, the reader under the address, undefined-behaviour and thread sanitizers. A
+reader held up for 33 ms at a time misses nothing. Held up for longer, started late, stopped and started, with wrong and
+lost bytes on the link, the program restarted: it gives out nothing twice and nothing the board did not write, and it
+counts what it missed exactly. On the board: each model's recorded cycle, read in C, has every number of the computer's
+(7,862 of them) and no record missing. LSV's cycle takes 402.7 s with nobody reading and 403.0 s with a reader; a reader
+started after the one nobody read has its order, the last 16 reports, and says it has not read 75. A live cycle (the
+module's, 692 s) with the reader stopped or killed 14 times, up to 3 s at a time: all its 134 records, each once. A
+question to the board and its record back: 3.0 ms, 3.1 ms at the worst of 3,000 (7.0 ms with every core of the computer
+busy), the looks at most 1.2 ms apart (8.0 ms); an order takes less, one way, and waits for nothing but two others just
+before it (then up to 20 ms). The cycles with these programs, one run each: Heston 377.8 s, Bates 649.6 s, LSV 403.0 s,
+rough Bergomi 845.0 s. The table above has the programs before (386.3, 659.6, 421.3, 882.5 s); part of the difference is
+the recorded inputs' feed, which the reader in C does faster.
 
 The parts of the C checked against the Python: the PDE client word for word, the carry and the European equivalents
 to rounding at the same tree steps, the strategy's candidates and entries exactly (tools/check_strategy_c.py: the

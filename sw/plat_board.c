@@ -1,6 +1,7 @@
 /* The pipeline's bus on the board's processor (sw/lib/bus.h): its window onto the engines' register bus. */
 #include "soc.h"
 #include "lib/bus.h"
+#include "lib/io.h"
 
 void bus_write(uint16_t addr, uint32_t v) { SOC_ENG(addr) = v; }
 
@@ -15,7 +16,7 @@ void bus_read_n(uint16_t addr, uint32_t *v, int n) {
 }
 
 void bus_wait(uint32_t mask) {
-    while (SOC_BUSY & mask) { }
+    while (SOC_BUSY & mask) IO_IDLE();
 }
 
 void bus_read_q(uint16_t addr, uint32_t *dst, int n) { bus_read_n(addr, dst, n); }
@@ -23,7 +24,6 @@ void bus_read_q(uint16_t addr, uint32_t *dst, int n) { bus_read_n(addr, dst, n);
 void bus_sync(void) { }
 
 /* ---- the pipeline's streams (sw/lib/io.h) ---- */
-#include "lib/io.h"
 
 /* The ESP-01S sends only what the processor has room for (esp01s/main/fetch.c), since the processor may compute for
    minutes between reads and the receive buffer holds RX_ROOM bytes.  On the module's line, five bytes:
@@ -62,12 +62,29 @@ int io_getc(void) {
     if (!started) { started = 1; tell('S'); }
     for (;;) {
         uint32_t c = SOC_UART_RX;
-        if (c & 0x100u) { consumed++; return (int)(c & 0xFFu); }
+        if (c & 0x100u) {
+            consumed++;
+            if (!(consumed & 0xFFu)) IO_IDLE();
+            return (int)(c & 0xFFu);
+        }
         if (consumed - told >= WINDOW / 2 || soc_cycles() - told_at >= TELL_EVERY) tell('K');
+        IO_IDLE();
     }
 }
 
 void io_sync(void) { esp_byte('Y'); }
+
+#ifdef OUTQ
+#include "lib/outq.h"
+_Static_assert(IO_HEAD == OUTQ_HEAD && IO_TAIL == OUTQ_TAIL, "a record's room");
+void io_start(void) {
+    uint64_t t = soc_cycles();
+    outq_start(((uint32_t)(t >> 32) * 2654435761u) ^ (uint32_t)t);
+}
+void io_record(int type, int urgent, uint32_t *f, int n) { outq_record(urgent ? 0 : 1, type, f, n); }
+void io_lend(void *m, int bytes) { outq_lend(m, bytes / 4); }
+void io_return(void) { outq_return(); }
+#endif
 
 void io_put_word(uint32_t w) { soc_put(w); }
 uint64_t io_clock(void) { return soc_cycles(); }

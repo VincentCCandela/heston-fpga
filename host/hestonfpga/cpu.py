@@ -10,7 +10,8 @@ The registers are in the host's window of the register bus (rtl/soc/soc.v):
     0x8005  progress: a word the program sets; sw/crt0.S sets bit 31 when main returns, with its value below
     0x8008  the module's receive buffer: the bytes it holds, of 1024
     0x9000  the loader's window, 4096 words from the base; reads answer one read behind
-    0xA000  the orders ring, 512 words
+    0xA000  the orders ring, 512 words (a strategy writes them as two ring buffers, sw/lib/outq.h, which
+            tools/board_listen.c reads: nothing waits for it; the other programs' words come through orders())
     0xB000  into the module's receive buffer: each word written, four bytes (feed: a recorded cycle replayed)
 
 Programs come from sw/build.py: OUT.words, one 32-bit word per line in hex, loaded at address 0.
@@ -25,6 +26,7 @@ from .link import Batch, Link
 CTRL, STATUS, BASE, RING_W, RING_R, PROGRESS = 0x8000, 0x8001, 0x8002, 0x8003, 0x8004, 0x8005
 WINDOW, WINDOW_WORDS = 0x9000, 0x1000
 RING, RING_WORDS = 0xA000, 512
+RING_MAGIC = 0x31515242                        # its first word when a strategy writes it (sw/lib/outq.h)
 SRAM_WORDS = 1 << 17
 DONE = 1 << 31
 

@@ -16,17 +16,17 @@ static st_closes closes[ST_SYMBOLS];
 static int ncloses;
 
 /* ---- the output records: packed field by field ------------------------------------------------------------------ */
-static uint8_t ob[1536];
+static union { uint32_t w[IO_HEAD + 60 + IO_TAIL]; uint8_t b[4 * (IO_HEAD + 60 + IO_TAIL)]; } ob;   /* the payload's room: 60 words */
 static int on;
-static void ob_bytes(const void *p, int n) { if (on + n <= (int)sizeof ob) { memcpy(ob + on, p, n); on += n; } }
+static void ob_bytes(const void *p, int n) { if (on + n <= 240) { memcpy(ob.b + 4 * IO_HEAD + on, p, n); on += n; } }
 static void ob_i32(int32_t v) { ob_bytes(&v, 4); }
 static void ob_i64(int64_t v) { ob_bytes(&v, 8); }
 static void ob_f64(double v) { ob_bytes(&v, 8); }
 static void ob_sym(const char *s) { char b[8] = {0}; memcpy(b, s, strnlen(s, 8)); ob_bytes(b, 8); }
 static void ob_send(int type) {
-    while (on % 4) ob[on++] = 0;
-    io_put_word((uint32_t)type | (uint32_t)(on / 4) << 16);
-    for (int i = 0; i < on; i += 4) io_put_word(ob[i] | ob[i + 1] << 8 | ob[i + 2] << 16 | (uint32_t)ob[i + 3] << 24);
+    static const uint8_t zero[4];
+    if (on % 4) ob_bytes(zero, 4 - on % 4);
+    io_record(type, type == OUT_ORDER || type == OUT_CANCEL || type == OUT_OPENED || type == OUT_CLOSED, ob.w, on / 4);
     on = 0;
 }
 
@@ -65,6 +65,8 @@ void cycle_emit(int type, const void *data, int len) {
     }
     case OUT_CANDIDATE: {
         const cand_t *c = data;
+        io_lend(rows, sizeof rows);                     /* the prices are done with the surface's rows: the records may
+                                                           wait there until the next surface's */
         const char *sym = c->kept ? S->books[c->book].sym : S->work.sym;
         int64_t cnow = c->kept ? S->books[c->book].chain_now : S->work.chain_now;
         const leg_t *legs = c->kept ? S->books[c->book].legs : S->work.legs;
@@ -214,6 +216,7 @@ static void process_symbol(strategy_t *s, st_price_fn price, void *pctx) {
     }
     for (int i = 0; i < nh; i++) for (int j = 0; j < ch.nexp; j++) if (ch.exp[j] == inc[i]) want[nw++] = inc[i];
     uint64_t t1 = io_clock();
+    io_return();
     desk.nexp = select_expiries(&ch, 16, 15.0 / 1440.0, 400.0, 5, 6, want, nw, desk.exps);
     desk.rows = rows;
     desk.nrows = european_rows(&ch, &desk.cr, desk.exps, desk.nexp, 1.0, 45, 3, keep, nk, 50, rows, ROW_MAX);
@@ -401,6 +404,7 @@ int cycle_run(strategy_t *s, st_price_fn price, void *pctx) {
         }
         case REC_END:
             if (skip(h.len)) return -1;
+            io_lend(rows, sizeof rows);
             st_cycle_end(s, closes, ncloses);
             return 1;
         default:

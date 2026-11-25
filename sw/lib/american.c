@@ -1,6 +1,7 @@
 /* The binomial tree and the early-exercise premiums (sw/lib/american.h). */
 #include "american.h"
 #include "black.h"
+#include "io.h"
 #include "mlib.h"
 
 void tree_factors(const carry_t *cr, double T, int N, double *fa, double *fb) {
@@ -12,6 +13,7 @@ void tree_factors(const carry_t *cr, double T, int N, double *fa, double *fb) {
    (k a - b e^x)^+ for a put, (b e^x - k a)^+ for a call.  The nodes' e^x by multiplication, level by level. */
 void tree1(double k, double sig, int call, double T, int N, const double *fa, const double *fb, double *A, double *E) {
     static double V[TREE_MAX + 1], U[TREE_MAX + 1];
+    IO_IDLE();
     if (sig < 1e-4) sig = 1e-4;
     double dt = T / N;
     double h = sig * sqrt(dt);

@@ -31,6 +31,7 @@ int strategy_main(void) {
 int main(void) {
 #endif
     st_config cfg;
+    io_start();
     st_default_config(&cfg);
 #ifdef BUILD_LSV
     cfg.model = M_LSV;

@@ -322,25 +322,27 @@ names, from recorded chains to orders, one run each on the same inputs. The
 computer and board run it two ways: the Python strategy with its full numerics
 (23 November), and the board's own C program, whose numerics are the lighter ones
 of `sw/README.md`, run on the computer with the engine over USB (24 November).
-The board alone runs that same program, the recorded inputs fed to it in the
-ESP-01S's place, and every number it gives is the same. No cycle has been run on
-the computer alone: the prices come from the engines.
+The board alone runs that same program (25 November), the recorded inputs fed to
+it in the ESP-01S's place, and every number it gives is the same. Its orders and
+reports go into ring buffers that the computer reads as it likes: the board does
+not wait for it. No cycle has been run on the computer alone: the prices come
+from the engines.
 
 | model | computer and board: the Python strategy | computer and board: the board's program | board alone | of it the model's fits and prices |
 |---|---|---|---|---|
-| Heston | 129.5 s | 46.1 s | 386.3 s | 51.4 s |
-| Bates | 2,135.2 s | 330.9 s | 659.6 s | 324.7 s |
-| LSV | 192.0 s | 34.8 s | 421.3 s | 66.0 s |
-| rough Bergomi | no such path | 16.6 s | 882.5 s | 572.3 s |
+| Heston | 129.5 s | 46.1 s | 377.8 s | 50.8 s |
+| Bates | 2,135.2 s | 330.9 s | 649.6 s | 322.0 s |
+| LSV | 192.0 s | 34.8 s | 403.0 s | 63.9 s |
+| rough Bergomi | no such path | 16.6 s | 845.0 s | 543.2 s |
 
-Most of the rest, 280 to 315 s, is the board's processor working out the
+Most of the rest, 280 to 304 s, is the board's processor working out the
 forwards, the European equivalents and the desk surfaces of the six names, which
 the computer does in 0.04 s. Live, with the ESP-01S fetching, an LSV cycle took
 705 and 709 s (24 November, after the close): 392 and 396 s of them the
 processor's, the other 313 s waiting for the module's 39 requests and their
 data. The other three models have not run live. With the same 313 s Heston's
 cycle would take about 670 s, but Bates' about 940 s and rough Bergomi's about
-1,170 s: longer than the strategy's 15 minutes.
+1,140 s: longer than the strategy's 15 minutes.
 
 ## Correctness: how the results are checked
 
@@ -1277,6 +1279,7 @@ a free shape per expiry, which the computer fits next to the engines
     tools/      spread.py: runs a long job with its busy threads moved from core to core
                 jitter.py: the engines' timing stability, on the board and on the computer;
                 cjobs.c, cjobs.py: its jobs in C; jitter_alone.py: the same jobs on the board alone
+                board_live.py, board_listen.c: what the board's own program says, read as it says it
                 correctness.py, correctness_plots.py: the figures of Correctness, their data from the board;
                 correctness_more.py, correctness_plots_more.py: the further checks (pde-more, lsv-more, rb-more)
     docs/       design.md: how everything works, register maps, what the tests cover;

@@ -3,7 +3,7 @@
 board's own processor:
 
     python3 -s tools/run_cycle.py --where host     # build/sw_host/strategy, the engine on the board over USB
-    python3 -s tools/run_cycle.py --where board    # the board's processor (load, feed the records, read the ring)
+    python3 -s tools/run_cycle.py --where board    # the board's processor (loaded; tools/board_listen.c feeds and reads)
     ... --model bates                              # build/sw_host/strategy_bates, build/soc/strategy_bates.words
     ... --model lsv                                # the LSV build (2 Mbaud): build/sw_host/strategy_lsv, ...
     ... --model rb                                 # rough Bergomi: build/sw_host/strategy_rb, ... (BUS=sim:rb: the
@@ -27,6 +27,8 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "host"))
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+from board_live import listener, start_program  # noqa: E402
 from hestonfpga import board_records as br  # noqa: E402
 from hestonfpga import equity as eq  # noqa: E402
 
@@ -77,33 +79,31 @@ def run_host(data, model):
 def run_board(data, program, model):
     from hestonfpga import cpu as cp
     from hestonfpga import link as lk
-    L = lk.Link(lk.SerialTransport("/dev/ttyUSB0", baud=2000000 if model == "lsv" else 1000000, timeout=10.0))
+    exe = listener()
+    os.makedirs(OUT, exist_ok=True)
+    fin, fout = os.path.join(OUT, "in.bin"), os.path.join(OUT, "board_out.bin")
+    with open(fin, "wb") as f:
+        f.write(data)
+    baud = 2000000 if model == "lsv" else 1000000
+    L = lk.Link(lk.SerialTransport("/dev/ttyUSB0", baud=baud, timeout=10.0))
     L.sync()
-    c = cp.Cpu(L)
-    c.load(cp.read_words(program))
-    c.start()
+    start_program(cp.Cpu(L), program)
     t0 = time.time()
-    words = []
-    pos = 0
-    data = data + b"\0" * (-len(data) % 4)
-    recs = []
-    while True:
-        if pos < len(data):
-            free = cp.BUFFER - L.read(cp.LEVEL, 1)[0] - 16
-            if free >= 64:
-                n = min(free // 4 * 4, len(data) - pos)
-                L.run(cp.feed_batches(data[pos:pos + n], n)[0])
-                pos += n
-        words += c.orders()
-        got, rest = br.decode_out(words)
-        if any(r["type"] == "equity" for r in got):        # the cycle's last record
-            return words, time.time() - t0
-        st = c.status()
-        if st["trapped"]:
-            raise SystemExit(f"the processor trapped: {st}")
-        if time.time() - t0 > 3600:
-            raise SystemExit("an hour and no end of the cycle")
-        time.sleep(0.05)
+    L.t.close()
+    # the inputs fed and the records read by the reader in C (tools/board_listen.c); 1: it missed some
+    lines = os.path.join(OUT, f"{model}_board.jsonl")    # the same records as the reader prints them, with their times
+    if os.path.exists(lines):
+        os.remove(lines)
+    r = subprocess.run([exe, "--baud", str(baud), "--feed", fin, "--raw", fout, "--jsonl", lines, "--cycles", "1"],
+                       capture_output=True, text=True, timeout=3600)
+    secs = time.time() - t0
+    with open(os.path.join(OUT, f"{model}_board.log"), "w") as f:
+        f.write(r.stdout + r.stderr)
+    print("  " + "\n  ".join(r.stdout.strip().splitlines()[-2:]))
+    if r.returncode:
+        raise SystemExit(f"the reader ended with {r.returncode}:\n{(r.stdout + r.stderr)[-2000:]}")
+    raw = open(fout, "rb").read()
+    return [int.from_bytes(raw[i:i + 4], "little") for i in range(0, len(raw), 4)], secs
 
 
 def main():
