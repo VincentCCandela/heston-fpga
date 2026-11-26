@@ -344,6 +344,31 @@ data. The other three models have not run live. With the same 313 s Heston's
 cycle would take about 670 s, Bates' about 940 s and rough Bergomi's about
 1,140 s. The next cycle starts as soon as one has ended.
 
+**Live with the market open, 25 November.** The board ran the LSV strategy
+through the whole session by itself: 31 cycles back to back from 9:30:06 to
+16:03:59, 719 to 799 s each, 405 to 480 s of them the processor's. Each name's
+work, from the moment all of its data has arrived to its book (and, since that
+evening, its orders), the mean over the 31 cycles, from the stage times each
+book record carries:
+
+| name | the carry (dividends and borrow) | the European equivalents of the American quotes | the desk surface (the volatility surface's fit) | the model's fit and prices (the engine) | all |
+|---|---|---|---|---|---|
+| SOFI | 12.6 s | 19.2 s | 50.1 s | 13.4 s | 95.4 s |
+| F | 9.1 s | 10.8 s | 26.8 s | 9.4 s | 56.1 s |
+| AMC | 5.8 s | 6.4 s | 27.1 s | 10.1 s | 49.7 s |
+| INTC | 5.2 s | 30.2 s | 38.0 s | 18.1 s | 91.6 s |
+| PFE | 13.9 s | 12.4 s | 26.0 s | 9.7 s | 62.1 s |
+| T | 16.9 s | 16.1 s | 39.3 s | 11.3 s | 83.6 s |
+
+A name takes 39 to 111 s, 71 s at the median. The model's fit and prices are the
+smaller part, 9 to 18 s on average; the rest is the processor preparing the
+model's inputs, which the computer does in about 0.03 s for all six names. The
+desk surface is the largest step, 41 to 54 % of a name's time on average. From
+the newest option quote's time stamp to the book it is 59 to 187 s (68 to 152 s
+at the names' medians), the two stalls of Alpaca's quotes that afternoon aside:
+the module goes on downloading a name's data, the rest of its chain and its open
+interest, for 20 to 135 s after that quote, 40 s at the median.
+
 ## Correctness: how the results are checked
 
 Every engine is checked against a bit-accurate integer model of itself, on the
