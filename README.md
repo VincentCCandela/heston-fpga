@@ -103,30 +103,39 @@ thread that queues everything for disk.
 - **Rough Bergomi:** `rbergomi/host/board_check_rb.py`, 17 solves identical
   (about 95 000 histogram words, path-dependent included, every status word and
   cycle count); a whole calibration identical to the last bit.
-- **LSV** (2026-10-11/12 and 17, build "LSV3"): `lsv/host/board_check_lsv.py`,
-  every price, final-marginal row and flag of 29 marches identical (five saved
-  chains, one with an expiry an hour away on its own march, and SPY's; the
-  greeks'; two barrier options, one with daily fixings; two surfaces moved by the
-  greeks and the vega), and every node of 16 American backward marches (puts and
-  calls). It reprices the desk marks to 0.021-0.027 vol points rms, with as many
-  quotes inside the spread as the marks, give or take two (407, 396 and 349 of
-  441, 433 and 360). A chain takes 0.7 s, a live one about 8 s (Deribit, the
-  surface on the computer, the Heston part on the engine, pricing); its link runs
-  at 2 Mbaud, the others' at 1 Mbaud. A chain's greeks take 3 s under three smile
-  dynamics (sticky strike, sticky moneyness with the leverage refitted, the
-  model's own); a barrier option about 3 s, its greeks 8-15 s, its vega per
-  expiry 24-44 s, with knock-outs within 0.0002 of the forward and no-touch
-  probabilities within 0.001-0.003 of a Monte Carlo of the same model
-  (`lsv/docs/products_validation.txt`). It prices every expiry from 15 minutes
-  away, the day's own included.
-- **LSV service and paper trading:** `lsv/host/lsv_service.py` (run by
-  `lsv/host/lsvctl.sh`; `lsv/docs/service.md`) marks BTC and ETH every few
-  minutes and the paper account's stock options every few cycles, refits its
-  stochastic part daily, checks three reference barrier options every cycle and
-  against float64 and a Monte Carlo every hour. `lsv/host/paper.py` trades crypto
-  options on Deribit's live market and US stock options in Alpaca's paper account
-  (`lsv/docs/paper.md`); an American option takes two backward marches, with and
-  without exercise, about 0.4 s (`lsv/docs/design.md` section 13).
+
+**LSV** (`lsv/`, build "LSV3", checked on the board 11, 12 and 17 October 2026):
+
+| check | result |
+|---|---|
+| the board against the bit-accurate model (`lsv/host/board_check_lsv.py`) | identical: every price, every row of each final marginal and the flags of 29 marches, and every node of 16 backward marches with early exercise (American puts and calls) |
+| the 29 marches | five saved chains (SPY's among them, and one with an expiry an hour away, on a march of its own), the greeks' marches, two barrier options (one with daily fixings), and two surfaces moved by the greeks and the vega |
+| the desk's marks repriced | 0.021-0.027 vol points rms |
+| quotes inside the market's spread | 407, 396 and 349 of 441, 433 and 360: as many as the marks, give or take two |
+| barrier options against a Monte Carlo of the same model | knock-outs within 0.0002 of the forward, no-touch probabilities within 0.001-0.003 (`lsv/docs/products_validation.txt`) |
+
+| job on the board | time |
+|---|---|
+| a chain | 0.7 s |
+| a live chain: fetched from Deribit, its surface fitted on the computer, its Heston part fitted on the engine, the chain priced | about 8 s |
+| a chain's greeks under three smile dynamics: sticky strike and sticky moneyness (each with the leverage refitted on the engine), and the model's own | 3 s |
+| a barrier option, its greeks, its vega per expiry | about 3 s, 8-15 s, 24-44 s |
+| an American option: two backward marches, with and without early exercise (`lsv/docs/design.md` section 13) | about 0.4 s |
+
+- It prices every expiry from 15 minutes away, the day's own options included.
+  Its link runs at 2 Mbaud, the other builds' at 1 Mbaud.
+- **The service** (`lsv/host/lsv_service.py`) marks BTC and ETH every few
+  minutes, refits its stochastic part once a day, and prices and checks three
+  reference barrier options every cycle, with a deeper check against float64 and
+  a Monte Carlo every hour. `lsv/host/lsvctl.sh` starts, stops, reports on and
+  installs it permanently; `lsv/docs/service.md` explains each step and how to
+  view the results.
+- **Paper trading** (`lsv/host/paper.py`, `lsv/docs/paper.md`): crypto options
+  simulated on Deribit's live market, and US stock options in Alpaca's paper
+  account, which the service marks every few cycles.
+
+**Also verified on the board:**
+
 - **Every bitstream over Wi-Fi** (`esp01s/`, 22 November; the `hft_fpga`
   repository's module firmware, the ESP-01S on JP9, SW0 up): `board_check.py`
   (Bates) and `pde_field_probe.py` word for word, a filter observation 8.5 ms
