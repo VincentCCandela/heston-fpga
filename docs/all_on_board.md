@@ -371,6 +371,25 @@ engine for both (the six recorded chains, AMC's of the close and 80 moved ones):
 times, 7 at the desk's prices where the engine was unstable (10 to 13 legs, where before there were 0 to 12 at no price
 of the engine's), and 4 with a leg or two more, whose delta's march alone was unstable.
 
+**Orders at once, and none on old quotes, 25 November 2026.** Each underlying's steps now follow its book at once
+(sw/lib/strategy.c st_book_done): its open orders are looked at on the chain just read, its positions marked and closed
+where a rule says so, and its passing candidates entered, best first, within the day's counts. Before, all of that
+waited for the cycle's end, so an order went out on prices up to 12 minutes old (SOFI's of 10:19:25 on prices of
+10:07:27); now 1 to 2.5 minutes after the chain has been read, and it stands until that name's prices of the next cycle,
+about 12 minutes on. The candidates are ranked within their own book, so the names earlier in the list (SOFI, F, AMC,
+INTC, PFE, T) have the first claim on the day's three orders; the entries' hours (10:00 to 15:00) and the expiry day's
+15:30 are those of the moment, not of the cycle's start. And no order goes out, to open or to close, on a chain whose
+newest quote was more than 120 s old when it had been read (max_quote_age; the say record "no orders on these prices",
+with its age): on 25 November that age was 41 s at the median and at most 71 s, but for the two stalls. The day's
+unrealized, for the daily loss, is the positions' at their latest marks, and a cycle that runs past the session's close
+(13:00 on 27 November) sends nothing once it is over. One book's passing candidates are held at a time now (32 at most),
+which leaves the LSV program 5,800 bytes of the 512 KB. Checked: tools/check_strategy_c.py with the Python's entries
+given one book at a time, as the board now makes them (the same order, every number); tools/check_trade.py on the board
+alone and on this computer, 13 checks: the trade from its order to its close as before, the order sent once SOFI was
+priced, the chain 30 s before the cycle traded and 300 s before it not (the board saying why), and nothing sent after a
+close 5 s into the cycle; the recorded cycle on the board, 92 records, 2,983 numbers the same but the order's time (336 s
+earlier: after SOFI's book) and the stages' milliseconds, 401.2 s.
+
 The parts of the C checked against the Python: the PDE client word for word, the carry and the European equivalents
 to rounding at the same tree steps, the strategy's candidates and entries exactly (tools/check_strategy_c.py: the
 Python's books through the C). What differs is the lighter numerics' (sw/README.md).

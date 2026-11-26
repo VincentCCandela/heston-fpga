@@ -1,8 +1,8 @@
 /* The strategy's candidates in C (sw/lib/strategy.c st_candidates) on books the Python built (tools/
    check_strategy_c.py writes them): the legs with their prices and deltas, the chances, the at-the-money vols,
    the realized vol, the events and ex-dates.  Prints every candidate: its book, expiry, kind, legs, numbers and
-   the bits of what keeps it out.
-       test_strategy_logic BOOKS */
+   the bits of what keeps it out; with a moment, the orders too, each book's entered once it is built (st_book_done).
+       test_strategy_logic BOOKS [NOW] */
 #include <stdio.h>
 #include <string.h>
 #include "lib/strategy.h"
@@ -40,6 +40,12 @@ int main(int argc, char **argv) {
     st_config cfg;
     st_default_config(&cfg);
     st_init(&S, &cfg, emit, 0, 1);
+    int entries = argc > 2;                             /* the entries at this moment (New York, trading) */
+    if (entries) {
+        long long now = 0;
+        sscanf(argv[2], "%lld", &now);
+        st_cycle_begin(&S, now, 1, 0);                  /* trading, the session's close 16:00 */
+    }
     char tag[16];
     while (fscanf(f, " %15s", tag) == 1) {
         if (!strcmp(tag, "BOOK")) {
@@ -90,14 +96,11 @@ int main(int argc, char **argv) {
         } else if (!strcmp(tag, "END")) {
             st_candidates(&S, &desks[S.nbooks]);
             st_keep_book(&S);
+            if (entries) st_book_done(&S);              /* no orders yet to poll, nothing held: its entries */
         }
     }
-    if (argc > 2) {                                     /* the entries at this moment (New York, trading) */
-        long long now = 0;
-        sscanf(argv[2], "%lld", &now);
-        S.now = now;
-        S.trading = 1;
-        st_cycle_end(&S, 0, 0);                          /* polls, settles, manages nothing yet: the entries */
+    if (entries) {
+        st_cycle_end(&S, 0, 0);
         return 0;
     }
     for (int i = 0; i < S.nkeep; i++) emit(OUT_CANDIDATE, &S.keep[i], sizeof S.keep[i]);

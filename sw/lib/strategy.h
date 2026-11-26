@@ -15,7 +15,7 @@
 #define ST_SYMBOLS 6
 #define LEG_MAX 128                /* the book being built: the legs priced (beyond, the most out of the money go) */
 #define LEG_KEEP 48                /* a book kept for the rest of the cycle: its held legs and the passing candidates' */
-#define KEEP_MAX 64
+#define KEEP_MAX 32                /* one book's passing candidates (each book's are entered before the next) */
 #define VERT_MAX 32
 #define POS_MAX 32
 #define ORD_MAX 24
@@ -44,6 +44,8 @@ typedef struct {
     double event_move, event_ratio, fee;
     int model;
     int dry_fill_trades;                                     /* 1 "trades", 0 "natural" */
+    int max_quote_age;                                       /* s: no order on a chain whose newest quote is older
+                                                                when it has been read (0: no limit) */
 } st_config;
 
 typedef struct { int32_t day, strike_milli; uint8_t call; } opt_id;    /* an option of the underlying's own root */
@@ -75,6 +77,7 @@ typedef struct {
     int natm; double atm_T[16], atm_w[16];
     double fit_rms, fit_worst; int fit_inside, fit_n, fit_solves;
     uint32_t seconds_ms;
+    int32_t age;                  /* s: the chain's newest quote's age when the chain had been read */
 } book_t;
 
 typedef struct {
@@ -100,6 +103,7 @@ typedef struct {
     int nev; st_event ev[EVENT_MAX];
     int nex; int64_t exdates[DIV_MAX];
     int board;
+    int32_t age;
 } kbook_t;
 
 typedef struct { int side; opt_id id; double K; int call; } pleg_t;
@@ -139,7 +143,8 @@ enum { OUT_SAY = 1, OUT_ORDER = 2, OUT_CANCEL = 3, OUT_OPENED = 5, OUT_CLOSED = 
        OUT_EQUITY = 8, OUT_BOOK = 9 };
 enum { SAY_STALE = 1, SAY_DESK_PRICES = 2, SAY_WAIT_CLOSE = 3, SAY_STOP = 4, SAY_DAY_LOSS = 5, SAY_NO_BOOK = 6,
        SAY_RESYNC = 7 /* the board's input was malformed: a = the times so far, b = the bytes dropped */,
-       SAY_CHAIN_FULL = 8 /* the chain had more quotes than the board holds: a = those dropped, b = QUOTE_MAX */ };
+       SAY_CHAIN_FULL = 8 /* the chain had more quotes than the board holds: a = those dropped, b = QUOTE_MAX */,
+       SAY_OLD_QUOTES = 9 /* no order on this chain: its newest quote was a seconds old when it had been read */ };
 enum { CLOSE_ORDER = 1, CLOSE_EXPIRED = 2, CLOSE_EXPIRY_NEAR = 3, CLOSE_EVENT = 4, CLOSE_EXDIV = 5, CLOSE_PROFIT = 6,
        CLOSE_STOP = 7 };
 typedef struct { int code; char sym[8]; double a, b; int64_t now; } out_say;
@@ -170,7 +175,8 @@ struct strategy {
     uint64_t t0; int64_t close;   /* the clock then; the session's close */
     book_t work;                  /* the book being built */
     int nbooks; kbook_t books[ST_SYMBOLS];
-    int nkeep; cand_t keep[KEEP_MAX];
+    int nkeep; cand_t keep[KEEP_MAX];       /* the passing candidates of the book just built, until st_book_done */
+    uint32_t said;                          /* the notes said this cycle, 1 << SAY_* (those said once a cycle) */
 };
 
 void st_default_config(st_config *c);
@@ -183,7 +189,10 @@ int  st_book(strategy_t *s, const chain_t *ch, desk_t *d, double S1, int session
              const double *closes, int nclose, const int64_t *listed_day, int nlisted, st_price_fn price, void *pctx);
 void st_candidates(strategy_t *s, const desk_t *d);     /* on the book being built (s->work) */
 void st_keep_book(strategy_t *s);                         /* it into s->books, its kept candidates remapped */
-/* the rest of the cycle: the orders polled, expired positions settled, exits, entries, the records */
+/* the underlying just kept, at once: its open orders polled on its chain, its positions marked and closed where a rule
+   says so, its passing candidates entered, and those candidates' records */
+void st_book_done(strategy_t *s);
+/* the rest of the cycle: expired positions settled, the day's unrealized, the cycle's record */
 void st_cycle_end(strategy_t *s, const st_closes *closes, int ncl);
 void st_say(strategy_t *s, int code, const char *sym, double a, double b);
 double st_risk(const st_state *st, const char *sym);

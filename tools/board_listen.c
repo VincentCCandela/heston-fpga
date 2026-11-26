@@ -510,8 +510,9 @@ static const char *kind_name(int k) { return k == 0 ? "put" : k == 1 ? "call" : 
 static const char *note(int c) {
     static const char *t[] = {"?", "stale chain", "the desk's prices (the engine failed)", "waiting for the close", "stopped",
                               "the day's loss limit", "no book", "the input was malformed: dropped to the next cycle",
-                              "the chain had more quotes than the board holds (the ones it used least dropped)"};
-    return t[c >= 1 && c <= 8 ? c : 0];
+                              "the chain had more quotes than the board holds (the ones it used least dropped)",
+                              "no orders on these prices this cycle: the newest option quote was this many seconds old"};
+    return t[c >= 1 && c <= 9 ? c : 0];
 }
 
 static int64_t wall_of(int64_t t) { return now_ns(CLOCK_REALTIME) - (mono() - t); }    /* a monotonic time's, UTC ns */

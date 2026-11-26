@@ -64,6 +64,8 @@ static void attempts_set(st_state *st, uint64_t key, int n) {
     if (st->natt < ATT_MAX) { st->att_key[st->natt] = key; st->att_n[st->natt] = n; st->natt++; }
 }
 
+static int64_t moment(const strategy_t *s);
+
 static int same_id(const opt_id *a, const opt_id *b) {
     return a->day == b->day && a->strike_milli == b->strike_milli && a->call == b->call;
 }
@@ -82,6 +84,7 @@ void st_default_config(st_config *c) {
     c->expiry_close = 15 * 60 + 30; c->entry_start = 10 * 60; c->entry_end = 15 * 60;
     c->event_move = 0.03; c->event_ratio = 1.5; c->fee = 0.03;
     c->model = M_LSV; c->dry_fill_trades = 1;
+    c->max_quote_age = 120;
 }
 
 /* ---- the state's views (strategy.py risk, open positions and orders) ------------------------------------------ */
@@ -190,6 +193,7 @@ int st_book(strategy_t *s, const chain_t *ch, desk_t *d, double S1, int session_
     memcpy(b->sym, ch->sym, 8);
     b->chain_now = ch->now;
     b->spot = ch->spot;
+    b->age = (int32_t)(moment(s) - ch->now);
     if (session_open) {                               /* a chain from before today's open: the last session's */
         int64_t day = tm_ny_days(s->now);
         int y, mo, dd;
@@ -353,7 +357,7 @@ void st_keep_book(strategy_t *s) {
     k->ok = b->ok; k->chain_now = b->chain_now; k->spot = b->spot; k->S1 = b->S1; k->rv = b->rv;
     k->nev = b->nev; memcpy(k->ev, b->ev, sizeof k->ev);
     k->nex = b->nex; memcpy(k->exdates, b->exdates, sizeof k->exdates);
-    k->board = b->board;
+    k->board = b->board; k->age = b->age;
     static int map[LEG_MAX];
     for (int i = 0; i < b->nlegs; i++) map[i] = -1;
     for (int i = 0; i < b->nlegs && k->nlegs < LEG_KEEP; i++)
@@ -502,7 +506,7 @@ void st_say(strategy_t *s, int code, const char *sym, double a, double b) {
     memset(&o, 0, sizeof o);
     o.code = code;
     if (sym) memcpy(o.sym, sym, 8);
-    o.a = a; o.b = b; o.now = s->now;
+    o.a = a; o.b = b; o.now = moment(s);
     s->emit(OUT_SAY, &o, sizeof o);
 }
 
@@ -513,6 +517,7 @@ void st_cycle_begin(strategy_t *s, int64_t now, int trading, int64_t close) {
     s->close = close ? close : tm_expiry(tm_ny_days(now));
     s->nbooks = 0;
     s->nkeep = 0;
+    s->said = 0;
     int64_t day = tm_ny_days(now);
     st_state *st = &s->st;
     if (st->day != day) {
@@ -597,15 +602,15 @@ static void close_position(strategy_t *s, position_t *p, double debit, double fe
     st->realized += (p->credit - debit) * 100.0 * qty;
     p->fees += fees;
     if (qty < p->qty) p->qty -= qty;
-    else { p->open = 0; p->closed = s->now; p->debit = debit; }
-    out_closed oc = {p->id, qty, debit, fees, pnl, reason, why_a, s->now};
+    else { p->open = 0; p->closed = moment(s); p->debit = debit; }
+    out_closed oc = {p->id, qty, debit, fees, pnl, reason, why_a, moment(s)};
     s->emit(OUT_CLOSED, &oc, sizeof oc);
 }
 
 static void filled(strategy_t *s, order_t *o, double price, int qty) {
     st_state *st = &s->st;
     o->status = 1;
-    o->filled = s->now;
+    o->filled = moment(s);
     o->fill_price = price;
     double fees = s->cfg.fee * o->nl * qty;
     st->fees += fees;
@@ -617,8 +622,9 @@ static void filled(strategy_t *s, order_t *o, double price, int qty) {
         memcpy(p->sym, o->sym, 8);
         p->expiry = o->expiry; p->kind = o->kind; p->nl = o->nl;
         for (int j = 0; j < o->nl; j++) p->legs[j] = o->legs[j];
-        p->qty = qty; p->credit = price; p->width = o->width; p->fees = fees; p->opened = s->now; p->open = 1;
-        out_opened oo = {p->id, o->id, qty, price, fees, o->fill_how, s->now};
+        p->qty = qty; p->credit = price; p->width = o->width; p->fees = fees; p->opened = moment(s); p->open = 1;
+        p->mark = price;                                  /* until its first mark */
+        out_opened oo = {p->id, o->id, qty, price, fees, o->fill_how, p->opened};
         s->emit(OUT_OPENED, &oo, sizeof oo);
     } else {
         position_t *p = position_by_id(st, o->position);
@@ -626,19 +632,27 @@ static void filled(strategy_t *s, order_t *o, double price, int qty) {
     }
 }
 
-static void poll_orders(strategy_t *s) {
+static void poll_orders_of(strategy_t *s, const char *sym) {         /* sym 0: every underlying's */
     st_state *st = &s->st;
     for (int i = 0; i < st->nord; i++) {
         order_t *o = &st->ord[i];
-        if (o->status != 0) continue;
+        if (o->status != 0 || (sym && strncmp(o->sym, sym, 8))) continue;
         double price;
         if (dry_poll(s, o, &price)) { filled(s, o, price, o->qty); continue; }
         if (dry_done(o)) {
             o->status = 2;
-            out_cancel oc = {o->id, s->now};
+            out_cancel oc = {o->id, moment(s)};
             s->emit(OUT_CANCEL, &oc, sizeof oc);
         }
     }
+}
+
+/* the open positions' unrealized, each at its latest mark */
+static double unrealized_now(const st_state *st) {
+    double u = 0.0;
+    for (int i = 0; i < st->npos; i++)
+        if (st->pos[i].open) u += (st->pos[i].credit - st->pos[i].mark) * 100.0 * st->pos[i].qty;
+    return u;
 }
 
 /* _settle: positions past their expiry settled at the stock's close that day (each leg's value then) */
@@ -690,16 +704,15 @@ static void targets(order_t *o, const double *mids, double net_mid) {
     }
 }
 
-/* _manage: the positions marked; closed where a rule says so (orders only while the market is open) */
-static void manage(strategy_t *s) {
+/* _manage, one underlying's (the book just kept): its positions marked; closed where a rule says so (orders only when
+   may_order: the market open, the session not over, the quotes not old) */
+static void manage_book(strategy_t *s, const kbook_t *b, int may_order) {
     const st_config *cfg = &s->cfg;
     st_state *st = &s->st;
-    double unreal = 0.0;
+    int64_t t = moment(s);
     for (int i = 0; i < st->npos; i++) {
         position_t *p = &st->pos[i];
-        if (!p->open) continue;
-        const kbook_t *b = book_of(s, p->sym);
-        if (!b) continue;
+        if (!p->open || strncmp(p->sym, b->sym, 8) || !b->ok) continue;
         int li[4], all = 1;
         for (int j = 0; j < p->nl; j++) { li[j] = leg_in(b->legs, b->nlegs, &p->legs[j].id); all &= li[j] >= 0; }
         if (!all) continue;
@@ -714,18 +727,17 @@ static void manage(strategy_t *s) {
         double cmid = close1 + (m_isfinite(mid0) ? mid0 - close0 : 0.0);
         double cnat = m_isfinite(nat0) ? nat0 + close1 - close0 : cmid + 0.05;
         p->mark = cmid;
-        unreal += (p->credit - cmid) * 100.0 * p->qty;
         int closing = 0;
         for (int k = 0; k < st->nord; k++)
             if (st->ord[k].status == 0 && !st->ord[k].opening && st->ord[k].position == p->id) closing = 1;
-        if (closing || !s->trading) continue;
+        if (closing || !may_order) continue;
         int reason = 0, urgent = 0;
         double why_a = 0.0;
         int ps = -1, cs = -1;
         for (int j = 0; j < p->nl; j++) if (p->legs[j].side < 0) { if (p->legs[j].call) cs = li[j]; else ps = li[j]; }
         int has_call = 0;
         for (int j = 0; j < p->nl; j++) if (p->legs[j].call) has_call = 1;
-        if (tm_ny_days(s->now) == tm_ny_days(p->expiry) && tm_ny_minute(s->now) >= cfg->expiry_close) {
+        if (tm_ny_days(t) == tm_ny_days(p->expiry) && tm_ny_minute(t) >= cfg->expiry_close) {
             for (int q = 0; q < 2 && !reason; q++) {
                 int k = q ? cs : ps;
                 if (k < 0) continue;
@@ -738,7 +750,7 @@ static void manage(strategy_t *s) {
         if (!reason) for (int k = 0; k < b->nev; k++) if (b->ev[k].expiry <= p->expiry) { reason = CLOSE_EVENT; break; }
         if (!reason && has_call && cs >= 0) {
             for (int k = 0; k < b->nex; k++)
-                if (b->exdates[k] <= p->expiry && (b->exdates[k] - s->now) < (int64_t)(1.5 * 86400) &&
+                if (b->exdates[k] <= p->expiry && (b->exdates[k] - t) < (int64_t)(1.5 * 86400) &&
                     b->S1 >= b->legs[cs].K * (1 - cfg->near_pct)) { reason = CLOSE_EXDIV; urgent = 1; break; }
         }
         if (!reason && cmid <= (1.0 - cfg->take_profit) * p->credit + 1e-9) { reason = CLOSE_PROFIT; why_a = 1 - cmid / p->credit; }
@@ -764,8 +776,6 @@ static void manage(strategy_t *s) {
         targets(&o, mids, cmid);
         place(s, &o);
     }
-    if (!st->has_dsu) { st->day_start_unrealized = unreal; st->has_dsu = 1; }
-    st->unrealized = unreal;
 }
 
 static int cmp_cand(const cand_t *a, const cand_t *b) {           /* (score, credit / max loss), descending */
@@ -786,15 +796,25 @@ static int size(const strategy_t *s, const cand_t *c, double limit, double *room
     return per > 0 ? (int)m_floor(*room / per + 1e-9) : 0;
 }
 
-/* _enter: the best candidates within the counts and the caps, a limit order each */
+/* _enter, the book just kept: its best candidates within the counts and the caps, a limit order each.  The day's
+   unrealized is the positions' at their latest marks less theirs at the day's first cycle's end (none before that). */
 static void enter(strategy_t *s) {
     const st_config *cfg = &s->cfg;
     st_state *st = &s->st;
-    int minute = tm_ny_minute(s->now);
-    if (st->stopped) { st_say(s, SAY_STOP, 0, 0, 0); return; }
+    int minute = tm_ny_minute(moment(s));
+    if (st->stopped) {
+        if (!(s->said & 1u << SAY_STOP)) st_say(s, SAY_STOP, 0, 0, 0);
+        s->said |= 1u << SAY_STOP;
+        return;
+    }
     if (!(cfg->entry_start <= minute && minute <= cfg->entry_end)) return;
-    double day_pnl = st->realized - st->fees - st->day_start + st->unrealized - (st->has_dsu ? st->day_start_unrealized : 0.0);
-    if (day_pnl <= -cfg->daily_loss * cfg->capital) { st_say(s, SAY_DAY_LOSS, 0, day_pnl, 0); return; }
+    double day_pnl = st->realized - st->fees - st->day_start +
+                     (st->has_dsu ? unrealized_now(st) - st->day_start_unrealized : 0.0);
+    if (day_pnl <= -cfg->daily_loss * cfg->capital) {
+        if (!(s->said & 1u << SAY_DAY_LOSS)) st_say(s, SAY_DAY_LOSS, 0, day_pnl, 0);
+        s->said |= 1u << SAY_DAY_LOSS;
+        return;
+    }
     for (int i = 1; i < s->nkeep; i++) {                  /* sorted, stable */
         cand_t v = s->keep[i]; int j = i - 1;
         while (j >= 0 && cmp_cand(&s->keep[j], &v) > 0) { s->keep[j + 1] = s->keep[j]; j--; }
@@ -855,12 +875,29 @@ static void enter(strategy_t *s) {
     }
 }
 
-void st_cycle_end(strategy_t *s, const st_closes *closes, int ncl) {
-    poll_orders(s);
-    settle(s, closes, ncl);
-    manage(s);
-    if (s->trading) enter(s);
+/* the underlying just kept (st_keep_book): its orders, positions and entries at once, on its chain.  An order needs the
+   chain's newest quote at most max_quote_age old when the chain had been read (Alpaca's option quotes stopped coming
+   twice on 25 November 2026, for about 10 minutes): else the say record, and no order on it this cycle. */
+void st_book_done(strategy_t *s) {
+    if (!s->nbooks) return;
+    const kbook_t *b = &s->books[s->nbooks - 1];
+    int open = s->trading && moment(s) < s->close;     /* a cycle begun before the close can run past it */
+    int old = s->cfg.max_quote_age > 0 && b->age > s->cfg.max_quote_age;
+    if (old && open) st_say(s, SAY_OLD_QUOTES, b->sym, (double)b->age, 0.0);
+    poll_orders_of(s, b->sym);
+    manage_book(s, b, open && !old);
+    if (open && !old) enter(s);
     for (int i = 0; i < s->nkeep; i++) cand_emit(s, &s->keep[i]);        /* the passing ones, with their decisions */
+    s->nkeep = 0;
+}
+
+void st_cycle_end(strategy_t *s, const st_closes *closes, int ncl) {
+    settle(s, closes, ncl);
+    st_state *st = &s->st;
+    st->unrealized = unrealized_now(st);
+    if (!st->has_dsu) { st->day_start_unrealized = st->unrealized; st->has_dsu = 1; }
+    for (int i = 0; i < s->nkeep; i++) cand_emit(s, &s->keep[i]);        /* a book not done (none on the board) */
+    s->nkeep = 0;
     out_equity e;
     memset(&e, 0, sizeof e);
     e.now = s->now; e.realized = s->st.realized; e.fees = s->st.fees; e.unrealized = s->st.unrealized;

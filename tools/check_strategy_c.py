@@ -162,12 +162,14 @@ def main():
                     worst = max(worst, abs(a - bb) if math.isfinite(a) and math.isfinite(bb) else math.inf)
             n += 1
             same_why += why_bits(c.why) == bits
-    # the entries: the same books, a fresh state, 11:00 New York on the chains' day
+    # the entries: the same books, a fresh state, 11:00 New York on the chains' day; the board enters each book's
+    # candidates once it is built (sw/lib/strategy.c st_book_done), so the Python's _enter is given one book at a time
     with tempfile.TemporaryDirectory() as d:
         st = stg.Strategy(cfg, d, market, stg.DryBroker(), log=lambda *_: None)
         day = now.astimezone(eq.NY).date()
         at = dt.datetime.combine(day, dt.time(11, 0), eq.NY).astimezone(eq.UTC)
-        st._enter(books, at)
+        for sym, b in books.items():
+            st._enter({sym: b}, at)
         py_orders = [o for o in st.state["orders"]]
         path = os.path.join(d, "books.txt")
         with open(path, "w") as f:

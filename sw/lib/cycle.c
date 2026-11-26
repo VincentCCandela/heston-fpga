@@ -234,6 +234,7 @@ static void process_symbol(strategy_t *s, st_price_fn price, void *pctx) {
         ms[5] = b->seconds_ms;
         book_msg m = {b, ms};
         cycle_emit(OUT_BOOK, &m, sizeof m);
+        st_book_done(s);                                /* its orders, positions and entries now, on this chain */
     }
     if (ncloses < ST_SYMBOLS) {
         st_closes *c = &closes[ncloses++];
