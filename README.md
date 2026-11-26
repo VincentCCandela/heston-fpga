@@ -708,12 +708,6 @@ expiry). "All options" are the listed options with at least 0.0003 of time
 value, not only the calibration quotes. Pricing them took one to three more
 solves.
 
-| rms by expiry, vol pts | 0.6 d | 1.6 d | 2.6 d | 3.6 d | 7.6 d | 15 d | 22 d | 50 d | 78 d | 169 d | 260 d | 351 d |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| whole chain | 5.34 | 4.65 | 2.52 | 2.95 | 1.41 | 1.43 | 1.70 | 1.21 | 1.25 | 1.64 | 1.59 | 1.52 |
-| up to a week | 4.30 | 3.27 | 1.68 | 2.59 | 1.83 | | | | | | | |
-| a week and more | | | | | 1.61 | 0.79 | 1.55 | 1.02 | 2.91 | 1.27 | 0.85 | 0.67 |
-
 The misses are the model's, not the board's: for the twelve options the
 whole-chain fit missed most, the closed-form Bates price with the fitted
 parameters gives the board's implied volatility within 0.2 vol points.
@@ -723,23 +717,9 @@ sense: variance reverting towards 41 % vol, and rare crashes, one every 3.6
 years of about -26 %. The exception is 25 December, whose deep puts (35 000
 to 45 000) traded at 65 to 80 % vol, steeper than March at the same strikes.
 
-The days around the weekend are what no single parameter set fits. From
-the at-the-money levels that day, the market's forward volatility was
-about 39 % until Saturday morning, 23 % from Saturday to Sunday, 30 % from
-Sunday to Monday and 38 % for the rest of the next week. Bates' expected
-variance can only move steadily towards one long-run level, so the short
-fit ends with mean reversion and long-run variance at the edges of the
-search, and the whole-chain fit buys its short end with 73 small jumps a
-year and a vol-of-vol at its limit. Calibrating the two ends separately is
-the practical answer:
-
-    python3 host/price.py --max-days 15 --out prices_short.csv
-    python3 host/price.py --min-days 7 --out prices_long.csv
-
-(15 keeps the two-week expiry, which the 14 above just missed.) Fitting the
-weekend itself takes a clock in which weekend hours count for less, a
-change to how the host turns dates into model time. That is now done: the
-models run on a business-time clock fitted with them (*Fit quality*, below).
+The chain was split because, before the fitted clock, one Bates fit of the
+whole chain missed its first two expiries, just before the weekend, by about
+5 vol points. The fixes in *Fit quality*, below, made the split unnecessary.
 
 A Bates solve of the whole chain takes 217 ms rather than 100: the explicit
 jump term keeps `lam dt` at or below 1 for the largest jump intensity the
@@ -789,11 +769,6 @@ from 20 hours to 17 days, median bid-ask half-spread 0.86 vol points):
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | Heston | 30.0 | 0.173 | 5.50 | -0.04 | 0.097 | | | | 1.86 / 5.24 vol pts | 66 | 2.3 s |
 | Bates | 30.0 | 0.083 | 1.20 | +0.23 | 0.069 | 6.4 | -0.013 | 0.086 | 0.76 / 2.05 vol pts | 248 | 24.8 s |
-
-| rms by expiry, vol pts | 0.8 d | 1.8 d | 2.8 d | 3.8 d | 9.8 d | 16.8 d |
-|---|---|---|---|---|---|---|
-| Heston | 3.05 | 1.61 | 1.70 | 0.72 | 0.94 | 1.19 |
-| Bates | 1.02 | 0.64 | 0.87 | 0.40 | 0.20 | 0.98 |
 
 Heston cannot bend enough for a smile that is one day from expiry: it runs
 to the edge of its parameter range (mean reversion 30, vol-of-vol 5.5) and
