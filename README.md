@@ -595,19 +595,6 @@ new Bates bitstream:
    reported 0.51 vol points that was 0.66 in exact prices (`docs/design.md`
    section 8). `--jumps one` keeps one law.
 
-On the board, rms / worst in vol points (calibration quotes inside their
-spread):
-
-| | 9 October, live (255 quotes, 1 to 350 days) | 6 October (55 quotes, 0.8 to 17 days) | 4 October (44 quotes, 2 to 173 days) |
-|---|---|---|---|
-| Heston | 2.06 / 7.68 (68) | 1.86 / 5.24 (26) | 1.55 / 5.22 (8) |
-| Heston, fitted clock | 1.34 / 7.97 (82) | 1.00 / 3.10 (33) | 1.38 / 4.65 (16) |
-| Bates | 1.62 / 6.10 (75) | 0.76 / 2.05 (43) | 0.93 / 4.18 (22) |
-| Bates, fitted clock | 0.75 / 3.72 (148) | 0.51 / 1.57 (50) | 0.63 / 2.55 (24) |
-| Bates, fitted clock, a jump law per interval | **0.42 / 2.27 (221)** | **0.26 / 0.87 (54)** | **0.07 / 0.19 (44)** |
-| rough Bergomi | 1.23 / 8.19 (76) | 0.83 / 2.41 (39) | 1.13 / 2.82 (14) |
-| rough Bergomi, cutoff and jumps | 0.57 / 2.34 (185) | 0.54 / 1.56 (48) | 0.32 / 1.12 (41) |
-
 `host/price.py` then prices all 882 listed options of 9 October (three more
 solves): 0.41 vol points rms over the 754 with time value with a law per interval
 (the default on the rebuilt bitstream; 19 minutes from chain to table), 0.74 with
@@ -619,10 +606,9 @@ solves): 0.41 vol points rms over the 754 with time value with a law per interva
   interpolating them). On 4 October Bates with one law and rough Bergomi both
   have 15 for 44 quotes (an expiry with one quote, two of them, fits exactly). On
   the live chain the law-per-interval fit holds on the 122 quotes left out: 0.38
-  vol points rms in exact prices, against 0.43 on the 255 used. Bold: each
-  chain's best.
+  vol points rms in exact prices, against 0.43 on the 255 used.
 - **Exact prices:** at each fit's parameters the closed form gives 0.43, 0.29 and
-  0.13 vol points rms (a law per interval); the engine is within 0.05 to 0.10 rms
+  0.13 vol points rms on the 9, 6 and 4 October chains (a law per interval); the engine is within 0.05 to 0.10 rms
   of them, most at the shortest expiries.
 - **Clocks:** Heston runs the first day at the speed limit (4) with v0 at its
   floor, business time standing in for the curvature it lacks; Bates' clock reads
