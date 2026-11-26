@@ -40,13 +40,56 @@ models are the dynamics; the surface is what a desk would book vanillas at.
 
 ## How it is wired
 
+The models' engines are on the board either way. What differs is who fetches
+the market data and runs the work around the engines: the board on its own,
+fetching over Wi-Fi and running the strategy itself (this branch), or the
+computer as the board's network card, which is how the rest of this README
+runs it.
+
+**The board alone** ([docs/all_on_board.md](docs/all_on_board.md)). An ESP-01S
+Wi-Fi module on the board's 40-pin header (JP9) fetches the market data
+itself, over HTTPS: Alpaca's market clock, the six stocks' prices, daily bars,
+dividends, option chains and open interest, and the Treasury's yield curve. A
+processor inside the FPGA (a 50 MHz RISC-V with a floating-point unit, next to
+the engines) runs the whole strategy: each stock's dividends and borrow, its
+volatility surface, the model's fit and prices on the engine, the candidates,
+the orders and their paper fills. The computer loads the board's program and
+then only listens: it reads the board's orders and reports over USB and writes
+them down.
+
+    internet --> Wi-Fi router --> ESP-01S --UART--> C5G board ---USB---> Ubuntu computer
+                                  (fetches the       (its processor runs   (reads the orders
+                                   data: HTTPS)       the strategy, the     and reports, and
+                                                      engine the model)     writes them down)
+
+- **The board never waits for the computer.** It writes its records into two
+  ring buffers in its memory, one for the orders and fills and one for the
+  rest. The computer's reader (`tools/board_listen.c`) looks at them about
+  1,000 times a second and knows exactly what, if anything, it missed.
+- **The module and the processor keep in step over the UART.** The module
+  never sends more than the processor has room for (`esp01s/main/credit.c`,
+  `sw/plat_board.c`). Either side can restart: the round in progress is
+  dropped, and the two are in step again for the next one.
+- **Set up as the fetcher, the module has no `hft-c5g.local` name.** Its status
+  page is at its address on your network (`esp01s/README.md`, *The board's
+  fetcher*). The processor's bitstreams (`*_soc_c5g.sof`) do not read SW0: the
+  module is always the processor's.
+- **After a power cut** the board starts from the bitstream in its flash, the
+  LSV build without the processor (`lsv/README.md`): the computer loads the
+  processor's bitstream and the strategy's program again over the USB cables.
+
+How long each step takes on the board, live: *The board alone*, under *Timing*.
+
+**The computer as the board's network card.** The computer reads the feeds,
+fits the surfaces, calibrates and prices, and sends the engines their work over
+USB:
+
     internet --> modem --> Ubuntu computer --USB--> C5G board
                            (network card           (runs the models)
                             for the board)   <--USB-- results
 
-The computer is the board's network card. **The board cannot be plugged
-into a modem or router directly**, and this is hardware, not a missing
-feature:
+The board cannot be plugged into a modem or router by cable, and this is
+hardware, not a missing feature:
 
 - Both USB sockets on the board are the kind that plugs *into* a computer:
   the programming cable (USB-Blaster) and a USB-to-serial bridge (FT232R).
@@ -56,34 +99,38 @@ feature:
   If yours is the square kind, plug it into the computer: Ubuntu should use
   it as a network card.
 - Every free data feed is encrypted (HTTPS, secure websockets). Reading
-  them takes a processor with a TLS library.
+  them takes a processor with a TLS library: the computer here, the ESP-01S
+  in the board-alone setup above.
 
-**Or over Wi-Fi.** With an ESP-01S Wi-Fi module on the board's 40-pin header
-and SW0 up, the board is on your network instead of on a USB cable, and every
-tool of every build reaches it with `--port tcp:hft-c5g.local`
-(`esp01s/README.md`). The module passes the same bytes the USB cable carries;
-the computer still reads the feeds, calibrates and prices.
+**Or over Wi-Fi, the module as the link.** With the ESP-01S set up as the link
+rather than the fetcher (its settings choose, not its firmware:
+`esp01s/scripts/flash.py` without `--fetch`) and SW0 up, the board is on your
+network instead of on a USB cable, and every tool of every build reaches it
+with `--port tcp:hft-c5g.local` (`esp01s/README.md`). The module then passes
+the same bytes the USB cable carries; the computer still reads the feeds,
+calibrates and prices.
 
     internet --> modem --> a computer on --Wi-Fi--> ESP-01S --UART--> C5G board
                            your network
 
-What that costs in time is small next to the internet itself:
+What the link costs in time is small next to the internet itself:
 
 | leg | time |
 |---|---|
 | venue to your computer | tens of milliseconds; Deribit's free trade feed is batched every 100 ms |
-| the computer's own work per trade | 0.06 ms median, 0.2 ms at the 99th percentile (measured, `host/selftest.py`) |
 | USB there and back, and the filter | 2.0 ms median, 3.0 ms at the 99th percentile, 3.1 ms at most (measured on the board by `host/board_check.py`, 300 round trips; 0.08 ms of it is the filter) |
+| Wi-Fi there and back through the module, and the filter | 8.5 ms median, nearly all of it the network (`host/board_check.py --port tcp:hft-c5g.local`, *Status*) |
 
-The software keeps three kinds of work apart:
+The software on the computer keeps three kinds of work apart (`host/live.py`):
 
 - **Fast path, synchronous.** A trade comes off the socket, becomes one
   observation, goes to the filter, and the answer is back before the next
   trade is looked at. Nothing else is in that loop.
 - **Slow path, in the background.** The option chain is fetched, the desk
   surface fitted, the model calibrated and every option priced in a second
-  thread. It shares the USB link in pieces of at most 5 ms and never holds it
-  while the PDE engine works, so the fast path does not wait for it.
+  thread. It shares the USB link in pieces of at most 512 bytes, about 5 ms
+  at 1 Mbaud, and never holds it while the PDE engine works, so the fast path
+  does not wait for it.
 - **Saving, asynchronous.** Everything that goes to disk is queued and
   written by a third thread. A slow disk makes the queue longer, nothing
   else.
