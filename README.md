@@ -283,7 +283,8 @@ strategy with the LSV model, on the LSV build with the processor
 (`lsv/quartus/lsv_soc_c5g.qsf`): 31 cycles back to back from 9:30:06 to
 16:03:59, 719 to 799 s each (405 to 480 s the processor's). Per name, from all
 its data arriving to its book and orders, the mean of the 31 cycles from the book
-records' stage times:
+records' stage times. The first three columns are work any model needs; only the
+fourth is the LSV model's:
 
 | name | the carry (dividends and borrow) | the European equivalents of the American quotes | the desk surface (the volatility surface's fit) | the LSV model's fit and prices (on the LSV engine) | all |
 |---|---|---|---|---|---|
