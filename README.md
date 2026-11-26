@@ -278,12 +278,14 @@ prices always come from the engines.
   the same 313 s Heston would take about 670 s, Bates about 940 s, rough Bergomi
   about 1,140 s (only LSV has run live). Cycles run back to back.
 
-**Live with the market open, 25 November:** 31 LSV cycles back to back from
-9:30:06 to 16:03:59, 719 to 799 s each (405 to 480 s the processor's). Per name,
-from all its data arriving to its book and orders, the mean of the 31 cycles
-from the book records' stage times:
+**Live with the market open, 25 November, the LSV model:** the board ran the
+strategy with the LSV model, on the LSV build with the processor
+(`lsv/quartus/lsv_soc_c5g.qsf`): 31 cycles back to back from 9:30:06 to
+16:03:59, 719 to 799 s each (405 to 480 s the processor's). Per name, from all
+its data arriving to its book and orders, the mean of the 31 cycles from the book
+records' stage times:
 
-| name | the carry (dividends and borrow) | the European equivalents of the American quotes | the desk surface (the volatility surface's fit) | the model's fit and prices (the engine) | all |
+| name | the carry (dividends and borrow) | the European equivalents of the American quotes | the desk surface (the volatility surface's fit) | the LSV model's fit and prices (on the LSV engine) | all |
 |---|---|---|---|---|---|
 | SOFI | 12.6 s | 19.2 s | 50.1 s | 13.4 s | 95.4 s |
 | F | 9.1 s | 10.8 s | 26.8 s | 9.4 s | 56.1 s |
@@ -292,7 +294,7 @@ from the book records' stage times:
 | PFE | 13.9 s | 12.4 s | 26.0 s | 9.7 s | 62.1 s |
 | T | 16.9 s | 16.1 s | 39.3 s | 11.3 s | 83.6 s |
 
-- A name takes 39 to 111 s (71 s at the median): the model 9 to 18 s on
+- A name takes 39 to 111 s (71 s at the median): the LSV model 9 to 18 s on
   average, the rest preparing its inputs (0.03 s on the computer for all six);
   the desk surface alone 41 to 54 %.
 - From the newest quote's time stamp to the book: 59 to 187 s (68 to 152 s at
