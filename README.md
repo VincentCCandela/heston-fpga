@@ -547,103 +547,10 @@ tcp:hft-c5g.local` instead of `--port auto`:
   vol points per quote at 16 384 paths, about 0.1 at 262 144, the count used on
   the board (`rbergomi/docs/design.md`, 7.5).
 
-## A real session
+## The particle filter on a recorded morning
 
-**8 October, live, on the board:** `python3 host/price.py` fetched Deribit's BTC
-chain (956 options, 18:10 UTC, a Thursday) and calibrated Bates to 256
-out-of-the-money quotes in twelve expiries, 14 hours to 351 days; two more fits
-within six minutes split it at a week (`--max-days 14`, `--min-days 7`):
-
-| fit | kappa | theta | sigma | rho | v0 | lam | mu_j | delta | rms, all options | solves | engine time |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| whole chain | 3.98 | 0.179 | 5.48 * | -0.40 | 0.069 | 73 | -0.008 | 0.033 | 2.05 vol pts (800) | 324 | 70 s |
-| up to a week | 30.0 * | 0.005 * | 2.60 | -0.19 | 0.119 | 7.5 | -0.030 | 0.080 | 2.66 vol pts (180) | 193 | 19 s |
-| a week and more | 3.96 | 0.166 | 1.84 | -0.05 | 0.123 | 0.28 | -0.298 | 0.223 | 1.55 vol pts (666) | 242 | 51 s |
-
-\* at the edge of the search range; the whole-chain fit also at the engine's
-jump-drift limit (`lam kbar T = -0.5` over the last expiry). "All options": the
-listed ones with at least 0.0003 of time value; pricing them took one to three
-more solves.
-
-- The misses are the model's: for the twelve worst options, the closed-form
-  Bates price at the fitted parameters gives the board's implied vol within 0.2
-  vol points.
-- From a week out one parameter set does well, and makes sense: variance
-  reverting to 41 % vol, a crash of about -26 % every 3.6 years. The exception is 25 December, whose deep
-  puts (35 000 to 45 000) traded at 65 to 80 % vol, steeper than March.
-- The chain was split because, before the fitted clock, one fit missed the two
-  expiries before the weekend by about 5 vol points; *Fit quality*'s fixes
-  removed the need.
-- A whole-chain Bates solve takes 217 ms, not 100: keeping `lam dt` at or below 1
-  for the largest intensity searched (100 a year) stretches 50 time steps to 108
-  for a year-long chain.
-
-**9 October, live, all three models on the board:**
-`rbergomi/host/price_rb.py --live BTC` (960 options at 06:59 UTC, 255
-out-of-the-money quotes in 11 expiries, 1 to 350 days); Heston and Bates fitted
-to the same quotes on the Bates build (`host/calibrate.py --model both`; the
-quotes are in `rbergomi/data/`):
-
-| model | parameters | fit: rms / worst | solves, time |
-|---|---|---|---|
-| Heston | 5 | 2.06 / 7.68 vol pts | 66, 4.0 s |
-| Bates | 8 | 1.62 / 6.10 vol pts | 211, 59.6 s |
-| rough Bergomi, 262 144 paths | 3 + a forward variance level per expiry | 1.23 / 8.19 vol pts | 99, 26 s |
-| *the same quotes with the changes of Fit quality, below:* | | | |
-| Heston on a fitted clock | 5 + 10 clock speeds | 1.34 / 7.97 vol pts | 150, 18 s |
-| Bates on a fitted clock | 8 + 10 clock speeds | 0.75 / 3.72 vol pts | 376, 198 s |
-| Bates on a fitted clock, a jump law per interval | 5 + 33 + 10 clock speeds | **0.42 / 2.27 vol pts** | 1976, 15 min |
-| rough Bergomi with a kernel cutoff and jumps | 7 + 11 levels | 0.57 / 2.34 vol pts | 354, 288 s |
-
-In the first three rows (as first published) rough Bergomi is best at 8 of the
-11 expiries, most at the short end (1.6 vol points at one day; Bates 3.6, Heston
-4.9), with the most parameters and H at the floor of its search (0.01); its
-worst quotes are the far wings of the 77-day quarterly, whose skew one rho cannot
-match. Its path-dependent prices differ from Black-Scholes at the same
-at-the-money vols: a one-touch one standard deviation up about a third cheaper, a
-down-and-in put a quarter to a third dearer (`rbergomi/README.md`).
-
-**Saved chains, on the simulator:** `host/data/` has Deribit's chains of two
-mornings in October 2026 (fetched through a tool, so every price is re-derived
-from its quoted implied vol, mismatched or stale ones dropped), and two whole
-chains, BTC and ETH, from `price.py`'s own download at 00:06 UTC on 11 October.
-
-**6 October, short-dated** (55 out-of-the-money quotes, six expiries from 20
-hours to 17 days, median half-spread 0.86 vol points):
-
-| | kappa | theta | sigma | rho | v0 | lam | mu_j | delta | fit: rms / worst | solves | engine time |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Heston | 30.0 | 0.173 | 5.50 | -0.04 | 0.097 | | | | 1.86 / 5.24 vol pts | 66 | 2.3 s |
-| Bates | 30.0 | 0.083 | 1.20 | +0.23 | 0.069 | 6.4 | -0.013 | 0.086 | 0.76 / 2.05 vol pts | 248 | 24.8 s |
-
-Heston runs to the edge of its range (mean reversion 30, vol-of-vol 5.5) and is
-still 3 vol points off at the first expiry; Bates puts the curvature into jumps
-(about six a year, of 9 %) with a vol-of-vol of 1.2. Priced (`host/price.py`), 44
-of the 58 options fall in their spread under Bates, 26 under Heston. At both
-optima the engine is within 0.05 vol points of the closed form (rms 0.02), and a
-closed-form calibration finds the same parameters (lam 6.5, mu_j -0.013, delta
-0.086). On a fitted clock: Heston 1.00 / 3.10 and Bates 0.51 / 1.57 vol points,
-50 of the 55 quotes in their spread under Bates (on the board).
-
-**4 October, longer** (44 quotes, eight expiries from 2 to 173 days, median
-half-spread 0.47 vol points):
-
-| | kappa | theta | sigma | rho | v0 | lam | mu_j | delta | fit: rms / worst | solves | engine time |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| Heston | 18.9 | 0.184 | 4.89 | -0.12 | 0.086 | | | | 1.55 / 5.22 vol pts | 60 | 2.1 s |
-| Bates | 13.3 | 0.148 | 5.20 | -0.23 | 0.055 | 38 | +0.027 | 0.020 | 0.93 / 4.18 vol pts | 190 | 23.6 s |
-
-Heston's parameters describe prices, not how variance moves (vol-of-vol 4.9,
-mean reversion 19). Bates ends at the engine's jump-drift limit (`lam kbar T <=
-0.5`, design notes section 8), where the engine's own error reaches 0.4 vol
-points at the 173-day expiry (0.06 at the Heston optimum); the closed form goes
-on to lam 51 and rms 0.84. So Bates on this engine is a constrained fit for
-half-year chains, not for the short-dated ones it was added for. On a fitted
-clock: Heston 1.38 / 4.65 and Bates 0.63 / 2.55 vol points (on the board), Bates
-again at the limit.
-
-**Filter** (seven hours of one-minute BTC-PERPETUAL bars, 344 observations after
-merging minutes without a trade):
+Seven hours of one-minute BTC-PERPETUAL bars from Sunday 4 October (344
+observations after merging minutes without a trade), replayed through the filter:
 
 ![replay](docs/replay_2026-10-04.png)
 
