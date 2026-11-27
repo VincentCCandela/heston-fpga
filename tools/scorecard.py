@@ -154,7 +154,7 @@ def record_stocks(a):
                 if sym not in divs:
                     divs[sym] = eq.project_dividends(dividend_history(sym, ch.now), ch.now)
                 em = EquityMarks.build(sym, chain=ch, curve=curve, divs=divs[sym])
-                tag = f"{sym}_{ch.now:%Y-%m-%d_%H%M%S}"
+                tag = f"{sym}_{ch.now:%Y-%m-%d_%H%M%S}" + ("" if m is None else f"_r{m:%H%M}")   # (the round: New York)
                 eq.save_chain(os.path.join(a.dir, f"chain_{tag}.csv"), ch, max_abs_k=1.2)
                 path = os.path.join(a.dir, f"snap_{tag}.rows")
                 write_rows(path, em.rows, ch.now, f"Alpaca {sym} options, European equivalents, tools/scorecard.py record")
