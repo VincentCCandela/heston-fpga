@@ -63,7 +63,30 @@ def say(*a):
 
 
 def snapshots(d):
-    return sorted(glob.glob(os.path.join(d, "snap_*.csv")))
+    """A directory's snapshots: Deribit's chains (snap_*.csv) and stocks' European equivalents (snap_*.rows)."""
+    return sorted(glob.glob(os.path.join(d, "snap_*.csv")) + glob.glob(os.path.join(d, "snap_*.rows")))
+
+
+def read_any(path):
+    """(rows, now) of a snapshot either kind.  A .rows file is JSON: every market.OptionRow field, the expiry
+    as its exact time (16:00 New York for a stock option, which Deribit's names cannot say)."""
+    if not path.endswith(".rows"):
+        return market.read_snapshot(path)
+    with open(path) as f:
+        js = json.load(f)
+    rows = [market.OptionRow(r["name"], dt.datetime.fromisoformat(r["expiry"]), r["strike"], r["is_call"],
+                             r["forward"], r["mark"], r["bid"], r["ask"], r["mark_iv"], r["open_interest"])
+            for r in js["rows"]]
+    return rows, dt.datetime.fromisoformat(js["now"])
+
+
+def write_rows(path, rows, now, note):
+    with open(path + ".part", "w") as f:
+        json.dump(dict(now=now.isoformat(), note=note,
+                       rows=[dict(name=r.name, expiry=r.expiry.isoformat(), strike=r.strike, is_call=bool(r.is_call),
+                                  forward=r.forward, mark=r.mark, bid=r.bid, ask=r.ask, mark_iv=r.mark_iv,
+                                  open_interest=r.open_interest) for r in rows]), f)
+    os.replace(path + ".part", path)
 
 
 def strike_grid(T: float, x_step: float = X_STEP) -> np.ndarray:
@@ -93,7 +116,58 @@ def nearest(values, t: float, tol: float = 2e-6):
 
 
 # ---- record -------------------------------------------------------------------------------------------------------
+def record_stocks(a):
+    """Each name's chain from Alpaca at each New York time of --at today (or now, with --at now): the European
+    equivalents of its quotes (the carry the options imply, Alpaca's dividends, the Treasury's curve:
+    lsvfpga/equity_marks.py, as the desk builds them), saved as snap_<NAME>_<time>.rows; the raw chain beside it
+    (chain_<NAME>_<time>.csv)."""
+    sys.path.insert(0, os.path.join(ROOT, "lsv", "host"))
+    from hestonfpga import equity as eq
+    from lsvfpga.alpaca import Alpaca
+    from lsvfpga.equity_marks import EquityMarks, dividend_history
+    os.makedirs(a.dir, exist_ok=True)
+    api = Alpaca()
+    names = [s.strip().upper() for s in a.stocks.split(",") if s.strip()]
+    today = dt.date.fromisoformat(a.day) if a.day else dt.datetime.now(eq.NY).date()
+    if a.at == "now":
+        moments = [None]
+    else:
+        moments = [dt.datetime.combine(today, dt.time(*map(int, hm.split(":"))), eq.NY) for hm in a.at.split(",")]
+    divs = {}
+    for m in moments:
+        if m is not None:
+            wait = (m - dt.datetime.now(eq.NY)).total_seconds()
+            if wait < -600:
+                say(f"{m:%H:%M} New York has passed: skipped")
+                continue
+            if wait > 0:
+                say(f"waiting for {m:%H:%M} New York")
+                time.sleep(wait)
+        try:
+            curve = eq.RateCurve.fetch(dt.datetime.now(eq.UTC))
+        except (OSError, ValueError) as e:
+            say(f"no Treasury curve ({e}): a flat 4 %")
+            curve = eq.RateCurve.flat(0.04)
+        for sym in names:
+            try:
+                ch = eq.chain_from_alpaca(api, sym)
+                if sym not in divs:
+                    divs[sym] = eq.project_dividends(dividend_history(sym, ch.now), ch.now)
+                em = EquityMarks.build(sym, chain=ch, curve=curve, divs=divs[sym])
+                tag = f"{sym}_{ch.now:%Y-%m-%d_%H%M%S}"
+                eq.save_chain(os.path.join(a.dir, f"chain_{tag}.csv"), ch, max_abs_k=1.2)
+                path = os.path.join(a.dir, f"snap_{tag}.rows")
+                write_rows(path, em.rows, ch.now, f"Alpaca {sym} options, European equivalents, tools/scorecard.py record")
+                age = (dt.datetime.now(eq.UTC) - ch.now).total_seconds()
+                say(f"{sym}: {len(ch.quotes)} quotes, {len(em.rows)} European equivalents in {len(em.expiries)} "
+                    f"expiries, stock {em.carry.spot:.4g}, newest quote {age:.0f} s old -> {os.path.basename(path)}")
+            except Exception as e:                      # one name's failure leaves the others
+                say(f"{sym}: no snapshot ({type(e).__name__}: {e})")
+
+
 def cmd_record(a):
+    if a.stocks:
+        return record_stocks(a)
     from hestonfpga import feeds
     os.makedirs(a.dir, exist_ok=True)
     for n in range(a.count):
@@ -238,11 +312,14 @@ class LsvRunner:
         import export_surface
         import lsv_float as lf
         import smiles
-        from lsvfpga import session
+        from lsvfpga import calib, session
+        from lsvfpga import equity_marks as em
+        from lsvfpga import program as pg
         from lsvfpga.calib import fit_heston
         from lsvfpga.chain import price_surface
         from lsvfpga.client import LsvClient
         self.export_surface, self.lf, self.smiles = export_surface, lf, smiles
+        self.calib, self.em, self.pg = calib, em, pg
         self.fit_heston, self.price_surface = fit_heston, price_surface
         L, self.info = session.connect(port)
         if self.info["simulated"] and port != "sim":
@@ -251,21 +328,34 @@ class LsvRunner:
         self.quick = quick
         self.where = "simulator" if self.info["simulated"] else f"board on {self.info['port']}"
 
-    def run(self, rows, now, T, x):
-        lf, smiles = self.lf, self.smiles
+    def run(self, rows, now, T, x, stock=False):
+        """As the project runs LSV: a crypto chain with the crypto settings (lsvfpga/calib.py BOX and START, the fine
+        and coarse marches of lsv_float); a stock's as the desk's equity marks do (equity_marks.py: the variance
+        scaled into the v grid, EQUITY_BOX and EQUITY_START, every expiry on one fine march of 300 steps, and a
+        march the engine reports saturated priced again with twice the steps up to 1200, then the stochastic part
+        refitted within EQUITY_BOX_NARROW and the steps started over).  The engine's flags are kept for the
+        record, not scored."""
+        lf, smiles, calib, em, pg = self.lf, self.smiles, self.calib, self.em, self.pg
         t0 = time.time()
         surf = self.export_surface.from_rows(rows, now, f"snapshot {now:%Y-%m-%d %H:%M:%S}", verbose=False)
         t_surf = time.time() - t0
         kw = dict(max_nfev=2) if self.quick else {}
-        sv, fi = self.fit_heston(self.cl, surf, start=None, **kw)
-        t_fit = time.time() - t0
+        if stock:
+            fit_kw = dict(scale=calib.variance_scale(surf), box=calib.EQUITY_BOX, start_box=calib.EQUITY_START)
+            fine0, coarse, cut = em.FINE_STEPS, None, em.CUT_DAYS
+        else:
+            fit_kw = {}
+            fine0, coarse, cut = lf.FINE_STEPS, lf.COARSE_STEPS, None
+        t1 = time.time()
+        sv, fi = self.fit_heston(self.cl, surf, start=None, **fit_kw, **kw)
+        t_fit = t_surf + (time.time() - t1)
         ns = [nearest(surf.T, t) for t in T]
         quotes = [smiles.Quote(int(ns[n]), float(k), call, float("nan"), float("nan"))
                   for n in range(len(T)) if ns[n] >= 0 for call in (True, False) for k in x[n]]
         s2 = dataclasses.replace(surf, quotes=quotes)
 
-        def price(fine, coarse):
-            res = self.price_surface(self.cl, s2, sv, fine_steps=fine, coarse_steps=coarse)
+        def price(fine, crs):
+            res = self.price_surface(self.cl, s2, sv, fine_steps=fine, coarse_steps=crs, cut_days=cut)
             calls = [np.full(len(x[n]), np.nan) for n in range(len(T))]
             puts = [np.full(len(x[n]), np.nan) for n in range(len(T))]
             for n in range(len(T)):
@@ -274,7 +364,11 @@ class LsvRunner:
                 k, c, pr = np.asarray(res.k[ns[n]]), np.asarray(res.call[ns[n]], bool), np.asarray(res.price[ns[n]])
                 calls[n][:] = pr[c][:len(x[n])]
                 puts[n][:] = pr[~c][:len(x[n])]
-            return calls, puts, sum(r.cycles for r in res.runs), len(res.runs)
+            status = 0
+            for r in res.runs:
+                status |= r.status
+            flags = sorted({f for r in res.runs for f in r.flags.split(", ") if f != "none"})
+            return calls, puts, sum(r.cycles for r in res.runs), len(res.runs), status, flags
 
         def unrepresentable(puts):
             """The engine's prices are fractions of the forward below 1 (32 bits): a put worth more than the forward
@@ -286,21 +380,46 @@ class LsvRunner:
                 v[bad] = np.nan
             return n
 
-        t1 = time.time()
-        c1, p1, cy1, m1 = price(lf.FINE_STEPS, lf.COARSE_STEPS)
-        t_price = time.time() - t1
+        fine, narrowed, attempts, t_price, cycles, marches = fine0, False, [], 0.0, 0, 0
+        while True:
+            t1 = time.time()
+            c1, p1, cy1, m1, st1, fl1 = price(fine, coarse)
+            t_price += time.time() - t1
+            cycles, marches = cycles + cy1, marches + m1
+            sat = bool(st1 & pg.ST_SAT)
+            attempts.append(f"{fine} steps" + (", saturated" if sat else ""))
+            if not (stock and sat):
+                break
+            if 2 * fine <= em.MAX_FINE_STEPS:
+                fine *= 2
+            elif not narrowed:
+                narrowed = True
+                attempts.append("refitted within the narrow box")
+                t1 = time.time()
+                sv, fi = self.fit_heston(self.cl, surf, start=None, **dict(fit_kw, box=calib.EQUITY_BOX_NARROW), **kw)
+                t_fit += time.time() - t1
+                fine = fine0
+            else:
+                break
         t2 = time.time()
-        c2, p2, _, _ = price(2 * lf.FINE_STEPS, 2 * lf.COARSE_STEPS)
+        try:
+            c2, p2, _, _, st2, fl2 = price(2 * fine, None if coarse is None else 2 * coarse)
+        except Exception as e:                          # (past what the engine's program holds)
+            c2 = [np.full(len(v), np.nan) for v in c1]
+            p2 = [np.full(len(v), np.nan) for v in p1]
+            fl2 = [f"double resolution not run: {type(e).__name__}: {e}"]
         t_double = time.time() - t2
         lost = unrepresentable(p1)
         unrepresentable(p2)
         clk = float(self.info["clk_hz"])
         fit_cycles = int(fi.get("cycles", 0)) if isinstance(fi, dict) else 0
+        steps = f"{fine} fine steps, every expiry on the fine march" if stock else f"{fine} and {coarse} steps (fine and coarse marches)"
         return dict(calls=c1, puts=p1, calls2=c2, puts2=p2, fit_s=t_fit, price_s=t_price, double_s=t_double,
-                    surface_s=t_surf, engine_s=(fit_cycles + cy1) / clk, unrepresentable=lost,
-                    solves=(int(fi.get("marches", 0)) if isinstance(fi, dict) else 0) + m1,
+                    surface_s=t_surf, engine_s=(fit_cycles + cycles) / clk, unrepresentable=lost,
+                    solves=(int(fi.get("marches", 0)) if isinstance(fi, dict) else 0) + marches,
                     params=dict(kappa=sv.kappa, theta=sv.theta, xi=sv.xi, rho=sv.rho, v0=sv.v0),
-                    resolution=f"{lf.FINE_STEPS} and {lf.COARSE_STEPS} steps (fine and coarse marches), doubled")
+                    settings="stock (equity_marks.py)" if stock else "crypto", attempts=attempts,
+                    flags=fl1, flags_double=fl2, resolution=f"{steps}, doubled")
 
 
 def cmd_run(a):
@@ -312,20 +431,21 @@ def cmd_run(a):
         runner = LsvRunner(a.port, a.quick)
     say(f"{a.model}: {runner.where}")
     for path in snapshots(a.dir):
-        out = path[:-4] + f".{a.model}.json"
+        out = os.path.splitext(path)[0] + f".{a.model}.json"
         if os.path.exists(out) and not a.again:
             continue
-        rows, now = market.read_snapshot(path)
+        rows, now = read_any(path)
         T, F, x = common(rows, now, X_STEP * (5 if a.quick else 1))
         rec = dict(snapshot=os.path.basename(path), model=a.model, now=now.isoformat(), where=runner.where,
                    T=T.tolist(), F=F.tolist(), k=[v.tolist() for v in x])
         try:
-            r = runner.run(rows, now, T, x)
+            r = runner.run(rows, now, T, x, **(dict(stock=path.endswith(".rows")) if a.model == "lsv" else {}))
             for key in ("calls", "puts", "calls2", "puts2"):
                 r[key] = [np.asarray(v, dtype=float).tolist() for v in r[key]]
             rec.update(r)
             say(f"{os.path.basename(path)}: {a.model} fitted in {r['fit_s']:.1f} s, priced in {r['price_s']:.1f} s "
-                f"(double resolution {r['double_s']:.1f} s)")
+                f"(double resolution {r['double_s']:.1f} s)" + (f"; {', '.join(r['attempts'])}" if len(r.get("attempts", [])) > 1 else "")
+                + (f"; engine: {', '.join(r['flags'])}" if r.get("flags") else ""))
         except Exception as e:                     # recorded, so that the score shows the failure
             rec["error"] = f"{type(e).__name__}: {e}"
             say(f"{os.path.basename(path)}: {a.model} FAILED: {rec['error']}")
@@ -334,15 +454,33 @@ def cmd_run(a):
 
 
 # ---- score ---------------------------------------------------------------------------------------------------------
+def merged(calls, puts, both) -> "rfree.ChainChecks":
+    """One set of checks from the calls' chain, the puts' chain and parity from the chain of both."""
+    out = rfree.ChainChecks(tol=calls.tol, expiries=calls.expiries, quotes=calls.quotes + puts.quotes)
+    for n, _ in rfree.NAMES:
+        if n == "parity":
+            out.parity = both.parity
+            continue
+        a, b = getattr(calls, n), getattr(puts, n)
+        w = rfree.Worst(worst=max(a.worst, b.worst), count=a.count + b.count, checked=a.checked + b.checked)
+        w.where = (f"calls, {a.where}" if a.worst >= b.worst else f"puts, {b.where}") if w.worst > 0 else ""
+        setattr(out, n, w)
+    return out
+
+
 def score_one(rec) -> dict:
     """The four metrics of one model on one snapshot."""
     T = rec["T"]
     k = [np.asarray(v, dtype=float) for v in rec["k"]]
     calls = [np.asarray(v, dtype=float) for v in rec["calls"]]
     puts = [np.asarray(v, dtype=float) for v in rec["puts"]]
-    # 1 no arbitrage: calls and puts at every common strike
-    arb = rfree.chain(T, [np.concatenate([kk, kk]) for kk in k], [np.concatenate([c, p]) for c, p in zip(calls, puts)],
-                      [np.concatenate([np.ones(len(kk), bool), np.zeros(len(kk), bool)]) for kk in k], tol=TOL)
+    # 1 no arbitrage: the calls and the puts each checked as a chain of their own (bounds, call spreads, butterflies,
+    # calendar), then put-call parity at every strike priced both ways (a chain of both together has each strike
+    # twice, which leaves no butterfly of three different strikes to check)
+    arb = merged(rfree.chain(T, k, calls, [np.ones(len(kk), bool) for kk in k], tol=TOL),
+                 rfree.chain(T, k, puts, [np.zeros(len(kk), bool) for kk in k], tol=TOL),
+                 rfree.chain(T, [np.concatenate([kk, kk]) for kk in k], [np.concatenate([c, p]) for c, p in zip(calls, puts)],
+                             [np.concatenate([np.ones(len(kk), bool), np.zeros(len(kk), bool)]) for kk in k], tol=TOL))
     # 2 error bars: the double resolution's prices against the normal ones
     gap = np.concatenate([np.abs(np.asarray(b, float) - a) for a, b in zip(calls + puts, rec["calls2"] + rec["puts2"])])
     gap = gap[np.isfinite(gap)]
@@ -419,6 +557,9 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("record")
     r.add_argument("--currency", default="BTC")
+    r.add_argument("--stocks", default="", help="US stocks' chains from Alpaca instead, comma separated")
+    r.add_argument("--at", default="now", help="with --stocks: New York times, comma separated (HH:MM), or now")
+    r.add_argument("--day", default="", help="with --stocks --at: the New York date of those times (default today)")
     r.add_argument("--every", type=float, default=15.0, help="minutes between snapshots")
     r.add_argument("--count", type=int, default=8)
     r.add_argument("--dir", required=True)
