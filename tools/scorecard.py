@@ -117,16 +117,41 @@ def nearest(values, t: float, tol: float = 2e-6):
 
 # ---- record -------------------------------------------------------------------------------------------------------
 def record_stocks(a):
-    """Each name's chain from Alpaca at each New York time of --at today (or now, with --at now): the European
-    equivalents of its quotes (the carry the options imply, Alpaca's dividends, the Treasury's curve:
-    lsvfpga/equity_marks.py, as the desk builds them), saved as snap_<NAME>_<time>.rows; the raw chain beside it
-    (chain_<NAME>_<time>.csv)."""
+    """Each name's chain at each New York time of --at today (or now, with --at now): Alpaca's quotes (its free
+    indicative feed), or with --source cboe Cboe's delayed chain read through its quotes page (tools/cboe_pages.py:
+    15 minutes old, so each round is taken 15 minutes after the moment it is to show).  The European equivalents
+    of its quotes (the carry the options imply, Alpaca's dividends, the Treasury's curve: lsvfpga/equity_marks.py,
+    as the desk builds them), saved as snap_<NAME>_<time>.rows; the raw chain beside it (chain_<NAME>_<time>.csv,
+    and Cboe's whole response as cboe_<NAME>_<time>.json.gz).  The rounds on a quarter hour go to --dir15 if given.
+    A name that takes more than --limit seconds is left out of that round (an AMC chain at 9:45 on 27 November 2026
+    kept the desk's surface fit busy for good); a Cboe chain that shows the same moment as the name's last one (the
+    site keeps each chain a few minutes) is not saved again."""
     sys.path.insert(0, os.path.join(ROOT, "lsv", "host"))
+    import signal
     from hestonfpga import equity as eq
     from lsvfpga.alpaca import Alpaca
     from lsvfpga.equity_marks import EquityMarks, dividend_history
+
+    class TooLong(BaseException):           # (not an Exception: no library's except clause takes it)
+        pass
+
+    def too_long(signum, frame):
+        raise TooLong(f"more than {a.limit:.0f} s")
+
+    signal.signal(signal.SIGALRM, too_long)
     os.makedirs(a.dir, exist_ok=True)
-    api = Alpaca()
+    if a.dir15:
+        os.makedirs(a.dir15, exist_ok=True)
+    last_now = {}
+    cboe = a.source == "cboe"
+    if cboe:
+        import gzip
+        from cboe_pages import CboePages
+        pages = CboePages()
+        lag, late = eq.CBOE_DELAY, 150.0        # its chain shows only the moment 15 minutes ago: later is another
+    else:
+        api = Alpaca()
+        lag, late = dt.timedelta(0), 600.0
     names = [s.strip().upper() for s in a.stocks.split(",") if s.strip()]
     today = dt.date.fromisoformat(a.day) if a.day else dt.datetime.now(eq.NY).date()
     if a.at == "now":
@@ -136,33 +161,58 @@ def record_stocks(a):
     divs = {}
     for m in moments:
         if m is not None:
-            wait = (m - dt.datetime.now(eq.NY)).total_seconds()
-            if wait < -600:
+            wait = (m + lag - dt.datetime.now(eq.NY)).total_seconds()
+            if wait < -late:
                 say(f"{m:%H:%M} New York has passed: skipped")
                 continue
             if wait > 0:
-                say(f"waiting for {m:%H:%M} New York")
+                say(f"waiting for {m + lag:%H:%M} New York" + (f" (Cboe's chain then shows {m:%H:%M})" if cboe else ""))
                 time.sleep(wait)
         try:
             curve = eq.RateCurve.fetch(dt.datetime.now(eq.UTC))
         except (OSError, ValueError) as e:
             say(f"no Treasury curve ({e}): a flat 4 %")
             curve = eq.RateCurve.flat(0.04)
+        got = pages.chains(names) if cboe else {}
+        out = a.dir15 if (a.dir15 and m is not None and m.minute % 15 == 0) else a.dir
         for sym in names:
+            signal.alarm(int(a.limit))
             try:
-                ch = eq.chain_from_alpaca(api, sym)
+                if cboe:
+                    raw = got.get(sym)
+                    if not isinstance(raw, str):
+                        raise RuntimeError(f"Cboe's page gave no chain: {raw}")
+                    ch = eq.parse_cboe(json.loads(raw))
+                    if last_now.get(sym) == ch.now:
+                        say(f"{sym}: Cboe's chain still shows {ch.now.astimezone(eq.NY):%H:%M:%S} New York, as last "
+                            f"round: not saved again")
+                        continue
+                else:
+                    ch = eq.chain_from_alpaca(api, sym)
                 if sym not in divs:
                     divs[sym] = eq.project_dividends(dividend_history(sym, ch.now), ch.now)
                 em = EquityMarks.build(sym, chain=ch, curve=curve, divs=divs[sym])
+                signal.alarm(0)
+                last_now[sym] = ch.now
                 tag = f"{sym}_{ch.now:%Y-%m-%d_%H%M%S}" + ("" if m is None else f"_r{m:%H%M}")   # (the round: New York)
-                eq.save_chain(os.path.join(a.dir, f"chain_{tag}.csv"), ch, max_abs_k=1.2)
-                path = os.path.join(a.dir, f"snap_{tag}.rows")
-                write_rows(path, em.rows, ch.now, f"Alpaca {sym} options, European equivalents, tools/scorecard.py record")
+                eq.save_chain(os.path.join(out, f"chain_{tag}.csv"), ch, max_abs_k=1.2)
+                if cboe:
+                    with gzip.open(os.path.join(out, f"cboe_{tag}.json.gz"), "wt") as f:
+                        f.write(raw)
+                path = os.path.join(out, f"snap_{tag}.rows")
+                src = "Cboe (delayed 15 minutes, through its quotes page)" if cboe else "Alpaca"
+                write_rows(path, em.rows, ch.now, f"{src} {sym} options, European equivalents, tools/scorecard.py record")
                 age = (dt.datetime.now(eq.UTC) - ch.now).total_seconds()
+                when = (f"shows {ch.now.astimezone(eq.NY):%H:%M:%S} New York" if cboe else
+                        f"newest quote {age:.0f} s old")
                 say(f"{sym}: {len(ch.quotes)} quotes, {len(em.rows)} European equivalents in {len(em.expiries)} "
-                    f"expiries, stock {em.carry.spot:.4g}, newest quote {age:.0f} s old -> {os.path.basename(path)}")
-            except Exception as e:                      # one name's failure leaves the others
+                    f"expiries, stock {em.carry.spot:.4g}, {when} -> {os.path.basename(path)}")
+            except (Exception, TooLong) as e:           # one name's failure leaves the others
                 say(f"{sym}: no snapshot ({type(e).__name__}: {e})")
+            finally:
+                signal.alarm(0)
+    if cboe:
+        pages.close()
 
 
 def cmd_record(a):
@@ -557,7 +607,11 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("record")
     r.add_argument("--currency", default="BTC")
-    r.add_argument("--stocks", default="", help="US stocks' chains from Alpaca instead, comma separated")
+    r.add_argument("--stocks", default="", help="US stocks' chains instead, comma separated")
+    r.add_argument("--source", choices=("alpaca", "cboe"), default="alpaca",
+                   help="with --stocks: Alpaca's quotes, or Cboe's delayed chain through its quotes page")
+    r.add_argument("--dir15", default="", help="with --stocks --at: the rounds on a quarter hour saved here instead")
+    r.add_argument("--limit", type=float, default=120.0, help="with --stocks: seconds a name may take in a round")
     r.add_argument("--at", default="now", help="with --stocks: New York times, comma separated (HH:MM), or now")
     r.add_argument("--day", default="", help="with --stocks --at: the New York date of those times (default today)")
     r.add_argument("--every", type=float, default=15.0, help="minutes between snapshots")
