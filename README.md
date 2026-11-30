@@ -175,18 +175,6 @@ forms, Monte Carlo and the market:
 | the integer models | float64 | the PDE engine within 2e-6 in price, LSV within 2e-7; rough Bergomi against float64, an exact (Cholesky) simulation and Black-Scholes |
 | the computer's C jobs (*Timing*) | the float64 models: `tools/cjobs.py` | within 1e-15 |
 
-**More checks, most needing no reference** (23 November;
-`tools/correctness.py pde-more`, `lsv-more`, `rb-more` write
-`docs/correctness/*_more.json`, `plot` draws them):
-
-| what | checked against | result |
-|---|---|---|
-| every engine's prices, computed twice | themselves at twice the time steps; the PDE engine's on its other grid | PDE: the two grids differ by about the worse one's error (1.5 vol points at one day, where it is 1.9); twice the steps moves the short grid's one-day prices by 0.35 and halves their error (0.63 to 0.29). LSV: at most 0.03 vol points. Rough Bergomi at H 0.01: 0.64 at the median, beyond the Monte Carlo noise for 236 of 255 quotes, so there the time step is the main error |
-
-Each price at two resolutions: the gap is an error bar without a closed form. On
-the PDE engine it tracks the closed form; on rough Bergomi at H 0.01 the time
-step, not the paths, limits the accuracy.
-
 ## Getting started on Ubuntu 24.04
 
     ./host/setup_ubuntu.sh --check     # what is installed, what is missing; changes nothing
