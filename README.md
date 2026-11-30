@@ -3,15 +3,13 @@
 Four engines for the Terasic Cyclone V GX Starter Kit (C5G, 5CGXFC5C6F27C7), firmware code for the esp01s wifi module, and software to interface with the system from ubuntu:
 
 - **PDE engine:** a whole option chain, every strike and expiry, in one solve,
-  under Heston or Bates (Heston plus jumps). The computer calibrates by asking
-  for solves.
+  under Heston or Bates (Heston plus jumps).
 - **Particle filter:** the spot variance from the trade stream, one trade at a
   time, with or without jumps.
-- **Rough Bergomi Monte Carlo** (`rbergomi/`, with its own model, RTL, tests,
-  software and bitstream): six lanes, one path-step per clock each. One
+- **Rough Bergomi Monte Carlo**: six lanes, one path-step per clock each. One
   solve prices every strike and expiry, and barriers, touches, lookbacks, Asian
   and forward-start options.
-- **LSV** (`lsv/`, likewise): Heston's variance times a leverage function that
+- **Local Stocastic Volatility (LSV)**: Heston's variance times a leverage function that
   reprices the desk's marks. A forward pass of the (x, v) density prices is calculated for every
   strike and expiry; a second one gives spot greeks and barrier options
   (knock-outs, knock-ins, touches; continuous or daily fixings); a backward march
@@ -26,7 +24,7 @@ interest, and the Treasury's curve. A 50 MHz RISC-V with a floating-point unit
 in the FPGA runs the whole strategy. The computer loads its program, then only
 records its orders and reports.
 
-    internet --> Wi-Fi router --> ESP-01S -- gpio pins & UART--> C5G board ---USB---> Ubuntu computer
+    internet --> Wi-Fi router --> ESP-01S (gpio pins & UART) --> C5G board ---USB---> Ubuntu computer
                                   (fetches the       (its processor runs   (reads the orders
                                    data: HTTPS)       the strategy, the     and reports, and
                                                       engine the model)     writes them down)
@@ -37,12 +35,6 @@ records its orders and reports.
 - The module never sends more than the processor has room for
   (`esp01s/main/credit.c`, `sw/plat_board.c`). After a restart of either, the
   round in progress is dropped and the next comes whole.
-- As the fetcher the module has no `hft-c5g.local` name (its status page is at
-  its address); the processor's bitstreams (`*_soc_c5g.sof`)
-  ignore SW0.
-- After a power cut the board loads the LSV build without the processor from
-  its flash; the computer reloads the processor's bitstream and
-  program over USB.
 
 ## Timing: the board against the computer
 
