@@ -281,24 +281,24 @@ week, none of a stressed market.
 
 ## Data
 
-All free, no account needed; `python3 host/live.py --probe <venue>` prints what
-a feed sends.
+The results (*Reference-Free Verification*) use US stock options alone: six
+names (AMC, F, INTC, PFE, SOFI, T), recorded on 27 November 2026 every 15
+minutes from 9:45 to 12:45 New York time, from two sources, by
+`python3 -s tools/scorecard.py record`:
 
 | source | what | note |
 |---|---|---|
-| Deribit, HTTPS `get_book_summary_by_currency` | the whole BTC or ETH option chain: bid, ask, mark, implied vol, the forward of each expiry | what `price.py` and the calibration use |
-| Deribit, websocket `trades.BTC-PERPETUAL.100ms` | perpetual trades | batched every 100 ms; unbatched needs an account |
-| Coinbase Exchange, websocket `matches` | every BTC-USD trade | the venue may drop messages under load |
-| Kraken, websocket v2 `trade` | every BTC/USD trade | |
-| Binance, websocket `btcusdt@trade` | the busiest of the four | not served to US addresses; `--ws-url` for binance.us |
-| Nasdaq, `emi.nasdaq.com/ITCH/Nasdaq ITCH/` | full-day ITCH 5.0 files, 3.5-5.6 GB each | replay with `--itch FILE --symbol AAPL` |
+| Alpaca, `data.alpaca.markets` (its free indicative feed) | each name's option chain (bid, ask), the stock's price, its dividends | needs a free paper account's API key (`ALPACA_KEY_ID`, `ALPACA_SECRET_KEY`) |
+| Cboe, delayed quotes (`www-api.cboe.com/delayed_quote/api/v2/options/<SYMBOL>`) | each name's whole option chain | 15 minutes old, so each round is taken 15 minutes after the moment it shows; read through Cboe's quotes page in headless Chrome (`tools/cboe_pages.py`), as Cboe refuses requests made without a browser |
+| US Treasury, the daily yield curve (CSV) | the risk-free rates | |
 
-Deribit's BTC and ETH options are European with a forward per expiry, as the
-engines price. US stock options are American, their free quotes delayed; a
-delayed index chain (Cboe publishes SPX) would need only a parser in
-`host/hestonfpga/feeds.py`. `live.py --save DIR` records, in the background,
-every trade, chain, filter output, price table and fitted parameter; `--trades`
-and `--chain` replay it.
+US stock options are American and the engines price European options, so each
+chain is turned into its European equivalents (the carry the options imply,
+Alpaca's dividends, the Treasury's curve: `lsv/host/lsvfpga/equity_marks.py`)
+and saved as one snapshot file, with the raw chain beside it. Every model is
+fitted and priced on the very same files: 74 of Alpaca's snapshots and 60 of
+Cboe's (a Cboe chain that still showed the moment of the name's last one was not
+saved again).
 
 ## Numbers
 
