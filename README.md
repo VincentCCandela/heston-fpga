@@ -39,9 +39,9 @@ records its orders and reports.
   (`esp01s/main/credit.c`, `sw/plat_board.c`). After a restart of either, the
   round in progress is dropped and the next comes whole.
 
-## Timing: the board against the computer on shared sample data
+# Timing
 
-# Timing data on a whole sample option chain
+## Timing data on a whole sample option chain
 
 **Board alone:** the board's 50 MHz RISC-V makes the words, runs the engine and
 prices, timed by its own cycle counter (`tools/jitter_alone.py`, `sw/timing.c`).
