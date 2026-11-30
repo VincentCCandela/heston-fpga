@@ -1,6 +1,9 @@
-# Heston, Bates, rough Bergomi and LSV optons pricing and volatility calculations on the Cyclone V GX
+# Heston, Bates, rough Bergomi and LSV options pricing and volatility calculations on the Cyclone V GX
 
-Four engines for the Terasic Cyclone V GX Starter Kit (C5G, 5CGXFC5C6F27C7), firmware code for the esp01s wifi module, and software to interface with the system from ubuntu:
+Four engines for the Terasic Cyclone V GX Starter Kit (C5G, 5CGXFC5C6F27C7), a
+RISC-V processor in the FPGA that runs the whole trading strategy, firmware for
+the ESP-01S Wi-Fi module that fetches the market data, and software for an
+Ubuntu computer that loads the board and records its orders:
 
 - **PDE engine:** a whole option chain, every strike and expiry in one solve
   under Heston or Bates (Heston plus jumps).
@@ -110,6 +113,70 @@ forms, Monte Carlo and the market:
 | the RTL | the integer models: `tb/run_all.py`, `rbergomi/tb/run_all.py`, `lsv/tb/run_all.py` | bit for bit: every table word, the field after every segment, every particle and histogram word, every reply byte at the serial pins, the clock counters |
 | the integer models | float64 | the PDE engine within 2e-6 in price, LSV within 2e-7; rough Bergomi against float64, an exact (Cholesky) simulation and Black-Scholes |
 | the computer's C jobs (*Timing*) | the float64 models: `tools/cjobs.py` | within 1e-15 |
+
+**More checks, most needing no reference** (23 November;
+`tools/correctness.py pde-more`, `lsv-more`, `rb-more`):
+
+| what | checked against | result |
+|---|---|---|
+| every engine's prices, computed twice | themselves at twice the time steps; the PDE engine's on its other grid | PDE: the two grids differ by about the worse one's error (1.5 vol points at one day, where it is 1.9); twice the steps moves the short grid's one-day prices by 0.35 and halves their error (0.63 to 0.29). LSV: at most 0.03 vol points. Rough Bergomi at H 0.01: 0.64 at the median, beyond the Monte Carlo noise for 236 of 255 quotes, so there the time step is the main error |
+
+Each price at two resolutions: the gap is an error bar without a closed form. On
+the PDE engine it tracks the closed form; on rough Bergomi at H 0.01 the time
+step, not the paths, limits the accuracy.
+
+## The four models on the same snapshots
+
+`tools/scorecard.py` judges the four models without a reference: nothing is set
+against the market, Black-Scholes or another model, and every metric is
+computed the same way for every model, on the same snapshots and the same
+strikes (every expiry from 0.5 to 400 days, ln(K/F) from -2 to 2):
+
+1. **No arbitrage:** the model's own calls and puts checked for price bounds,
+   strike order, butterflies, put-call parity and calendar; the worst violation
+   and how many exceed 1e-6.
+2. **Error bars:** every price computed again with every numerical setting
+   doubled (time steps; for rough Bergomi its paths too); the gap.
+3. **Speed:** seconds to fit the model and price the snapshot on the board.
+4. **Implied distribution:** from the model's calls, the probability it puts
+   below the lowest strike and above the highest, and how far its mean is from
+   the forward (it must be the forward).
+
+Prices, gaps and probabilities are in units of the forward.
+
+**The 15-minute rounds** (27 November, 9:45 to 12:45 New York time): six US
+stocks (AMC, F, INTC, PFE, SOFI, T), 74 snapshots of Alpaca's chains and 60 of
+Cboe's, 134 in all; every model fitted and priced on the board.
+
+| model | scored | worst arbitrage | violations over 1e-6 | error bar: largest; median snapshot | fit and price: median; slowest | P below the lowest strike, largest | P above the highest, largest | mean off the forward, largest |
+|---|---|---|---|---|---|---|---|---|
+| Heston | 134 of 134 | 1.3e-5 (price bounds) | 7,204 of 350,126 (2.1 %) | 2.1e-4; 3.5e-5 | 15 s; 27 s | 0.039 | 0.0033 | 1.0e-7 |
+| Bates | 133 of 134 | 2.0e-5 (price bounds) | 5,982 of 347,916 (1.7 %) | 1.5e-3; 4.1e-5 | 833 s; 1,214 s | 0.051 | 0.0033 | 1.0e-7 |
+| rough Bergomi | 134 of 134 | 5.7e-2 (put-call parity) | 246,397 of 350,126 (70 %) | 2.4e-2; 3.9e-3 | 184 s; 484 s | 0.16 | 0.0030 | 2.6e-2 |
+| LSV | 129 of 134 | 3.3e-5 (put-call parity) | 40,875 of 283,692 (14 %) | 1.4e-3; 7.2e-6 | 14 s; 74 s | 0.050 | 0.0030 | 3.2e-6 |
+
+- **Heston and LSV** are the fast ones, about 15 s a snapshot. **Heston and
+  Bates** are the cleanest: about 2 % of their checks exceed 1e-6, the worst by
+  1 to 2e-5 of the forward, and their means sit on the forward. Their calls and
+  puts are tied by parity in the pricing, so parity cannot fail for them.
+- **LSV**'s worst violation is as small (3.3e-5) but 14 % of its checks exceed
+  1e-6, and in every snapshot its worst is put-call parity.
+- **Bates** is as clean as Heston but about 55 times slower to fit (the jump
+  parameters); one fit failed (AMC 10:45: its starting point had a mean jump
+  outside the search box).
+- **Rough Bergomi** is the noisiest: its calls and puts come from Monte Carlo
+  paths (262,144, doubled to 524,288), so put-call parity holds only to the
+  noise, and its error bars are a hundred times Heston's.
+- **LSV** failures: five snapshots (four of them the 11:15 round), the engine
+  saturating at every setting tried (300, 600 and 1,200 steps, and refitted in a
+  narrower box); 53,492 puts worth the forward or more are left out, as the
+  engine caps its prices just below the forward; four snapshots have no error
+  bar, their run at doubled steps having saturated.
+- Alpaca's and Cboe's snapshots give the same picture.
+
+**The 5-minute rounds** (the same morning, every 5 minutes) are still running:
+on the board for their timing, and on this computer's bit-accurate simulators,
+which give the board's results bit for bit.
 
 ## Getting started on Ubuntu 24.04
 
