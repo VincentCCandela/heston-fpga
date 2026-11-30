@@ -125,7 +125,7 @@ Prices, gaps and probabilities are in units of the forward.
 stocks (AMC, F, INTC, PFE, SOFI, T), 74 snapshots of Alpaca's chains and 60 of
 Cboe's, 134 in all; every model fitted and priced on the board.
 
-| model | scored | worst arbitrage | violations over 1e-6 | error bar: largest; median snapshot | fit and price: median; slowest | P below the lowest strike, largest | P above the highest, largest | mean off the forward, largest |
+| model | scored | worst arbitrage | violations over 1e-6 | error bar: largest; median sample | fit and price: median; slowest | P below the lowest strike, largest | P above the highest, largest | mean off the forward, largest |
 |---|---|---|---|---|---|---|---|---|
 | Heston | 134 of 134 | 1.3e-5 (price bounds) | 7,204 of 350,126 (2.1 %) | 2.1e-4; 3.5e-5 | 15 s; 27 s | 0.039 | 0.0033 | 1.0e-7 |
 | Bates | 133 of 134 | 2.0e-5 (price bounds) | 5,982 of 347,916 (1.7 %) | 1.5e-3; 4.1e-5 | 833 s; 1,214 s | 0.051 | 0.0033 | 1.0e-7 |
