@@ -85,8 +85,7 @@ It is timed by its cycle counter (`tools/jitter_alone.py`, `sw/timing.c`).
 - The computer alone is fastest for all six (its rough Bergomi column is the
   simulation only); the board alone is steadiest, 0.4 to 3 µs standard
   deviation.
-- Results match the bit-accurate models to the bit (rough Bergomi's lighter
-  kernel fit matches the same C). Differences: the filter is the Heston processor
+- Results match the models run on cpu with bit-accuracy. Differences: the filter is the Heston processor
   build's 4 x 1024 particles (2 x 1024 in the other columns); the LSV marches use
   raw SVI smiles without correction pieces (a few thousand clocks fewer).
 
