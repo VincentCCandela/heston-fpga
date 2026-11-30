@@ -55,20 +55,16 @@ core (`tools/cjobs.c`) with most programs unloaded but not with real-time status
 
 - Unloaded, the computer wins every job once the round trip counts. Rough
   Bergomi's engine alone is faster (5.9 against 19.4 ms), but its link (28.8 ms,
-  histograms back at 1 Mbaud) and the computer's work (12.4 ms) decide it.
-- The engine's cycle count never varied (6 310 runs, other parameters, the
-  computer busy). The link and the computer's work vary by 0.07 to 1 % of the
-  mean for solves and marches, 15 % for the filter observation (its 2.1 ms is
-  nearly all link).
-- With all cores busy, the board's round trip varies under 3 % (PDE, LSV), the
-  computer alone 15 to 46 %, its slowest run then longer than the board's for
+  at 1 Mbaud) and the computer's work (12.4 ms) give the computer the upper hand in computation power.
+- The board's round trip varies under 3 % (PDE, LSV), the
+  computer alone 15 to 46 %. Its slowest run is then longer than the board's for
   Bates, rough Bergomi and the LSV marches, not for Heston or the filter.
 
 The samples of every condition: `jitter_runs/`.
 
 ### The board alone
 
-The same jobs with no computer or link (24 November): the board's 50 MHz RISC-V makes
+The same jobs with no computer or link: the board's 50 MHz RISC-V makes
 the words, runs the engine and prices, timed by its cycle counter
 (`tools/jitter_alone.py`, `sw/timing.c`). The first two columns repeat the
 table above:
