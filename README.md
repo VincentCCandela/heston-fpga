@@ -276,10 +276,8 @@ element per clock at 50 MHz, one desktop core running compiled and compiled C is
 every job.
 
 - For Heston and Bates a semi-analytic pricer on a PC calibrates faster; the PDE
-  route buys generality, and Monte Carlo prices rough Bergomi (no closed form or
-  PDE) and path-dependent options.
-- The hardware buys determinism: a chain's solve takes the same cycle count, while the computer's slowest
-  runs take 13 to 42 times the usual when its other cores are busy.
+  route is good for generality while the Rough Bergomi Monte Carlo prices path-dependent options.
+- FPGA hardware is essential for latency determinism.
 
 ## Where things are
 
