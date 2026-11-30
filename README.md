@@ -68,7 +68,9 @@ deviation:
   build's 4 x 1024 particles (2 x 1024 on the computer); the LSV computations use
   raw SVI smiles without correction pieces (a few thousand clock-cycles fewer).
 
-**Computations on the Board vs Altenatives**
+**A whole strategy cycle on the board alone** (25 November): six names,
+their recorded chains to the orders, fed in the ESP-01S's place so every model
+sees the same inputs, one run each.
 
 | model | board alone | of it the model's fits and prices |
 |---|---|---|
@@ -76,6 +78,10 @@ deviation:
 | Bates | 649.6 s | 322.0 s |
 | LSV | 403.0 s | 63.9 s |
 | rough Bergomi | 845.0 s | 543.2 s |
+
+The rest of each cycle, 302 to 339 s, is the same work for every model: the
+processor's forwards, European equivalents and desk surfaces for the six names,
+and the strategy's own logic.
 
 
 ### Reference-Free Verification (tools/correctness.py pde-more`, `lsv-more`, `rb-more`):
