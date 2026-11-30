@@ -47,7 +47,7 @@ prices, timed by its own cycle counter (`tools/jitter_alone.py`, `sw/timing.c`).
 with most programs unloaded but not with real-time status. Mean ± standard
 deviation:
 
-| job | Computer Only | Board Alone | Other Computations on Processor | Engine Computations |
+| job | Computer Only | Board Alone | Other Computations on Board Processor | Engine Computations on Board |
 |---|---|---|---|---|
 | filter observation | 65.14 µs ± 42.6 µs | 208.3 µs ± 1.77 µs | 125.2 µs | 83.10 µs |
 | Heston solve | 2.501 ms ± 105 µs | 36.70 ms ± 0.931 µs | 1.652 ms | 35.052 ms |
