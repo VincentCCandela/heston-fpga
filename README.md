@@ -71,35 +71,35 @@ The samples of every condition: `jitter_runs/`.
 Computations on the board's 50 MHz RISC-V makes the words, and runs the engine and prices. 
 It is timed by its cycle counter (`tools/jitter_alone.py`, `sw/timing.c`). 
 
-| job | Computer Only | Computer and Board (round trip) | Board Alone | of it its processor's work | of it the engine |
-|---|---|---|---|---|---|
-| filter observation | 65.14 µs ± 42.6 µs | 2.111 ms ± 315 µs | 208.3 µs ± 1.77 µs | 125.2 µs | 83.10 µs |
-| Heston solve | 2.501 ms ± 105 µs | 40.96 ms ± 45.9 µs | 36.70 ms ± 0.931 µs | 1.652 ms | 35.052 ms |
-| Bates solve | 12.28 ms ± 214 µs | 105.9 ms ± 95.2 µs | 102.0 ms ± 1.49 µs | 1.955 ms | 100.04 ms |
-| rough Bergomi solve | 19.37 ms ± 109 µs | 47.04 ms ± 471 µs | 1.487 s ± 0.367 µs | 1.481 s | 5.8753 ms |
-| LSV fine march | 12.07 ms ± 83.5 µs | 98.91 ms ± 72.8 µs | 100.7 ms ± 1.94 µs | 7.170 ms | 93.495 ms |
-| LSV coarse march | 19.51 ms ± 181 µs | 163.9 ms ± 341 µs | 168.6 ms ± 2.92 µs | 11.73 ms | 156.85 ms |
+| job | Computer Only | Board Alone | of it its processor's work | of it the engine |
+|---|---|---|---|---|
+| filter observation | 65.14 µs ± 42.6 µs | 208.3 µs ± 1.77 µs | 125.2 µs | 83.10 µs |
+| Heston solve | 2.501 ms ± 105 µs | 36.70 ms ± 0.931 µs | 1.652 ms | 35.052 ms |
+| Bates solve | 12.28 ms ± 214 µs | 102.0 ms ± 1.49 µs | 1.955 ms | 100.04 ms |
+| rough Bergomi solve | 19.37 ms ± 109 µs | 1.487 s ± 0.367 µs | 1.481 s | 5.8753 ms |
+| LSV fine march | 12.07 ms ± 83.5 µs | 100.7 ms ± 1.94 µs | 7.170 ms | 93.495 ms |
+| LSV coarse march | 19.51 ms ± 181 µs | 168.6 ms ± 2.92 µs | 11.73 ms | 156.85 ms |
 
-- Without the link a filter observation takes a tenth of the computer and
-  board's time, Bates and Heston solves 4 % and 10 % less, LSV marches 2 to 3 % more (the processor writes every
-  word each time), rough Bergomi 32 times as long (the kernel's exponentials
-  refitted every solve, 1.02 s, and the quotes' implied vols: 12 ms on the
-  computer).
-- The computer alone is fastest for all six (its rough Bergomi column is the
-  simulation only); the board alone is steadiest, 0.4 to 3 µs standard
-  deviation.
+- The computer alone is fastest for all six. The board alone takes 3 times as
+  long for a filter observation, 8 to 15 times for the PDE solves and the LSV
+  marches, and 77 times for rough Bergomi, whose processor refits the kernel's
+  exponentials every solve (1.02 s) and computes the quotes' implied vols. Its
+  engine alone (5.9 ms) is 3 times faster than the computer (whose rough
+  Bergomi column is the simulation only).
+- The board alone is steadiest: 0.4 to 3 µs standard deviation, against 43 to
+  214 µs on the computer.
 - Results match the models run on cpu with bit-accuracy. Differences: the filter is the Heston processor
-  build's 4 x 1024 particles (2 x 1024 in the other columns); the LSV computations use
+  build's 4 x 1024 particles (2 x 1024 on the computer); the LSV computations use
   raw SVI smiles without correction pieces (a few thousand clock-cycles fewer).
 
 **Computations on the Board vs Altenatives**
 
-| model | computer and board: the Python strategy | computer and board: the board's program | board alone | of it the model's fits and prices |
-|---|---|---|---|---|
-| Heston | 129.5 s | 46.1 s | 377.8 s | 50.8 s |
-| Bates | 2,135.2 s | 330.9 s | 649.6 s | 322.0 s |
-| LSV | 192.0 s | 34.8 s | 403.0 s | 63.9 s |
-| rough Bergomi | no such path | 16.6 s | 845.0 s | 543.2 s |
+| model | board alone | of it the model's fits and prices |
+|---|---|---|
+| Heston | 377.8 s | 50.8 s |
+| Bates | 649.6 s | 322.0 s |
+| LSV | 403.0 s | 63.9 s |
+| rough Bergomi | 845.0 s | 543.2 s |
 
 
 ### Reference-Free Verification (tools/correctness.py pde-more`, `lsv-more`, `rb-more`):
