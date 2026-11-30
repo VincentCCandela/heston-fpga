@@ -12,10 +12,10 @@ Four engines for the Terasic Cyclone V GX Starter Kit (C5G, 5CGXFC5C6F27C7), fir
   solve prices every strike and expiry, and barriers, touches, lookbacks, Asian
   and forward-start options.
 - **LSV** (`lsv/`, likewise): Heston's variance times a leverage function that
-  reprices the desk's marks. A forward march of the (x, v) density prices every
+  reprices the desk's marks. A forward pass of the (x, v) density prices is calculated for every
   strike and expiry; a second one gives spot greeks and barrier options
   (knock-outs, knock-ins, touches; continuous or daily fixings); a backward march
-  prices American options (US stocks and ETFs, from Alpaca's or Cboe's chains,
+  prices American options (US stocks and ETFs, using options chains from Alpaca or CBOE,
   with dividends).
 
 The PDE engine and the filter share a bitstream in two variants; rough Bergomi
