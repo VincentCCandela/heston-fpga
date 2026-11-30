@@ -18,12 +18,6 @@ Four engines for the Terasic Cyclone V GX Starter Kit (C5G, 5CGXFC5C6F27C7), fir
   prices American options (US stocks and ETFs, using options chains from Alpaca or CBOE,
   with dividends).
 
-The PDE engine and the filter share a bitstream in two variants; rough Bergomi
-and LSV have one each. The board runs one at a time, all on the same serial
-protocol. Beside the engines the computer fits a desk's marks: an
-arbitrage-free volatility surface fitted to the bid-ask spreads. The models are
-the dynamics; the surface is what a desk would book vanillas at.
-
 ## Wiring
 
 An ESP-01S Wi-Fi module on the 40-pin header (JP9) fetches, over HTTPS, Alpaca's
