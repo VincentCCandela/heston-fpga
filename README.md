@@ -65,10 +65,8 @@ The samples of every condition: `jitter_runs/`.
 
 ### The board alone
 
-The same jobs with no computer or link: the board's 50 MHz RISC-V makes
-the words, runs the engine and prices, timed by its cycle counter
-(`tools/jitter_alone.py`, `sw/timing.c`). The first two columns repeat the
-table above:
+Computations on the board's 50 MHz RISC-V makes the words, and runs the engine and prices. 
+It is timed by its cycle counter (`tools/jitter_alone.py`, `sw/timing.c`). 
 
 | job | all on the computer (C), unloaded | computer and board, there and back | board alone | of it its processor's work | of it the engine |
 |---|---|---|---|---|---|
