@@ -86,8 +86,8 @@ It is timed by its cycle counter (`tools/jitter_alone.py`, `sw/timing.c`).
   simulation only); the board alone is steadiest, 0.4 to 3 µs standard
   deviation.
 - Results match the models run on cpu with bit-accuracy. Differences: the filter is the Heston processor
-  build's 4 x 1024 particles (2 x 1024 in the other columns); the LSV marches use
-  raw SVI smiles without correction pieces (a few thousand clocks fewer).
+  build's 4 x 1024 particles (2 x 1024 in the other columns); the LSV computations use
+  raw SVI smiles without correction pieces (a few thousand clock-cycles fewer).
 
 **Computations on the Board vs Altenatives**
 
