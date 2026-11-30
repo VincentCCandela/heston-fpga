@@ -41,35 +41,11 @@ records its orders and reports.
 
 ## Timing: the board against the computer on shared sample data
 
-**Board**: the
-round trip as the computer timed it, split into the computer's work (building
-the words, reading the reply), the link (wire and USB bridge) and the engine
-(its own cycle count). 
-**Computer alone:** the same job in C on one i9-14900K
-core (`tools/cjobs.c`) with most programs unloaded but not with real-time status. Mean ± standard deviation:
-
-| job | board, there and back | the computer's work | the link | the engine | computer alone (C), unloaded |
-|---|---|---|---|---|---|
-| filter observation | 2.111 ms ± 315 µs | 53.75 µs ± 15.4 µs | 1.974 ms ± 315 µs | 83.02 µs ± 0 | 65.14 µs ± 42.6 µs |
-| Heston solve | 40.96 ms ± 45.9 µs | 182.9 µs ± 22.6 µs | 5.725 ms ± 50 µs | 35.052 ms ± 0 | 2.501 ms ± 105 µs |
-| Bates solve | 105.9 ms ± 95.2 µs | 214.7 µs ± 37.5 µs | 5.656 ms ± 94.8 µs | 100.04 ms ± 0 | 12.28 ms ± 214 µs |
-| rough Bergomi solve | 47.04 ms ± 471 µs | 12.35 ms ± 483 µs | 28.81 ms ± 180 µs | 5.8753 ms ± 0 | 19.37 ms ± 109 µs |
-| LSV fine march | 98.91 ms ± 72.8 µs | 489.2 µs ± 45.9 µs | 4.879 ms ± 84.7 µs | 93.54 ms ± 0 | 12.07 ms ± 83.5 µs |
-| LSV coarse march | 163.9 ms ± 341 µs | 785.6 µs ± 301 µs | 6.167 ms ± 82 µs | 156.93 ms ± 0 | 19.51 ms ± 181 µs |
-
-- Unloaded, the computer wins every job once the round trip counts. Rough
-  Bergomi's engine alone is faster (5.9 against 19.4 ms), but its link (28.8 ms,
-  at 1 Mbaud) and the computer's work (12.4 ms) give the computer the upper hand in computation power.
-- The board's round trip varies under 3 % (PDE, LSV), the
-  computer alone 15 to 46 %. Its slowest run is then longer than the board's for
-  Bates, rough Bergomi and the LSV marches, not for Heston or the filter.
-
-The samples of every condition: `jitter_runs/`.
-
-### The board alone
-
-Computations on the board's 50 MHz RISC-V makes the words, and runs the engine and prices. 
-It is timed by its cycle counter (`tools/jitter_alone.py`, `sw/timing.c`). 
+**Board alone:** the board's 50 MHz RISC-V makes the words, runs the engine and
+prices, timed by its own cycle counter (`tools/jitter_alone.py`, `sw/timing.c`).
+**Computer alone:** the same job in C on one i9-14900K core (`tools/cjobs.c`)
+with most programs unloaded but not with real-time status. Mean ± standard
+deviation:
 
 | job | Computer Only | Board Alone | of it its processor's work | of it the engine |
 |---|---|---|---|---|
