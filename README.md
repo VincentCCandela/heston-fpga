@@ -219,51 +219,14 @@ tcp:hft-c5g.local` instead of `--port auto`:
     lsv/host/lsvctl.sh start       # the desk service: BTC and ETH every 5 minutes, into ~/lsv_runs
     lsv/host/lsvctl.sh status      # and summary, log, stop
 
-## Desk-ready marks
+## Desk marks
 
-The computer fits an arbitrage-free volatility surface to the bid-ask spreads of
-every chain (`host/hestonfpga/surface.py`), and `price.py` lists its marks beside the board's prices (the `desk`
-columns of `prices.csv`); `live.py` fits it with every chain. The FPGA's models
-can be fitted to it (`--target desk`) but are not made to reproduce it: that
-would take a local volatility, which breaks the strike scaling that lets the
-engine price every strike in one process.
-
-## From marks to a desk
-
-**Greeks** (`price.py`, per one BTC in USD, `hestonfpga/pricing.py`): the desk's
-(Black's at the desk's vol, sticky strike: delta, gamma, vega per vol point,
-theta per day), and the FPGA model's delta and gamma off the same solve's grid
-(each strike also sampled a tenth of a standard deviation either side). `desk_delta_smile` combines
-them, the desk's level with the model's smile dynamics (Black's delta plus vega
-times the dσ/dF that matches the model's delta): the delta to hedge with when the
-model is not the mark. Each mark gives its source (`desk_mark_source`: quoted,
-between quotes, beyond them) and its trust (`desk_uncertainty_vol_pts`: the
-half-spread if quoted, else what such marks missed by when their quotes were
-hidden).
-
-**A book** (`host/risk.py`, `hestonfpga/book.py`; a CSV of instrument, quantity
-and optionally the price traded at): each position's mark and Greeks, by expiry
-and in total; the P&L for moves of the forward and shifts of the vols, every
-position revalued on the surface; `--explain` splits the P&L since an earlier
-snapshot into its Greeks and a residual. Unlisted expiries are marked between the
-listed ones and say so; `--prices` adds each position's delta with the FPGA
-model's smile dynamics from a `price.py` table. The sample book on 11 October,
-explained from 9 October:
-
-    python3 host/risk.py --book host/data/sample_book.csv --chain host/data/deribit_btc_options_2026-10-11.csv \
-                         --explain rbergomi/data/deribit_btc_options_2026-10-09.csv
-
-`host/check_marks.py` sets a snapshot's desk and Deribit marks against the option
-trades of the following hours, from Deribit's public archive; the 11 October
-trades are saved in `host/data/`:
-
-    python3 host/check_marks.py --chain host/data/deribit_btc_options_2026-10-11.csv --hours 6 \
-                                --trades host/data/deribit_btc_option_trades_2026-10-11.csv
-
-**What a desk would still miss:** the models do not reproduce the marks (their
-dynamics enter only the desk's delta); the book is a file of vanillas, with no
-trade capture, limits or exotics; and it all rests on five snapshots from one
-week, none of a stressed market.
+- `host/hestonfpga/surface.py` fits an arbitrage-free volatility surface to
+  each chain's bid-ask spreads; `price.py` lists its marks and Greeks beside the
+  board's prices.
+- `host/risk.py` marks a book (a CSV of positions) and explains its P&L by Greek.
+- `host/check_marks.py` checks the marks against the following hours' trades.
+- Limits: vanillas only, five snapshots from one week.
 
 ## Data
 
