@@ -36,12 +36,13 @@ records its orders and reports.
   (`esp01s/main/credit.c`, `sw/plat_board.c`). After a restart of either, the
   round in progress is dropped and the next comes whole.
 
-## Timing: the board against the computer
+## Timing: the board against the computer on shared sample data
 
-Each job repeated on the same inputs. **Board**: the
+**Board**: the
 round trip as the computer timed it, split into the computer's work (building
 the words, reading the reply), the link (wire and USB bridge) and the engine
-(its own cycle count). **Computer alone:** the same job in C on one i9-14900K
+(its own cycle count). 
+**Computer alone:** the same job in C on one i9-14900K
 core (`tools/cjobs.c`) with most programs unloaded but not with real-time status. Mean ± standard deviation:
 
 | job | board, there and back | the computer's work | the link | the engine | computer alone (C), unloaded |
