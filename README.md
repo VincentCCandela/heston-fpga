@@ -38,11 +38,11 @@ records its orders and reports.
 
 ## Timing: the board against the computer
 
-Each job repeated on the same inputs. **Board** (23 November, over USB): the
+Each job repeated on the same inputs. **Board**: the
 round trip as the computer timed it, split into the computer's work (building
 the words, reading the reply), the link (wire and USB bridge) and the engine
 (its own cycle count). **Computer alone:** the same job in C on one i9-14900K
-core (`tools/cjobs.c`), unloaded (22 November). Mean ± standard deviation:
+core (`tools/cjobs.c`) with most programs unloaded but not with real-time status. Mean ± standard deviation:
 
 | job | board, there and back | the computer's work | the link | the engine | computer alone (C), unloaded |
 |---|---|---|---|---|---|
