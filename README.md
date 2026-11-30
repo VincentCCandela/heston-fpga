@@ -41,6 +41,8 @@ records its orders and reports.
 
 ## Timing: the board against the computer on shared sample data
 
+# Timing data on a whole sample option chain
+
 **Board alone:** the board's 50 MHz RISC-V makes the words, runs the engine and
 prices, timed by its own cycle counter (`tools/jitter_alone.py`, `sw/timing.c`).
 **Computer alone:** the same job in C on one i9-14900K core (`tools/cjobs.c`)
