@@ -101,33 +101,10 @@ It is timed by its cycle counter (`tools/jitter_alone.py`, `sw/timing.c`).
 | LSV | 192.0 s | 34.8 s | 403.0 s | 63.9 s |
 | rough Bergomi | no such path | 16.6 s | 845.0 s | 543.2 s |
 
-## Correctness: how the results are checked
 
-Each engine against a bit-accurate integer model of itself, on the board and, to
-every bit of the RTL, in simulation; the models against float64, the closed
-forms, Monte Carlo and the market:
+### Reference-Free Verification (tools/correctness.py pde-more`, `lsv-more`, `rb-more`):
 
-| what | against | result |
-|---|---|---|
-| the board, every build | the bit-accurate simulator: `host/board_check.py`, `rbergomi/host/board_check_rb.py`, `lsv/host/board_check_lsv.py` | every price, status word and clock count identical: Heston and Bates solves on both grids, 600 filter observations, both engines at once; 17 rough Bergomi solves; 33 LSV marches and 16 backward (American) ones |
-| the RTL | the integer models: `tb/run_all.py`, `rbergomi/tb/run_all.py`, `lsv/tb/run_all.py` | bit for bit: every table word, the field after every segment, every particle and histogram word, every reply byte at the serial pins, the clock counters |
-| the integer models | float64 | the PDE engine within 2e-6 in price, LSV within 2e-7; rough Bergomi against float64, an exact (Cholesky) simulation and Black-Scholes |
-| the computer's C jobs (*Timing*) | the float64 models: `tools/cjobs.py` | within 1e-15 |
-
-**More checks, most needing no reference** (23 November;
-`tools/correctness.py pde-more`, `lsv-more`, `rb-more`):
-
-| what | checked against | result |
-|---|---|---|
-| every engine's prices, computed twice | themselves at twice the time steps; the PDE engine's on its other grid | PDE: the two grids differ by about the worse one's error (1.5 vol points at one day, where it is 1.9); twice the steps moves the short grid's one-day prices by 0.35 and halves their error (0.63 to 0.29). LSV: at most 0.03 vol points. Rough Bergomi at H 0.01: 0.64 at the median, beyond the Monte Carlo noise for 236 of 255 quotes, so there the time step is the main error |
-
-Each price at two resolutions: the gap is an error bar without a closed form. On
-the PDE engine it tracks the closed form; on rough Bergomi at H 0.01 the time
-step, not the paths, limits the accuracy.
-
-## The four models on the same snapshots
-
-`tools/scorecard.py` judges the four models without a reference: nothing is set
+`tools/scorecard.py` judges the four models without a reference: nothing is compared
 against the market, Black-Scholes or another model, and every metric is
 computed the same way for every model, on the same snapshots and the same
 strikes (every expiry from 0.5 to 400 days, ln(K/F) from -2 to 2):
@@ -140,11 +117,11 @@ strikes (every expiry from 0.5 to 400 days, ln(K/F) from -2 to 2):
 3. **Speed:** seconds to fit the model and price the snapshot on the board.
 4. **Implied distribution:** from the model's calls, the probability it puts
    below the lowest strike and above the highest, and how far its mean is from
-   the forward (it must be the forward).
+   the forward.
 
 Prices, gaps and probabilities are in units of the forward.
 
-**The 15-minute rounds** (27 November, 9:45 to 12:45 New York time): six US
+**The 15-minute rounds**): six US
 stocks (AMC, F, INTC, PFE, SOFI, T), 74 snapshots of Alpaca's chains and 60 of
 Cboe's, 134 in all; every model fitted and priced on the board.
 
