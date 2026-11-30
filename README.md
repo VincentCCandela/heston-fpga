@@ -59,8 +59,8 @@ deviation:
 | LSV coarse process | 19.51 ms ± 181 µs | 168.6 ms ± 2.92 µs | 11.73 ms | 156.85 ms |
 
 
-**A whole strategy cycle on the board alone**: six stocks'
-recorded chains, the same for every model, one run each. Several solves are needed for each model.
+## A whole strategy cycle on the board alone: 
+### six stocks' recorded chains, the same for every model, one run each. Several solves are needed for each model.
 
 | model | whole cycle | fits and prices | solves | per solve | forwards and dividends | American to European | desk surfaces | reading chains, orders |
 |---|---|---|---|---|---|---|---|---|
