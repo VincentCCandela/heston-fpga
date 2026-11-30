@@ -15,7 +15,7 @@ Ubuntu computer that loads the board and records its orders:
 - **Local Stocastic Volatility (LSV)**: Heston's variance times a leverage function that
   reprices the desk's marks. A forward pass of the (x, v) density prices is calculated for every
   strike and expiry; a second one gives spot greeks and barrier options
-  (knock-outs, knock-ins, touches; continuous or daily fixings); a backward march
+  (knock-outs, knock-ins, touches; continuous or daily fixings); a backward process
   prices American options (US stocks and ETFs, using options chains from Alpaca or CBOE,
   with dividends).
 
@@ -55,12 +55,12 @@ deviation:
 | Heston solve | 2.501 ms ± 105 µs | 36.70 ms ± 0.931 µs | 1.652 ms | 35.052 ms |
 | Bates solve | 12.28 ms ± 214 µs | 102.0 ms ± 1.49 µs | 1.955 ms | 100.04 ms |
 | rough Bergomi solve | 19.37 ms ± 109 µs | 1.487 s ± 0.367 µs | 1.481 s | 5.8753 ms |
-| LSV fine march | 12.07 ms ± 83.5 µs | 100.7 ms ± 1.94 µs | 7.170 ms | 93.495 ms |
-| LSV coarse march | 19.51 ms ± 181 µs | 168.6 ms ± 2.92 µs | 11.73 ms | 156.85 ms |
+| LSV fine process | 12.07 ms ± 83.5 µs | 100.7 ms ± 1.94 µs | 7.170 ms | 93.495 ms |
+| LSV coarse process | 19.51 ms ± 181 µs | 168.6 ms ± 2.92 µs | 11.73 ms | 156.85 ms |
 
 - The computer alone is fastest for all six. The board alone takes 3 times as
   long for a filter observation, 8 to 15 times for the PDE solves and the LSV
-  marches, and 77 times for rough Bergomi, whose processor refits the kernel's
+  processes, and 77 times for rough Bergomi, whose processor refits the kernel's
   exponentials every solve (1.02 s) and computes the quotes' implied vols. Its
   engine alone (5.9 ms) is 3 times faster than the computer (whose rough
   Bergomi column is the simulation only).
@@ -70,22 +70,19 @@ deviation:
   build's 4 x 1024 particles (2 x 1024 on the computer); the LSV computations use
   raw SVI smiles without correction pieces (a few thousand clock-cycles fewer).
 
-**A whole strategy cycle on the board alone** (25 November): six stocks (SOFI,
-F, AMC, INTC, PFE, T), from their recorded chains to the orders, fed in the
-ESP-01S's place so every model sees the same inputs, one run each. Each step is
-timed by the board's own clock; the whole cycle is from the program's start to
-the cycle's end.
+**A whole strategy cycle on the board alone** (25 November): six stocks'
+recorded chains, the same for every model, one run each.
 
-| model | whole cycle | model's fits and prices | solves | per solve | forwards and dividends | American quotes to European | desk surfaces | reading the chains, choosing the orders |
+| model | whole cycle | fits and prices | solves | per solve | forwards and dividends | American to European | desk surfaces | reading chains, orders |
 |---|---|---|---|---|---|---|---|---|
 | Heston | 386.4 s | 51.2 s | 454 | 113 ms | 78.4 s | 90.6 s | 142.1 s | 24.1 s |
 | Bates | 659.5 s | 323.8 s | 1,589 | 204 ms | 78.7 s | 91.0 s | 142.0 s | 24.0 s |
 | LSV | 401.2 s | 62.4 s | 286 | 218 ms | 76.2 s | 87.1 s | 142.3 s | 33.2 s |
 | rough Bergomi | 843.9 s | 542.4 s | 232 | 2.34 s | 62.8 s | 72.5 s | 144.2 s | 22.0 s |
 
-The model's fits by stock (seconds, solves), with the quotes fitted:
+Fits by stock (seconds, solves):
 
-| stock | quotes fitted (Heston and Bates / LSV / rough Bergomi) | Heston | Bates | LSV | rough Bergomi | forwards, equivalents and surface (Heston run) |
+| stock | quotes (Heston, Bates / LSV / rough Bergomi) | Heston | Bates | LSV | rough Bergomi | forwards, European, surface |
 |---|---|---|---|---|---|---|
 | SOFI | 209 / 268 / 268 | 11.7 s, 94 | 63.2 s, 294 | 13.7 s, 61 | 112.6 s, 34 | 58.5 s |
 | F | 93 / 136 / 136 | 5.5 s, 56 | 50.0 s, 252 | 6.4 s, 30 | 97.6 s, 46 | 45.5 s |
@@ -94,23 +91,14 @@ The model's fits by stock (seconds, solves), with the quotes fitted:
 | PFE | 119 / 170 / 170 | 5.1 s, 42 | 37.6 s, 178 | 8.4 s, 36 | 87.0 s, 36 | 56.9 s |
 | T | 101 / 177 / 177 | 9.4 s, 94 | 55.3 s, 295 | 7.9 s, 30 | 67.4 s, 29 | 51.7 s |
 
-- A fit is a search: it tries parameters, solves the whole chain, compares
-  with the quotes and tries again, 29 to 296 solves per stock. Bates searches
-  the jumps' parameters too, so it takes about three and a half times as many solves as
-  Heston, each nearly twice as long.
-- A solve here takes longer than in the timing table above: the real chains
-  have 73 to 382 quotes against the sample's 55. Rough Bergomi's 2.34 s per
-  solve is mostly the processor refitting the kernel's exponentials (about
-  1 s) and computing the quotes' implied vols; its engine takes milliseconds.
-- Forwards and dividends, American quotes to European, and the desk surfaces
-  are the same work for every model, 280 to 312 s of each cycle. They run on
-  the processor: the program is built for `rv32im`, which has no
-  floating-point instructions, so every floating-point operation is a call
-  that hands the numbers to the FPGA's floating-point unit (`sw/fpu.c`), and
-  exp, log and sqrt are built from those calls, all at 50 MHz.
-- Reading the chains is mostly the 19 to 21 s before INTC, whose chain is the
-  largest (1,280 quotes more than the board holds); choosing the orders takes
-  under a second.
+- A fit solves the whole chain once per guess: 29 to 296 solves per stock.
+  Bates, with jump parameters, needs 3.5 times Heston's solves.
+- Solves are slower than in the table above: 73 to 382 quotes, not 55. Rough
+  Bergomi's processor refits the kernel's exponentials each solve (about 1 s).
+- Forwards, European equivalents and surfaces (280 to 312 s) run on the
+  processor, whose floating-point operations are calls to the FPU
+  (`sw/fpu.c`) at 50 MHz.
+- Reading chains is mostly INTC's, the largest (about 20 s).
 
 
 ### Reference-Free Verification (tools/correctness.py pde-more`, `lsv-more`, `rb-more`):
@@ -251,7 +239,7 @@ every chain (`host/hestonfpga/surface.py`), and `price.py` lists its marks besid
 columns of `prices.csv`); `live.py` fits it with every chain. The FPGA's models
 can be fitted to it (`--target desk`) but are not made to reproduce it: that
 would take a local volatility, which breaks the strike scaling that lets the
-engine price every strike in one march.
+engine price every strike in one process.
 
 ## From marks to a desk
 
