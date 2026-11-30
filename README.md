@@ -2,7 +2,7 @@
 
 Four engines for the Terasic Cyclone V GX Starter Kit (C5G, 5CGXFC5C6F27C7), firmware code for the esp01s wifi module, and software to interface with the system from ubuntu:
 
-- **PDE engine:** a whole option chain, every strike and expiry, in one solve,
+- **PDE engine:** a whole option chain, every strike and expiry in one solve
   under Heston or Bates (Heston plus jumps).
 - **Particle filter:** the spot variance from the trade stream, one trade at a
   time, with or without jumps.
