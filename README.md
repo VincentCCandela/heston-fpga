@@ -74,14 +74,6 @@ records its orders and reports.
   computer's bit-accurate simulators, which give the board's results bit for
   bit, for their correctness.
 
-**Untested:** the Heston build (`heston_c5g`: first on the board 22 November,
-`board_check.py` word for word, nothing else run; the 100 MHz option not
-compiled); live trade feeds other than Deribit's (Coinbase, Kraken and Binance
-are checked against their documentation and local servers);
-`host/setup_ubuntu.sh` beyond its report-only mode; the ITCH reader beyond its
-own encoder's files. **Not built:** HDMI output, a feed handler on the chip, a
-replay buffer in the LPDDR2.
-
 ## Timing: the board against the computer
 
 Each job repeated on the same inputs. **Board** (23 November, over USB): the
