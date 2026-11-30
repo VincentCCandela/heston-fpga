@@ -41,7 +41,7 @@ records its orders and reports.
 
 # Timing
 
-## Timing data on a whole sample option chain
+## Timing data on a sample option chain (single solve)
 
 **Board alone:** the board's 50 MHz RISC-V makes the words, runs the engine and
 prices, timed by its own cycle counter (`tools/jitter_alone.py`, `sw/timing.c`).
@@ -58,20 +58,9 @@ deviation:
 | LSV fine process | 12.07 ms ± 83.5 µs | 100.7 ms ± 1.94 µs | 7.170 ms | 93.495 ms |
 | LSV coarse process | 19.51 ms ± 181 µs | 168.6 ms ± 2.92 µs | 11.73 ms | 156.85 ms |
 
-- The computer alone is fastest for all six. The board alone takes 3 times as
-  long for a filter observation, 8 to 15 times for the PDE solves and the LSV
-  processes, and 77 times for rough Bergomi, whose processor refits the kernel's
-  exponentials every solve (1.02 s) and computes the quotes' implied vols. Its
-  engine alone (5.9 ms) is 3 times faster than the computer (whose rough
-  Bergomi column is the simulation only).
-- The board alone is steadiest: 0.4 to 3 µs standard deviation, against 43 to
-  214 µs on the computer.
-- Results match the models run on cpu with bit-accuracy. Differences: the filter is the Heston processor
-  build's 4 x 1024 particles (2 x 1024 on the computer); the LSV computations use
-  raw SVI smiles without correction pieces (a few thousand clock-cycles fewer).
 
-**A whole strategy cycle on the board alone** (25 November): six stocks'
-recorded chains, the same for every model, one run each.
+**A whole strategy cycle on the board alone**: six stocks'
+recorded chains, the same for every model, one run each. Several solves are needed for each model.
 
 | model | whole cycle | fits and prices | solves | per solve | forwards and dividends | American to European | desk surfaces | reading chains, orders |
 |---|---|---|---|---|---|---|---|---|
