@@ -6,6 +6,8 @@ market, Black-Scholes or another model, and every metric is computed the same wa
     python3 -s tools/scorecard.py run heston --dir runs/btc_2026-11-26 --port auto    # the Bates build
     python3 -s tools/scorecard.py run bates  --dir runs/btc_2026-11-26 --port auto    # the Bates build
     python3 -s tools/scorecard.py run rb     --dir runs/btc_2026-11-26 --port auto    # the rough Bergomi build
+    python3 -s tools/scorecard.py run bates  --dir runs/btc_2026-11-26 --port sim     # this computer's bit-accurate
+    python3 -s tools/scorecard.py run rb     --dir runs/btc_2026-11-26 --port sim --paths 262144   # simulators
     python3 -s tools/scorecard.py run lsv    --dir runs/btc_2026-11-26 --port auto    # the LSV build
     python3 -s tools/scorecard.py score --dir runs/btc_2026-11-26
 
@@ -304,7 +306,7 @@ class PdeRunner:
 
 # ---- run: rough Bergomi --------------------------------------------------------------------------------------------
 class RbRunner:
-    def __init__(self, port, quick):
+    def __init__(self, port, quick, paths=None):
         sys.path.insert(0, os.path.join(ROOT, "rbergomi", "host"))
         from rbfpga import calib, chain, client, session
         self.calib, self.chain, self.client = calib, chain, client
@@ -312,7 +314,7 @@ class RbRunner:
         if self.info["simulated"] and port != "sim":
             sys.exit(f"no rough Bergomi build at {port}: {self.info.get('note')}")
         self.quick = quick
-        self.paths = (1 << 12 if quick else 1 << 14) if self.info["simulated"] else 1 << 18
+        self.paths = paths or ((1 << 12 if quick else 1 << 14) if self.info["simulated"] else 1 << 18)
         self.where = "simulator" if self.info["simulated"] else f"board on {self.info['port']}"
 
     def run(self, rows, now, T, x):
@@ -487,7 +489,7 @@ def cmd_run(a):
     if a.model in ("heston", "bates"):
         runner = PdeRunner(a.model, a.port, a.quick)
     elif a.model == "rb":
-        runner = RbRunner(a.port, a.quick)
+        runner = RbRunner(a.port, a.quick, a.paths)
     else:
         runner = LsvRunner(a.port, a.quick)
     say(f"{a.model}: {runner.where}")
@@ -658,6 +660,9 @@ def main():
     u.add_argument("--port", default="auto")
     u.add_argument("--again", action="store_true", help="run snapshots that already have this model's file too")
     u.add_argument("--quick", action="store_true", help="a few solves and coarse strikes: to try the tool out")
+    u.add_argument("--paths", type=int, default=None,
+                   help="rough Bergomi's paths per solve: the board's 262144 by default, 16384 on the simulator "
+                        "(fast to try); --port sim --paths 262144 gives the board's results bit for bit")
     s = sub.add_parser("score")
     s.add_argument("--dir", required=True)
     a = ap.parse_args()
