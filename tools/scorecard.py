@@ -27,6 +27,11 @@ score   the four metrics for every snapshot and model, then a table:
                    K0; with probability q below K0 it lies between C(K0) + K0 (1 - q) and C(K0) + K0), which must
                    be 1: the distance of 1 from that interval
 
+LSV's engine gives its prices as fractions of the forward below 1 (32 bits): a put worth the forward or more comes
+out at that cap, short of its value, so every put at the cap is left out of the four metrics and counted (left_out).
+A snapshot whose march the engine reported saturated at every setting tried counts as failed (equity_marks.py
+rejects such prices too), and one whose run at doubled settings saturated has no error bar.
+
 The common strikes, the same for every model and snapshot: every expiry of the snapshot from 0.5 to 400 days
 (at most 12: host/price.py's calibration expiries), ln(K/F) from -2 to 2 in steps of 0.05, and within 6 sqrt(T)
 of the forward (T in years) in steps of 0.25 sqrt(T). 2 is as far from the forward as the PDE engine prices
@@ -355,6 +360,21 @@ class RbRunner:
 
 
 # ---- run: LSV ------------------------------------------------------------------------------------------------------
+LSV_CAP = 1.0 - 1e-6
+
+
+def lsv_capped(puts) -> int:
+    """LSV's engine gives its prices as fractions of the forward below 1 (32 bits): a put worth the forward or more
+    comes out at 1, short of its value, at strikes below 2F too (a volatile stock's far expiries).  Every put at the
+    cap is left out (nan), whatever its strike, and counted."""
+    n = 0
+    for v in puts:
+        bad = np.asarray(v) >= LSV_CAP
+        n += int(bad.sum())
+        v[bad] = np.nan
+    return n
+
+
 class LsvRunner:
     def __init__(self, port, quick):
         sys.path.insert(0, os.path.join(ROOT, "lsv", "host"))
@@ -383,8 +403,9 @@ class LsvRunner:
         and coarse marches of lsv_float); a stock's as the desk's equity marks do (equity_marks.py: the variance
         scaled into the v grid, EQUITY_BOX and EQUITY_START, every expiry on one fine march of 300 steps, and a
         march the engine reports saturated priced again with twice the steps up to 1200, then the stochastic part
-        refitted within EQUITY_BOX_NARROW and the steps started over).  The engine's flags are kept for the
-        record, not scored."""
+        refitted within EQUITY_BOX_NARROW and the steps started over).  The engine's flags and the steps tried
+        are kept: score counts a march saturated at every setting as failed, and gives no error bar where the run
+        at doubled settings saturated."""
         lf, smiles, calib, em, pg = self.lf, self.smiles, self.calib, self.em, self.pg
         t0 = time.time()
         surf = self.export_surface.from_rows(rows, now, f"snapshot {now:%Y-%m-%d %H:%M:%S}", verbose=False)
@@ -420,16 +441,6 @@ class LsvRunner:
             flags = sorted({f for r in res.runs for f in r.flags.split(", ") if f != "none"})
             return calls, puts, sum(r.cycles for r in res.runs), len(res.runs), status, flags
 
-        def unrepresentable(puts):
-            """The engine's prices are fractions of the forward below 1 (32 bits): a put worth more than the forward
-            (K > 2F) comes out at 1, short of its exercise value.  Left out (nan), and counted."""
-            n = 0
-            for v, kk in zip(puts, x):
-                bad = (np.asarray(kk) > math.log(2.0)) & (v >= 1.0 - 1e-6)
-                n += int(bad.sum())
-                v[bad] = np.nan
-            return n
-
         fine, narrowed, attempts, t_price, cycles, marches = fine0, False, [], 0.0, 0, 0
         while True:
             t1 = time.time()
@@ -459,8 +470,8 @@ class LsvRunner:
             p2 = [np.full(len(v), np.nan) for v in p1]
             fl2 = [f"double resolution not run: {type(e).__name__}: {e}"]
         t_double = time.time() - t2
-        lost = unrepresentable(p1)
-        unrepresentable(p2)
+        lost = lsv_capped(p1)
+        lsv_capped(p2)
         clk = float(self.info["clk_hz"])
         fit_cycles = int(fi.get("cycles", 0)) if isinstance(fi, dict) else 0
         steps = f"{fine} fine steps, every expiry on the fine march" if stock else f"{fine} and {coarse} steps (fine and coarse marches)"
@@ -518,12 +529,29 @@ def merged(calls, puts, both) -> "rfree.ChainChecks":
     return out
 
 
+def failure(rec) -> str:
+    """Why a result is not scored, or "": the run failed, or LSV's march saturated at every setting tried (its
+    prices are then the engine's limits, not the model's; equity_marks.py rejects them too)."""
+    if "error" in rec:
+        return rec["error"]
+    att = rec.get("attempts") or []
+    if rec.get("model") == "lsv" and att and att[-1].endswith("saturated"):
+        return "the engine saturated at every setting tried: " + ", ".join(a.replace(", saturated", "") for a in att)
+    return ""
+
+
 def score_one(rec) -> dict:
     """The four metrics of one model on one snapshot."""
     T = rec["T"]
     k = [np.asarray(v, dtype=float) for v in rec["k"]]
     calls = [np.asarray(v, dtype=float) for v in rec["calls"]]
     puts = [np.asarray(v, dtype=float) for v in rec["puts"]]
+    calls2 = [np.asarray(v, dtype=float) for v in rec["calls2"]]
+    puts2 = [np.asarray(v, dtype=float) for v in rec["puts2"]]
+    left_out = rec.get("unrepresentable", 0)
+    if rec.get("model") == "lsv":                         # every put at the engine's cap (the runs before this rule
+        left_out += lsv_capped(puts)                      # left out only those past 2F)
+        lsv_capped(puts2)
     # 1 no arbitrage: the calls and the puts each checked as a chain of their own (bounds, call spreads, butterflies,
     # calendar), then put-call parity at every strike priced both ways (a chain of both together has each strike
     # twice, which leaves no butterfly of three different strikes to check)
@@ -531,9 +559,15 @@ def score_one(rec) -> dict:
                  rfree.chain(T, k, puts, [np.zeros(len(kk), bool) for kk in k], tol=TOL),
                  rfree.chain(T, [np.concatenate([kk, kk]) for kk in k], [np.concatenate([c, p]) for c, p in zip(calls, puts)],
                              [np.concatenate([np.ones(len(kk), bool), np.zeros(len(kk), bool)]) for kk in k], tol=TOL))
-    # 2 error bars: the double resolution's prices against the normal ones
-    gap = np.concatenate([np.abs(np.asarray(b, float) - a) for a, b in zip(calls + puts, rec["calls2"] + rec["puts2"])])
-    gap = gap[np.isfinite(gap)]
+    # 2 error bars: the double resolution's prices against the normal ones; none where LSV's run at doubled settings
+    # saturated (its prices there are the engine's limits, not the model's)
+    notes = []
+    if "datapath saturated" in (rec.get("flags_double") or []):
+        gap = np.array([])
+        notes.append("the run at doubled settings saturated: no error bar")
+    else:
+        gap = np.concatenate([np.abs(b - a) for a, b in zip(calls + puts, calls2 + puts2)])
+        gap = gap[np.isfinite(gap)]
     # 4 distribution, per expiry, from the calls
     below, above, mean = [], [], []
     for kk, c in zip(k, calls):
@@ -548,7 +582,7 @@ def score_one(rec) -> dict:
         above.append(-s_hi)
         lo, hi = cc[0] + K[0] * (1.0 - q), cc[0] + K[0]   # the mean lies in [lo, hi]
         mean.append(0.0 if lo <= 1.0 <= hi else min(abs(1.0 - lo), abs(1.0 - hi)))
-    return dict(arb=arb.as_dict(), arb_clean=arb.clean(), checked=arb.quotes,
+    return dict(arb=arb.as_dict(), arb_clean=arb.clean(), checked=arb.quotes, left_out=left_out, notes=notes,
                 gap_max=float(gap.max()) if gap.size else float("nan"),
                 gap_median=float(np.median(gap)) if gap.size else float("nan"),
                 fit_s=rec["fit_s"], price_s=rec["price_s"], engine_s=rec.get("engine_s", float("nan")),
@@ -567,8 +601,9 @@ def cmd_score(a):
     for model in MODELS:
         rows = []
         for rec in recs.get(model, []):
-            if "error" in rec:
-                rows.append(dict(snapshot=rec["snapshot"], error=rec["error"]))
+            why = failure(rec)
+            if why:
+                rows.append(dict(snapshot=rec["snapshot"], error=why))
                 continue
             s = score_one(rec)
             s["snapshot"] = rec["snapshot"]
