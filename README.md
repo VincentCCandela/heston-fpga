@@ -82,8 +82,6 @@ Fits by stock (seconds, solves):
 
 - A fit solves the whole chain once per guess: 29 to 296 solves per stock.
   Bates, with jump parameters, needs 3.5 times Heston's solves.
-- Solves are slower than in the table above: 73 to 382 quotes, not 55. Rough
-  Bergomi's processor refits the kernel's exponentials each solve (about 1 s).
 - Forwards, European equivalents and surfaces (280 to 312 s) run on the
   processor, whose floating-point operations are calls to the FPU
   (`sw/fpu.c`) at 50 MHz.
