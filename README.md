@@ -218,21 +218,6 @@ tcp:hft-c5g.local` instead of `--port auto`:
     lsv/host/lsvctl.sh start       # the desk service: BTC and ETH every 5 minutes, into ~/lsv_runs
     lsv/host/lsvctl.sh status      # and summary, log, stop
 
-## Bitstreams
-
-| | Heston build | Bates build | rough Bergomi build | LSV build |
-|---|---|---|---|---|
-| Quartus revision | `heston_c5g` | `bates_c5g` | `rbergomi_c5g`, a project of its own in `rbergomi/quartus/` | `lsv_c5g`, a project of its own in `lsv/quartus/` |
-| prices | Heston (PDE) | Bates **and** Heston (PDE) | rough Bergomi (Monte Carlo), European and path-dependent | LSV (forward PDE): the desk's marks, with Heston's dynamics; greeks and barrier options; American options (backward PDE) |
-| particle filter | 4 x 1024 particles | 2 x 1024, with or without jumps | none | none |
-| one solve of the short-dated sample chain | 35 ms | Heston 35 ms, Bates 100 ms | 5.9 ms with 16 512 paths | a whole chain: 0.25 s (two marches) |
-| serial link: USB (SW0 down), or the ESP-01S over Wi-Fi (SW0 up) | 1 Mbaud, both | 1 Mbaud, both | 1 Mbaud, both | 2 Mbaud; 1 Mbaud through the ESP-01S (`lsv/rtl/esp_rate.v`) |
-
-- **Both models at once:** the Bates build. Bates with zero jump intensity *is*
-  Heston and gives the Heston build's bits in its time (verified in simulation);
-  `python3 host/calibrate.py --model both` compares the two on one chain, a
-  register switching them per solve.
-
 ## Desk-ready marks
 
 The computer fits an arbitrage-free volatility surface to the bid-ask spreads of
