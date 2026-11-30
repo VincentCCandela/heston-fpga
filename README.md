@@ -70,20 +70,47 @@ deviation:
   build's 4 x 1024 particles (2 x 1024 on the computer); the LSV computations use
   raw SVI smiles without correction pieces (a few thousand clock-cycles fewer).
 
-**A whole strategy cycle on the board alone** (25 November): six names,
-their recorded chains to the orders, fed in the ESP-01S's place so every model
-sees the same inputs, one run each.
+**A whole strategy cycle on the board alone** (25 November): six stocks (SOFI,
+F, AMC, INTC, PFE, T), from their recorded chains to the orders, fed in the
+ESP-01S's place so every model sees the same inputs, one run each. Each step is
+timed by the board's own clock; the whole cycle is from the program's start to
+the cycle's end.
 
-| model | board alone | of it the model's fits and prices |
-|---|---|---|
-| Heston | 377.8 s | 50.8 s |
-| Bates | 649.6 s | 322.0 s |
-| LSV | 403.0 s | 63.9 s |
-| rough Bergomi | 845.0 s | 543.2 s |
+| model | whole cycle | model's fits and prices | solves | per solve | forwards and dividends | American quotes to European | desk surfaces | reading the chains, choosing the orders |
+|---|---|---|---|---|---|---|---|---|
+| Heston | 386.4 s | 51.2 s | 454 | 113 ms | 78.4 s | 90.6 s | 142.1 s | 24.1 s |
+| Bates | 659.5 s | 323.8 s | 1,589 | 204 ms | 78.7 s | 91.0 s | 142.0 s | 24.0 s |
+| LSV | 401.2 s | 62.4 s | 286 | 218 ms | 76.2 s | 87.1 s | 142.3 s | 33.2 s |
+| rough Bergomi | 843.9 s | 542.4 s | 232 | 2.34 s | 62.8 s | 72.5 s | 144.2 s | 22.0 s |
 
-The rest of each cycle, 302 to 339 s, is the same work for every model: the
-processor's forwards, European equivalents and desk surfaces for the six names,
-and the strategy's own logic.
+The model's fits by stock (seconds, solves), with the quotes fitted:
+
+| stock | quotes fitted (Heston and Bates / LSV / rough Bergomi) | Heston | Bates | LSV | rough Bergomi | forwards, equivalents and surface (Heston run) |
+|---|---|---|---|---|---|---|
+| SOFI | 209 / 268 / 268 | 11.7 s, 94 | 63.2 s, 294 | 13.7 s, 61 | 112.6 s, 34 | 58.5 s |
+| F | 93 / 136 / 136 | 5.5 s, 56 | 50.0 s, 252 | 6.4 s, 30 | 97.6 s, 46 | 45.5 s |
+| AMC | 73 / 95 / 95 | 8.3 s, 93 | 52.1 s, 296 | 10.3 s, 67 | 103.8 s, 56 | 33.1 s |
+| INTC | 247 / 382 / 191 | 11.3 s, 75 | 65.7 s, 274 | 15.7 s, 62 | 74.0 s, 31 | 65.4 s |
+| PFE | 119 / 170 / 170 | 5.1 s, 42 | 37.6 s, 178 | 8.4 s, 36 | 87.0 s, 36 | 56.9 s |
+| T | 101 / 177 / 177 | 9.4 s, 94 | 55.3 s, 295 | 7.9 s, 30 | 67.4 s, 29 | 51.7 s |
+
+- A fit is a search: it tries parameters, solves the whole chain, compares
+  with the quotes and tries again, 29 to 296 solves per stock. Bates searches
+  the jumps' parameters too, so it takes about three and a half times as many solves as
+  Heston, each nearly twice as long.
+- A solve here takes longer than in the timing table above: the real chains
+  have 73 to 382 quotes against the sample's 55. Rough Bergomi's 2.34 s per
+  solve is mostly the processor refitting the kernel's exponentials (about
+  1 s) and computing the quotes' implied vols; its engine takes milliseconds.
+- Forwards and dividends, American quotes to European, and the desk surfaces
+  are the same work for every model, 280 to 312 s of each cycle. They run on
+  the processor: the program is built for `rv32im`, which has no
+  floating-point instructions, so every floating-point operation is a call
+  that hands the numbers to the FPGA's floating-point unit (`sw/fpu.c`), and
+  exp, log and sqrt are built from those calls, all at 50 MHz.
+- Reading the chains is mostly the 19 to 21 s before INTC, whose chain is the
+  largest (1,280 quotes more than the board holds); choosing the orders takes
+  under a second.
 
 
 ### Reference-Free Verification (tools/correctness.py pde-more`, `lsv-more`, `rb-more`):
