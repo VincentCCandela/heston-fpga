@@ -1,6 +1,6 @@
 # Heston, Bates, rough Bergomi and LSV options pricing and volatility calculations on the Cyclone V GX
 
-Four engines for the Terasic Cyclone V GX Starter Kit (C5G, 5CGXFC5C6F27C7), a
+Four engines for the Terasic Cyclone V GX Starter Kit (C5G, 5CGXFC5C6F27C7), the PicoRV32
 RISC-V processor in the FPGA that runs the whole trading strategy, firmware for
 the ESP-01S Wi-Fi module that fetches the market data, and software for an
 Ubuntu computer that loads the board and records its orders:
