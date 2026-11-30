@@ -169,7 +169,7 @@ table above:
   build's 4 x 1024 particles (2 x 1024 in the other columns); the LSV marches use
   raw SVI smiles without correction pieces (a few thousand clocks fewer).
 
-**A whole strategy cycle** (`lsv/docs/strategy.md`): six names, recorded chains
+**A whole strategy cycle**: six names, recorded chains
 to orders, one run each. The Python strategy with its full numerics (23
 November); the board's C program (`sw/`) with lighter numerics, on
 the computer with the engine over USB (24 November) and on the board alone (25
@@ -196,12 +196,12 @@ Each engine against a bit-accurate integer model of itself, on the board and, to
 every bit of the RTL, in simulation; the models against float64, the closed
 forms, Monte Carlo and the market:
 
-| what | against | result | the record |
-|---|---|---|---|
-| the board, every build | the bit-accurate simulator: `host/board_check.py`, `rbergomi/host/board_check_rb.py`, `lsv/host/board_check_lsv.py` | every price, status word and clock count identical: Heston and Bates solves on both grids, 600 filter observations, both engines at once; 17 rough Bergomi solves; 33 LSV marches and 16 backward (American) ones | [rbergomi/docs/board_report.txt](rbergomi/docs/board_report.txt), [lsv/docs/board_report.txt](lsv/docs/board_report.txt) |
-| the RTL | the integer models: `tb/run_all.py`, `rbergomi/tb/run_all.py`, `lsv/tb/run_all.py` | bit for bit: every table word, the field after every segment, every particle and histogram word, every reply byte at the serial pins, the clock counters | [rbergomi/docs/test_report.txt](rbergomi/docs/test_report.txt), [lsv/docs/test_report.txt](lsv/docs/test_report.txt) |
-| the integer models | float64 | the PDE engine within 2e-6 in price, LSV within 2e-7; rough Bergomi against float64, an exact (Cholesky) simulation and Black-Scholes | — |
-| the computer's C jobs (*Timing*) | the float64 models: `tools/cjobs.py` | within 1e-15 | — |
+| what | against | result |
+|---|---|---|
+| the board, every build | the bit-accurate simulator: `host/board_check.py`, `rbergomi/host/board_check_rb.py`, `lsv/host/board_check_lsv.py` | every price, status word and clock count identical: Heston and Bates solves on both grids, 600 filter observations, both engines at once; 17 rough Bergomi solves; 33 LSV marches and 16 backward (American) ones |
+| the RTL | the integer models: `tb/run_all.py`, `rbergomi/tb/run_all.py`, `lsv/tb/run_all.py` | bit for bit: every table word, the field after every segment, every particle and histogram word, every reply byte at the serial pins, the clock counters |
+| the integer models | float64 | the PDE engine within 2e-6 in price, LSV within 2e-7; rough Bergomi against float64, an exact (Cholesky) simulation and Black-Scholes |
+| the computer's C jobs (*Timing*) | the float64 models: `tools/cjobs.py` | within 1e-15 |
 
 **More checks, most needing no reference** (23 November;
 `tools/correctness.py pde-more`, `lsv-more`, `rb-more` write
@@ -291,7 +291,7 @@ tcp:hft-c5g.local` instead of `--port auto`:
     python3 -s lsv/host/products_lsv.py --surface lsv/data/surface_btc_2026-10-11.json --port auto \
         barrier --days 28 --lo 0.90 --strikes 1.0 --put --greeks   # a down-and-out put, its greeks
     lsv/host/lsvctl.sh start       # the desk service: BTC and ETH every 5 minutes, into ~/lsv_runs
-    lsv/host/lsvctl.sh status      # and summary, log, stop: lsv/docs/service.md
+    lsv/host/lsvctl.sh status      # and summary, log, stop
 
 ## Bitstreams
 
@@ -444,7 +444,6 @@ numbers, an exponential and a square root) every clock.
                 correctness_more.py, correctness_plots_more.py: the further checks (pde-more, lsv-more, rb-more)
     jitter_runs/ the timing samples of tools/jitter.py, one JSON file per run
     rbergomi/   the rough Bergomi Monte Carlo engine, separate from the rest: model/, rtl/, tb/, host/,
-                quartus/, docs/ (design notes, test and board reports), data/
+                quartus/, data/
     lsv/        the LSV engine, separate from the rest: model/, rtl/, tb/, host/ (with the desk service:
-                lsv_service.py, lsvctl.sh; paper.py), quartus/, docs/ (design.md; service.md: running the
-                service and viewing its results; paper.md: paper trading; validations), data/
+                lsv_service.py, lsvctl.sh; paper.py), quartus/, data/

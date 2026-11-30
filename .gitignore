@@ -25,3 +25,5 @@ quartus/*.log
 **/README*
 !/README.md
 .vscode/
+/rbergomi/docs/
+/lsv/docs/
