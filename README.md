@@ -259,18 +259,6 @@ and `--chain` replay it.
 
 ## Numbers
 
-**The computer's timing** (`tools/jitter.py`,
-`jitter_runs/`; C on one core, `tools/cjobs.c`, within 1e-15 of the float64
-models; the board's side: *Timing*). Quiet, its solves and marches vary by 0.2 to
-4 % (standard deviation over mean). Pinned to a P-core at real-time priority (no
-preemption, but its core's other thread and the shared cache and memory still
-interfere): 1.2 to 2 times slower with its whole core kept free, 2.8 to 8 times
-without.
-
-**Size:** Quartus' fits with the ESP-01S link, compiled 22 November (each
-project's `output_files/*.fit.summary` and `*.sta.summary`; Quartus Prime Lite
-24.1, a 5CGXFC5C6F27C7 at 50 MHz):
-
 | | Heston build | Bates build | rough Bergomi build | LSV build | device |
 |---|---|---|---|---|---|
 | engines | PDE; filter 4 x 1024 | PDE with a 32-lane jump unit; filter 2 x 1024 with jumps | Monte Carlo, 6 lanes, 8 factors | LSV marches, forward and backward | |
@@ -290,20 +278,16 @@ Timing is met in all four corners for every build.
 ## What to expect from it
 
 A complete, checkable implementation of non-trivial numerics in fixed-point
-hardware, not a speed record. At one grid point, particle or path-step per
-element per clock at 50 MHz, one desktop core running compiled C is faster for
-every job once the board's round trip is counted (*Timing*); rough Bergomi's
-engine alone beats it, each of its six lanes finishing a path-step (three random
-numbers, an exponential and a square root) every clock.
+hardware with deterministic runtime. This board does not produce a raw latency speedup over a standard cpu run. 
+At one grid point, particle or path-step per
+element per clock at 50 MHz, one desktop core running compiled and compiled C is faster for
+every job.
 
 - For Heston and Bates a semi-analytic pricer on a PC calibrates faster; the PDE
   route buys generality, and Monte Carlo prices rough Bergomi (no closed form or
   PDE) and path-dependent options.
-- The hardware buys determinism: a chain's solve takes the same cycle count
-  whatever the parameters or the computer's load, while the computer's slowest
+- The hardware buys determinism: a chain's solve takes the same cycle count, while the computer's slowest
   runs take 13 to 42 times the usual when its other cores are busy.
-- It does not mark vanillas inside their spreads: that needs a free shape per
-  expiry, which the computer fits beside the engines (*Desk-ready marks*).
 
 ## Where things are
 
