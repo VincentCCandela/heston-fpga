@@ -99,13 +99,6 @@ It is timed by its cycle counter (`tools/jitter_alone.py`, `sw/timing.c`).
 | LSV | 192.0 s | 34.8 s | 403.0 s | 63.9 s |
 | rough Bergomi | no such path | 16.6 s | 845.0 s | 543.2 s |
 
-- The rest, 280 to 304 s, is the processor's forwards, European equivalents and
-  desk surfaces for the six names: 0.04 s on the computer.
-- Live, with the ESP-01S fetching (24 November, after the close): 705 and 709 s,
-  of which 392 and 396 s the processor's and 313 s the module's 39 requests. With
-  the same 313 s Heston would take about 670 s, Bates about 940 s, rough Bergomi
-  about 1,140 s (only LSV has run live). Cycles run back to back.
-
 ## Correctness: how the results are checked
 
 Each engine against a bit-accurate integer model of itself, on the board and, to
