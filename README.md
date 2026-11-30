@@ -52,28 +52,6 @@ records its orders and reports.
   its flash; the computer reloads the processor's bitstream and
   program over USB.
 
-## Status
-
-- **Every bitstream over Wi-Fi** (`esp01s/`, 22 November; the `hft_fpga`
-  repository's module firmware, the ESP-01S on JP9, SW0 up): each build's board
-  check agrees with its simulator word for word through the module
-  (`board_check.py` and `pde_field_probe.py` on the Bates build,
-  `board_check_rb.py`, and `board_check_lsv.py` through the LSV build's converter
-  between the module's 1 Mbaud and its 2 Mbaud), and `esp01s/test/link_check.py`
-  (flow control under a forced stall, one client at a time, no byte lost) passes
-  with all three. With SW0 down every board check passes over USB as before.
-- **Every build on the board against its bit-accurate simulator, and the RTL in
-  simulation:** *Correctness*, below.
-- **The four models on the same snapshots** (`tools/scorecard.py`): six US
-  stocks' option chains (SOFI, F, AMC, INTC, PFE, T), recorded every 5 minutes
-  from Alpaca and Cboe on 27 November, each model fitted and priced on the board
-  and judged without a reference: no-arbitrage, error bars (every setting
-  doubled), speed, and the distribution its prices imply. **The results are not
-  complete yet**, so none are given here: the 15-minute rounds are done; the
-  5-minute ones are still running, on the board for their timing and on this
-  computer's bit-accurate simulators, which give the board's results bit for
-  bit, for their correctness.
-
 ## Timing: the board against the computer
 
 Each job repeated on the same inputs. **Board** (23 November, over USB): the
