@@ -6,3 +6,22 @@ quartus/incremental_db/
 quartus/output_files/
 quartus/*.qws
 nohup.out
+# kept on this computer, out of the repository
+/docs/
+/db/
+/*.rpt
+/*.summary
+/*.log
+quartus/*.log
+/bates_c5g.qsf
+/heston_c5g.qsf
+/heston_c5g.qpf
+/how to run fpga.txt
+/options-strategies.md
+/pde_probe_results.json
+/pde_field_probe_results.json
+/prices*.csv
+# every README but the top-level one
+**/README*
+!/README.md
+.vscode/

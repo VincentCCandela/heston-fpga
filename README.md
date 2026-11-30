@@ -10,7 +10,7 @@ the board can also fetch its own: *How it is wired*):
 - **Particle filter:** the spot variance from the trade stream, one trade at a
   time, with or without jumps.
 - **Rough Bergomi Monte Carlo** (`rbergomi/`, with its own model, RTL, tests,
-  software, bitstream and README): six lanes, one path-step per clock each. One
+  software and bitstream): six lanes, one path-step per clock each. One
   solve prices every strike and expiry, and barriers, touches, lookbacks, Asian
   and forward-start options.
 - **LSV** (`lsv/`, likewise): Heston's variance times a leverage function that
@@ -28,7 +28,7 @@ the dynamics; the surface is what a desk would book vanillas at.
 
 ## How it is wired
 
-**The board alone** (this branch, [docs/all_on_board.md](docs/all_on_board.md)):
+**The board alone** (this branch):
 an ESP-01S Wi-Fi module on the 40-pin header (JP9) fetches, over HTTPS, Alpaca's
 clock, the six stocks' prices, daily bars, dividends, option chains and open
 interest, and the Treasury's curve. A 50 MHz RISC-V with a floating-point unit
@@ -47,10 +47,10 @@ records its orders and reports.
   (`esp01s/main/credit.c`, `sw/plat_board.c`). After a restart of either, the
   round in progress is dropped and the next comes whole.
 - As the fetcher the module has no `hft-c5g.local` name (its status page is at
-  its address, `esp01s/README.md`); the processor's bitstreams (`*_soc_c5g.sof`)
+  its address); the processor's bitstreams (`*_soc_c5g.sof`)
   ignore SW0.
 - After a power cut the board loads the LSV build without the processor from
-  its flash (`lsv/README.md`); the computer reloads the processor's bitstream and
+  its flash; the computer reloads the processor's bitstream and
   program over USB.
 
 **The computer as the board's network card:** it reads the feeds, fits,
@@ -69,7 +69,7 @@ computer as a network card.
 
 **Wi-Fi, the module as the link** (its settings choose: `esp01s/scripts/flash.py`
 without `--fetch`; SW0 up): the module carries the USB bytes, and every tool
-reaches the board with `--port tcp:hft-c5g.local` (`esp01s/README.md`).
+reaches the board with `--port tcp:hft-c5g.local`.
 
     internet --> modem --> a computer on --Wi-Fi--> ESP-01S --UART--> C5G board
                            your network
@@ -138,14 +138,11 @@ core (`tools/cjobs.c`), unloaded (22 November). Mean ± standard deviation:
   computer alone 15 to 46 %, its slowest run then longer than the board's for
   Bates, rough Bergomi and the LSV marches, not for Heston or the filter.
 
-Every condition with medians, percentiles and slowest runs:
-[docs/timing.md](docs/timing.md) (seconds: [docs/timing.csv](docs/timing.csv)),
-[docs/jitter_report.txt](docs/jitter_report.txt), samples in `jitter_runs/`.
+The samples of every condition: `jitter_runs/`.
 
 ### The board alone
 
-The same jobs with no computer or link (24 November,
-[docs/all_on_board.md](docs/all_on_board.md)): the board's 50 MHz RISC-V makes
+The same jobs with no computer or link (24 November): the board's 50 MHz RISC-V makes
 the words, runs the engine and prices, timed by its cycle counter
 (`tools/jitter_alone.py`, `sw/timing.c`). The first two columns repeat the
 table above:
@@ -171,11 +168,10 @@ table above:
   kernel fit matches the same C). Differences: the filter is the Heston processor
   build's 4 x 1024 particles (2 x 1024 in the other columns); the LSV marches use
   raw SVI smiles without correction pieces (a few thousand clocks fewer).
-  Details: [docs/timing.md](docs/timing.md).
 
 **A whole strategy cycle** (`lsv/docs/strategy.md`): six names, recorded chains
 to orders, one run each. The Python strategy with its full numerics (23
-November); the board's C program with the lighter numerics of `sw/README.md`, on
+November); the board's C program (`sw/`) with lighter numerics, on
 the computer with the engine over USB (24 November) and on the board alone (25
 November, the inputs fed in the ESP-01S's place, every number the same). The
 prices always come from the engines.
@@ -202,10 +198,10 @@ forms, Monte Carlo and the market:
 
 | what | against | result | the record |
 |---|---|---|---|
-| the board, every build | the bit-accurate simulator: `host/board_check.py`, `rbergomi/host/board_check_rb.py`, `lsv/host/board_check_lsv.py` | every price, status word and clock count identical: Heston and Bates solves on both grids, 600 filter observations, both engines at once; 17 rough Bergomi solves; 33 LSV marches and 16 backward (American) ones | [docs/board_report.txt](docs/board_report.txt), [rbergomi/docs/board_report.txt](rbergomi/docs/board_report.txt), [lsv/docs/board_report.txt](lsv/docs/board_report.txt) |
-| the RTL | the integer models: `tb/run_all.py`, `rbergomi/tb/run_all.py`, `lsv/tb/run_all.py` | bit for bit: every table word, the field after every segment, every particle and histogram word, every reply byte at the serial pins, the clock counters | [docs/test_report.txt](docs/test_report.txt), [rbergomi/docs/test_report.txt](rbergomi/docs/test_report.txt), [lsv/docs/test_report.txt](lsv/docs/test_report.txt) |
-| the integer models | float64 | the PDE engine within 2e-6 in price, LSV within 2e-7; rough Bergomi against float64, an exact (Cholesky) simulation and Black-Scholes | `docs/design.md`, `lsv/README.md`, `rbergomi/README.md` |
-| the computer's C jobs (*Timing*) | the float64 models: `tools/cjobs.py` | within 1e-15 | [docs/jitter_report.txt](docs/jitter_report.txt) |
+| the board, every build | the bit-accurate simulator: `host/board_check.py`, `rbergomi/host/board_check_rb.py`, `lsv/host/board_check_lsv.py` | every price, status word and clock count identical: Heston and Bates solves on both grids, 600 filter observations, both engines at once; 17 rough Bergomi solves; 33 LSV marches and 16 backward (American) ones | [rbergomi/docs/board_report.txt](rbergomi/docs/board_report.txt), [lsv/docs/board_report.txt](lsv/docs/board_report.txt) |
+| the RTL | the integer models: `tb/run_all.py`, `rbergomi/tb/run_all.py`, `lsv/tb/run_all.py` | bit for bit: every table word, the field after every segment, every particle and histogram word, every reply byte at the serial pins, the clock counters | [rbergomi/docs/test_report.txt](rbergomi/docs/test_report.txt), [lsv/docs/test_report.txt](lsv/docs/test_report.txt) |
+| the integer models | float64 | the PDE engine within 2e-6 in price, LSV within 2e-7; rough Bergomi against float64, an exact (Cholesky) simulation and Black-Scholes | — |
+| the computer's C jobs (*Timing*) | the float64 models: `tools/cjobs.py` | within 1e-15 | — |
 
 **More checks, most needing no reference** (23 November;
 `tools/correctness.py pde-more`, `lsv-more`, `rb-more` write
@@ -214,11 +210,6 @@ forms, Monte Carlo and the market:
 | what | checked against | result |
 |---|---|---|
 | every engine's prices, computed twice | themselves at twice the time steps; the PDE engine's on its other grid | PDE: the two grids differ by about the worse one's error (1.5 vol points at one day, where it is 1.9); twice the steps moves the short grid's one-day prices by 0.35 and halves their error (0.63 to 0.29). LSV: at most 0.03 vol points. Rough Bergomi at H 0.01: 0.64 at the median, beyond the Monte Carlo noise for 236 of 255 quotes, so there the time step is the main error |
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/correctness/refinement-dark.png">
-  <img alt="Error bars without a reference: each engine's prices computed twice" src="docs/correctness/refinement.png">
-</picture>
 
 Each price at two resolutions: the gap is an error bar without a closed form. On
 the PDE engine it tracks the closed form; on rough Bergomi at H 0.01 the time
@@ -249,7 +240,7 @@ The RTL tests also need `sudo apt install iverilog verilator`:
 
 **With the board:**
 
-1. Compile and program a bitstream (`quartus/README.txt`).
+1. Compile and program a bitstream (`quartus/`).
 2. Connect the **UART-to-USB** socket (found automatically; `--port /dev/ttyUSB0`
    names it, `--port sim` forces the simulator).
 3. Check the build, then use it:
@@ -267,7 +258,7 @@ The RTL tests also need `sudo apt install iverilog verilator`:
 `board_check.py` is the acceptance test: every word and cycle counter must
 match the simulator, and a difference is a build problem, never rounding. In the
 PDE engine two more tools narrow it down (they found the one build problem so
-far, `quartus/README.txt`):
+far):
 
     python3 host/pde_probe.py           # the model's terms switched on one at a time: which one differs
     python3 host/pde_field_probe.py     # the whole 128 x 64 grid after one and two time steps: where it starts
@@ -278,7 +269,7 @@ and the desk's marks of every option; `--target desk` fits the model to the
 desk's marks, `--no-desk` leaves them out.
 
 **Rough Bergomi:** program `rbergomi/quartus/output_files/rbergomi_c5g.sof`
-(compile it in `rbergomi/quartus/` if missing, `rbergomi/README.md`); `--port
+(compile it in `rbergomi/quartus/` if missing); `--port
 auto`, or `--port tcp:hft-c5g.local` over Wi-Fi:
 
     python3 rbergomi/host/board_check_rb.py --fit               # board against simulator, word for word, and a fit
@@ -290,7 +281,7 @@ bitstream loaded, `board_check_rb.py` stops; the other rough Bergomi tools say
 so and use the simulator.
 
 **LSV:** program `lsv/quartus/output_files/lsv_c5g.sof` (compile it in
-`lsv/quartus/` if missing, `lsv/README.md`); over Wi-Fi `--port
+`lsv/quartus/` if missing); over Wi-Fi `--port
 tcp:hft-c5g.local` instead of `--port auto`:
 
     python3 tools/spread.py -- python3 -s lsv/host/board_check_lsv.py --port auto   # board against the model
@@ -320,8 +311,7 @@ tcp:hft-c5g.local` instead of `--port auto`:
 ## Desk-ready marks
 
 The computer fits an arbitrage-free volatility surface to the bid-ask spreads of
-every chain (`host/hestonfpga/surface.py`; how it is built: `docs/design.md`
-section 8), and `price.py` lists its marks beside the board's prices (the `desk`
+every chain (`host/hestonfpga/surface.py`), and `price.py` lists its marks beside the board's prices (the `desk`
 columns of `prices.csv`); `live.py` fits it with every chain. The FPGA's models
 can be fitted to it (`--target desk`) but are not made to reproduce it: that
 would take a local volatility, which breaks the strike scaling that lets the
@@ -387,7 +377,7 @@ and `--chain` replay it.
 
 ## Numbers
 
-**The computer's timing** (`tools/jitter.py`, `docs/jitter_report.txt`,
+**The computer's timing** (`tools/jitter.py`,
 `jitter_runs/`; C on one core, `tools/cjobs.c`, within 1e-15 of the float64
 models; the board's side: *Timing*). Quiet, its solves and marches vary by 0.2 to
 4 % (standard deviation over mean). Pinned to a P-core at real-time priority (no
@@ -413,8 +403,7 @@ project's `output_files/*.fit.summary` and `*.sta.summary`; Quartus Prime Lite
 | worst hold slack | 0.054 ns | 0.018 ns | 0.081 ns | 0.077 ns | |
 | Fmax, slow 85 C corner | 78.6 MHz | 75.4 MHz | 67.9 MHz | 54.3 MHz | |
 
-Timing is met in all four corners for every build. The cheap knobs if a build
-does not fit: `quartus/README.txt`.
+Timing is met in all four corners for every build.
 
 ## What to expect from it
 
@@ -443,8 +432,8 @@ numbers, an exponential and a square root) every clock.
     host/       setup_ubuntu.sh, price.py, live.py, calibrate.py, risk.py, check_marks.py, board_check.py,
                 selftest.py, pde_probe.py, pde_field_probe.py, virtual_board.py, hestonfpga/ (library),
                 data/ (saved chains and trades, a sample book)
-    quartus/    project with two revisions, pins, constraints, compile notes and checklist
-    sw/         the board's own processor's programs: the strategy (docs/all_on_board.md), timing.c
+    quartus/    project with two revisions, pins and constraints
+    sw/         the board's own processor's programs: the strategy, timing.c
     esp01s/     the ESP-01S Wi-Fi module's firmware (ESP8266_RTOS_SDK), its flashing and its tests; the
                 board's side of it is rtl/top/esp_link.v, in every bitstream
     tools/      spread.py: runs a long job with its busy threads moved from core to core
@@ -453,14 +442,9 @@ numbers, an exponential and a square root) every clock.
                 board_live.py, board_listen.c: what the board's own program says, read as it says it
                 correctness.py, correctness_plots.py: the figures of Correctness, their data from the board;
                 correctness_more.py, correctness_plots_more.py: the further checks (pde-more, lsv-more, rb-more)
-    docs/       design.md: how everything works, register maps, what the tests cover;
-                test_report.txt: the last full regression; size_estimates.txt: the Yosys numbers;
-                pin_layouts.html: the ESP-01S's wiring to the board's header JP9;
-                jitter_report.txt, jitter.png: timing stability, the board against the computer;
-                correctness/: the figures of Correctness (light and dark) and their data
-    jitter_runs/ the samples behind docs/jitter_report.txt, one JSON file per run
+    jitter_runs/ the timing samples of tools/jitter.py, one JSON file per run
     rbergomi/   the rough Bergomi Monte Carlo engine, separate from the rest: model/, rtl/, tb/, host/,
-                quartus/, docs/ (design notes, test and board reports), data/; README.md
+                quartus/, docs/ (design notes, test and board reports), data/
     lsv/        the LSV engine, separate from the rest: model/, rtl/, tb/, host/ (with the desk service:
                 lsv_service.py, lsvctl.sh; paper.py), quartus/, docs/ (design.md; service.md: running the
-                service and viewing its results; paper.md: paper trading; validations), data/; README.md
+                service and viewing its results; paper.md: paper trading; validations), data/

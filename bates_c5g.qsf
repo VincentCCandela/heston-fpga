@@ -1,6 +1,0 @@
-set_global_assignment -name FAMILY "Cyclone V"
-set_global_assignment -name DEVICE AUTO
-set_global_assignment -name TOP_LEVEL_ENTITY bates_c5g
-set_global_assignment -name ADVANCED_PHYSICAL_OPTIMIZATION OFF
-
-set_global_assignment -name LAST_QUARTUS_VERSION "24.1std.0 Lite Edition"
