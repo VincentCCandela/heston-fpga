@@ -1,4 +1,4 @@
-# Heston, Bates, rough Bergomi and LSV on a Cyclone V GX: option pricing and a volatility filter
+# Heston, Bates, rough Bergomi and LSV optons pricing and volatility calculations on the Cyclone V GX
 
 Four engines for the Terasic Cyclone V GX Starter Kit (C5G, 5CGXFC5C6F27C7), and
 the software for an Ubuntu computer that feeds them market data (on this branch
