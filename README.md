@@ -1,8 +1,6 @@
 # Heston, Bates, rough Bergomi and LSV optons pricing and volatility calculations on the Cyclone V GX
 
-Four engines for the Terasic Cyclone V GX Starter Kit (C5G, 5CGXFC5C6F27C7), and
-the software for an Ubuntu computer that feeds them market data (on this branch
-the board can also fetch its own: *How it is wired*):
+Four engines for the Terasic Cyclone V GX Starter Kit (C5G, 5CGXFC5C6F27C7), firmware code for the esp01s wifi module, and software to interface with the system from ubuntu:
 
 - **PDE engine:** a whole option chain, every strike and expiry, in one solve,
   under Heston or Bates (Heston plus jumps). The computer calibrates by asking
