@@ -34,7 +34,7 @@ interest, and the Treasury's curve. A 50 MHz RISC-V with a floating-point unit
 in the FPGA runs the whole strategy. The computer loads its program, then only
 records its orders and reports.
 
-    internet --> Wi-Fi router --> ESP-01S --UART--> C5G board ---USB---> Ubuntu computer
+    internet --> Wi-Fi router --> ESP-01S -- gpio pins & UART--> C5G board ---USB---> Ubuntu computer
                                   (fetches the       (its processor runs   (reads the orders
                                    data: HTTPS)       the strategy, the     and reports, and
                                                       engine the model)     writes them down)
