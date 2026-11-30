@@ -111,12 +111,7 @@ table above:
   build's 4 x 1024 particles (2 x 1024 in the other columns); the LSV marches use
   raw SVI smiles without correction pieces (a few thousand clocks fewer).
 
-**A whole strategy cycle**: six names, recorded chains
-to orders, one run each. The Python strategy with its full numerics (23
-November); the board's C program (`sw/`) with lighter numerics, on
-the computer with the engine over USB (24 November) and on the board alone (25
-November, the inputs fed in the ESP-01S's place, every number the same). The
-prices always come from the engines.
+**Computations on the Board vs Altenatives**
 
 | model | computer and board: the Python strategy | computer and board: the board's program | board alone | of it the model's fits and prices |
 |---|---|---|---|---|
