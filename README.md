@@ -68,7 +68,7 @@ The samples of every condition: `jitter_runs/`.
 Computations on the board's 50 MHz RISC-V makes the words, and runs the engine and prices. 
 It is timed by its cycle counter (`tools/jitter_alone.py`, `sw/timing.c`). 
 
-| job | all on the computer (C), unloaded | computer and board, there and back | board alone | of it its processor's work | of it the engine |
+| job | Computer Only | Computer and Board (round trip) | Board Alone | of it its processor's work | of it the engine |
 |---|---|---|---|---|---|
 | filter observation | 65.14 µs ± 42.6 µs | 2.111 ms ± 315 µs | 208.3 µs ± 1.77 µs | 125.2 µs | 83.10 µs |
 | Heston solve | 2.501 ms ± 105 µs | 40.96 ms ± 45.9 µs | 36.70 ms ± 0.931 µs | 1.652 ms | 35.052 ms |
