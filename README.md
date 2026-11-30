@@ -26,10 +26,9 @@ protocol. Beside the engines the computer fits a desk's marks: an
 arbitrage-free volatility surface fitted to the bid-ask spreads. The models are
 the dynamics; the surface is what a desk would book vanillas at.
 
-## How it is wired
+## Wiring
 
-**The board alone** (this branch):
-an ESP-01S Wi-Fi module on the 40-pin header (JP9) fetches, over HTTPS, Alpaca's
+An ESP-01S Wi-Fi module on the 40-pin header (JP9) fetches, over HTTPS, Alpaca's
 clock, the six stocks' prices, daily bars, dividends, option chains and open
 interest, and the Treasury's curve. A 50 MHz RISC-V with a floating-point unit
 in the FPGA runs the whole strategy. The computer loads its program, then only
@@ -52,33 +51,6 @@ records its orders and reports.
 - After a power cut the board loads the LSV build without the processor from
   its flash; the computer reloads the processor's bitstream and
   program over USB.
-
-**The computer as the board's network card:** it reads the feeds, fits,
-calibrates and prices, and sends the engines their work over USB.
-
-    internet --> modem --> Ubuntu computer --USB--> C5G board
-                           (network card           (runs the models)
-                            for the board)   <--USB-- results
-
-The board cannot take a modem or router directly: its two USB sockets
-(USB-Blaster, FT232R serial bridge) plug *into* a computer, it has no Ethernet
-jack, and every free feed is encrypted (HTTPS, secure websockets), which needs a
-processor with a TLS library. A modem's USB port is the same kind (square,
-Type-B) or for storage and printers (flat, Type-A); a square one plugs into the
-computer as a network card.
-
-**Wi-Fi, the module as the link** (its settings choose: `esp01s/scripts/flash.py`
-without `--fetch`; SW0 up): the module carries the USB bytes, and every tool
-reaches the board with `--port tcp:hft-c5g.local`.
-
-    internet --> modem --> a computer on --Wi-Fi--> ESP-01S --UART--> C5G board
-                           your network
-
-The computer's software (`host/live.py`) runs a synchronous fast path (trade,
-observation, filter, answer, before the next trade), a background thread for
-chains, surfaces, calibration and pricing (sharing the link in pieces of at most
-512 bytes, about 5 ms at 1 Mbaud, never while the PDE engine works), and a third
-thread that queues everything for disk.
 
 ## Status
 
