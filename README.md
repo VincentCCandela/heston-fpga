@@ -92,6 +92,15 @@ thread that queues everything for disk.
   with all three. With SW0 down every board check passes over USB as before.
 - **Every build on the board against its bit-accurate simulator, and the RTL in
   simulation:** *Correctness*, below.
+- **The four models on the same snapshots** (`tools/scorecard.py`): six US
+  stocks' option chains (SOFI, F, AMC, INTC, PFE, T), recorded every 5 minutes
+  from Alpaca and Cboe on 27 November, each model fitted and priced on the board
+  and judged without a reference: no-arbitrage, error bars (every setting
+  doubled), speed, and the distribution its prices imply. **The results are not
+  complete yet**, so none are given here: the 15-minute rounds are done; the
+  5-minute ones are still running, on the board for their timing and on this
+  computer's bit-accurate simulators, which give the board's results bit for
+  bit, for their correctness.
 
 **Untested:** the Heston build (`heston_c5g`: first on the board 22 November,
 `board_check.py` word for word, nothing else run; the 100 MHz option not
