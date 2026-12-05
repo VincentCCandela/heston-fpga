@@ -267,18 +267,6 @@ saved again).
 
 Timing is met in all four corners for every build.
 
-## What to expect from it
-
-A complete, checkable implementation of non-trivial numerics in fixed-point
-hardware with deterministic runtime. This board does not produce a raw latency speedup over a standard cpu run. 
-At one grid point, particle or path-step per
-element per clock at 50 MHz, one desktop core running compiled and compiled C is faster for
-every job.
-
-- For Heston and Bates a semi-analytic pricer on a PC calibrates faster; the PDE
-  route is good for generality while the Rough Bergomi Monte Carlo prices path-dependent options.
-- FPGA hardware is essential for latency determinism.
-
 ## Where things are
 
     model/      reference models: float64 (adi_float, bates_float, pf_float), bit-accurate integer
