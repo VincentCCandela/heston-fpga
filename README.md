@@ -94,7 +94,7 @@ Fits by stock (seconds, solves):
 - Reading chains is mostly INTC's, the largest (about 20 s).
 
 
-### Reference-Free Verification (tools/correctness.py pde-more`, `lsv-more`, `rb-more`):
+### Reference-Free Verification (`tools/correctness.py pde-more`, `lsv-more`, `rb-more`):
 
 `tools/scorecard.py` judges the four models without a reference: nothing is compared
 against the market, Black-Scholes or another model, and every metric is
@@ -149,11 +149,30 @@ which give the board's results bit for bit.
 
 ## Build and run
 
-Ubuntu 24.04 with Quartus Prime Lite 24.1 in `~/intelFPGA_lite/24.1std`, on the
-PATH (its RISC-V GCC builds the board's programs). Once:
+Parts: Terasic C5G, ESP-01S, 5 × 1 kΩ, jumper wires and a breadboard, two USB
+cables (USB-Blaster, UART), an HDMI monitor (optional).
 
+Ubuntu 24.04; Quartus Prime Lite 24.1 with Cyclone V support and Ashling
+RiscFree (its RISC-V GCC builds the board's programs), in
+`~/intelFPGA_lite/24.1std`, on the PATH. Once:
+
+    sudo apt install build-essential git curl cmake ninja-build
+    sudo snap install astral-uv --classic     # the module SDK's Python 3.8
     ./host/setup_ubuntu.sh --blaster          # Python packages, the USB ports
     bash esp01s/scripts/setup_esp8266.sh      # the module's SDK and compiler
+
+The module, wired with the board off: an ESP-01S on JP9, the board's 40-pin
+header, its five signals each through 1 kΩ:
+
+| ESP-01S | IO0 | TX | IO2 | RX | RST | 3V3 and EN | GND |
+|---|---|---|---|---|---|---|---|
+| JP9 pin | 1 | 2 | 3 | 22 | 23 | 29 (3.3 V; pin 11 is 5 V and destroys it) | 30 |
+
+For stocks, a free Alpaca paper-trading account's API key, in
+`~/.config/lsv/alpaca.env`, `chmod 600` (bitcoin needs none):
+
+    ALPACA_KEY_ID=<key ID>
+    ALPACA_SECRET_KEY=<secret key>
 
 Build:
 
@@ -177,8 +196,10 @@ Run (module and program both stocks, or both bitcoin):
     python3 -s tools/board_live.py --model <model> --load                         # 3. program, stocks
     python3 -s tools/board_live.py --model <model> --load --program build/soc/strategy_<model>_btc.words   # or bitcoin
 
-- Step 2 only when the module's build changes: it keeps what is flashed.
-  Stocks need the Alpaca keys in `~/.config/lsv/alpaca.env`; bitcoin needs none.
+- Step 2 writes the module's firmware, its Wi-Fi network (2.4 GHz; it asks for
+  the password) and, for stocks, the six stocks and the Alpaca keys. The module
+  keeps them: repeat only to change one. Its status page:
+  `http://<its IP address>/`.
 - `board_live.py` builds the computer's reader (`tools/board_listen.c`), loads
   and starts the program, then only records what the board sends, to
   `build/live/<date>_<model>.jsonl`, until Ctrl-C.
@@ -188,6 +209,21 @@ Run (module and program both stocks, or both bitcoin):
 RTL tests (`sudo apt install iverilog verilator`):
 
     python3 tb/run_all.py; python3 rbergomi/tb/run_all.py; python3 -s lsv/tb/run_all.py
+
+The tables:
+
+    python3 tools/jitter.py --report jitter_runs --markdown timing.md   # Timing, from the saved samples
+    python3 -s tools/jitter_alone.py --build <build> --program          # new board-alone samples (heston, bates, rbergomi, lsv)
+    python3 tools/jitter.py --no-board --build all                      # new computer samples
+    python3 esp01s/test/sim_sdk.py cycle.bin                            # a cycle's inputs, the module's fetch run here (market open)
+    python3 -s tools/run_cycle.py --where board --model <model> --records cycle.bin   # A whole strategy cycle
+    python3 -s tools/scorecard.py record --stocks SOFI,F,AMC,INTC,PFE,T --dir <dir>   # snapshots, every 15 minutes
+    python3 -s tools/scorecard.py run <model> --dir <dir>               # its USB build on the board (Heston: bates_c5g)
+    python3 -s tools/scorecard.py score --dir <dir>                     # Reference-Free Verification
+
+FPGA tables: each build's `output_files/<revision>.fit.rpt` (resources by
+entity) and `.sta.rpt`; the USB builds are the revisions `heston_c5g`,
+`bates_c5g`, `rbergomi_c5g`, `lsv_c5g`.
 
 ## Desk marks
 
@@ -210,7 +246,7 @@ leverage function reprices the smiles.
 The results (*Reference-Free Verification*) use US stock options alone: six
 names (AMC, F, INTC, PFE, SOFI, T), recorded on 27 November 2026 every 15
 minutes from 9:45 to 12:45 New York time, from two sources, by
-`python3 -s tools/scorecard.py record`:
+`python3 -s tools/scorecard.py record` (not in the repository; record your own):
 
 | source | what | note |
 |---|---|---|
@@ -272,12 +308,12 @@ Timing is met in all four corners for every build.
 
     model/      reference models: float64 (adi_float, bates_float, pf_float), bit-accurate integer
                 (adi_fixed, builder_fixed, jump_fixed, engine_model, pf_fixed), closed forms, experiments
-    rtl/        common/  pde/  pf/  top/      Verilog-2005; */gen/ is written by model/gen_rtl.py
+    rtl/        common/  pde/  pf/  soc/  top/  third_party/   Verilog-2005; */gen/ is written by model/gen_rtl.py
     tb/         testbenches and their Python runners; run_all.py; check_project.py; yosys_estimate.py
     host/       setup_ubuntu.sh, price.py, live.py, calibrate.py, risk.py, check_marks.py, board_check.py,
                 selftest.py, pde_probe.py, pde_field_probe.py, virtual_board.py, hestonfpga/ (library),
                 data/ (saved chains and trades, a sample book)
-    quartus/    project with two revisions, pins and constraints
+    quartus/    the Heston and Bates project: USB and board-alone revisions, pins and constraints
     sw/         the board's own processor's programs: the strategy, timing.c; US stock options, or with
                 MARKET_BTC Deribit's bitcoin options (sw/lib/market.h; build_strategies.py builds both)
     esp01s/     the ESP-01S Wi-Fi module's firmware (ESP8266_RTOS_SDK): Alpaca's stock options, or with
