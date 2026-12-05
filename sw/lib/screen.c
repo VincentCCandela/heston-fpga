@@ -15,10 +15,14 @@
 #include "cycle.h"
 #include "io.h"
 #include "screen.h"
+#include "market.h"
 #include "strategy.h"
 #include "tm.h"
 
 enum { P_NOW = 3, P_BOOK = 4, P_TRADES = 5, P_ACCOUNT = 6, P_BOOKS = 7 };
+#ifndef SCREEN_BOOKS
+#define SCREEN_BOOKS ST_SYMBOLS                         /* the books a cycle has: the bitcoin program's 1 */
+#endif
 
 /* ---- a row in ln; a field of it, or all of it, to the screen ---- */
 static char ln[32];
@@ -55,8 +59,13 @@ static struct { char sym[8]; int kind, qty; double limit; } last[3];
 static int nlast;
 static struct { char sym[8]; double spot, fit; int legs; uint32_t ms; } tab[ST_SYMBOLS];
 static int ntab;
+#ifdef EUROPEAN_EXERCISE                                /* the bitcoin program: European options, no dividends */
+static const char *const STEPS[] = {"READING THE CHAIN", "FORWARD", "IMPLIED VOLATILITIES", "VOLATILITY SURFACE",
+                                    "MODEL FIT", "TRADES"};
+#else
 static const char *const STEPS[] = {"READING THE CHAIN", "FORWARD AND DIVIDENDS", "AMERICAN TO EUROPEAN",
                                     "VOLATILITY SURFACE", "MODEL FIT", "TRADES"};
+#endif
 static const char *const KINDS[] = {"PUT SPREAD", "CALL SPREAD", "CONDOR"};
 
 static void counts(void) {
@@ -70,7 +79,7 @@ static void books_done(void) {
     char t[16];
     strcpy(t, fmt(books_n, 0));
     strcat(t, " OF ");
-    strcat(t, fmt(ST_SYMBOLS, 0));
+    strcat(t, fmt(SCREEN_BOOKS, 0));
     fv(P_NOW, 6, 31, 10, t);
 }
 

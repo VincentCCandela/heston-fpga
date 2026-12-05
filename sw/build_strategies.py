@@ -26,6 +26,16 @@ MODELS = {                                                     # board: defines 
     "rb": (["-D", "BUILD_RB", "-D", "J_MAX=1152", "-D", "LM_MMAX=400"], "rb,model_rb", ",model_rb,rb,marks,desk,carry",
            ["-DBUILD_RB"]),
 }
+# the bitcoin programs, one a model, for the module's bitcoin build (esp01s/main/feeds_btc.h): the market is a
+# build-time option, MARKET_BTC (sw/lib/market.h: Deribit's BTC options, European; without it US stock options,
+# American) - build/soc/strategy_<model>_btc.words
+BTC = ["MARKET_BTC"]
+MODELS.update({f"{m}_btc": (flags + [x for d in BTC for x in ("-D", d)], libs, small, defs + [f"-D{d}" for d in BTC])
+               for m, (flags, libs, small, defs) in list(MODELS.items())})
+
+
+def base(m):                      # the bitcoin programs: European options only, so no American-option code
+    return BASE.replace("american,", "") if m.endswith("_btc") else BASE
 
 
 def board(m):
@@ -33,7 +43,7 @@ def board(m):
     out = os.path.join(ROOT, "build", "soc", f"strategy_{m}")
     r = subprocess.run([sys.executable, os.path.join(SW, "build.py"), os.path.join(SW, "main.c"),
                         os.path.join(SW, "plat_board.c"), "-D", "OUTQ", *flags, "--lib",
-                        f"{BASE},{libs},strategy,cycle,outq,m",
+                        f"{base(m)},{libs},strategy,cycle,outq,m",
                         "--small", SMALL + small, "--out", out], capture_output=True, text=True)
     if r.returncode:
         sys.exit(f"{m}: the board's program does not build:\n{r.stderr[-2000:]}")
@@ -54,7 +64,7 @@ def host(m):
         subprocess.run(["gcc", *opt, "-w", *inc, "-I" + os.path.join(SW, "lib", "m"), "-c", f, "-o", o], check=True)
         objs.append(o)
     src = [os.path.join(SW, "main.c")] + [os.path.join(SW, "host", f) for f in ("main_host.c", "bus_host.c", "io_host.c")]
-    src += [os.path.join(SW, "lib", f + ".c") for f in (BASE + ",strategy,cycle," + libs).split(",")]
+    src += [os.path.join(SW, "lib", f + ".c") for f in (base(m) + ",strategy,cycle," + libs).split(",")]
     out = os.path.join(d, "strategy" if m == "heston" else f"strategy_{m}")
     subprocess.run(["gcc", *opt, "-Wall", "-Wextra", "-Wno-unused-parameter", *inc, *defs, *src, *objs, "-lm", "-o", out],
                    check=True)

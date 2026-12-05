@@ -4,6 +4,7 @@ over the SDK's esp-tls, sockets and mbedTLS 2.16.5 with its dynamic buffers, and
 (sim_heap.c), against the live sources.  The processor is sim_fetch.c's stand-in.
 
     python3 esp01s/test/sim_sdk.py [OUT.bin [SOFI,F,...]]        # from the repository's root, after esp01s/scripts/build.sh
+    python3 esp01s/test/sim_sdk.py --btc [OUT.bin]               # the bitcoin build's cycle (Deribit)
     HEAP_LIMIT=40000 NET_SEG=1460 NET_STALL=300000 NET_ONLY=options/snapshots python3 esp01s/test/sim_sdk.py ...
 
 HEAP_LIMIT, NET_*: sim_heap.c.  What it cannot show: lwIP's and Wi-Fi's memory, the module's C library, its timing.
@@ -28,10 +29,13 @@ WRAP = ("mbedtls_ssl_handshake_client_step mbedtls_ssl_read mbedtls_ssl_write mb
         "mbedtls_ssl_free mbedtls_ssl_setup mbedtls_ssl_send_alert_message mbedtls_ssl_close_notify").split()
 
 
-def build(asan=False):
+def build(asan=False, btc=False):
     global OUT
     if asan:
         OUT = os.path.join(ROOT, "build", "sim_sdk_asan")
+    if btc:
+        OUT += "_btc"
+
     if not os.path.exists(os.path.join(CONFIG, "sdkconfig.h")):
         sys.exit("no esp01s/build/config/sdkconfig.h: esp01s/scripts/build.sh first")
     os.makedirs(OUT, exist_ok=True)
@@ -48,8 +52,9 @@ def build(asan=False):
     jobs += [(os.path.join(SDK, f), shim) for f in ("mbedtls/port/net_sockets.c", "esp-tls/esp_tls.c", "esp-tls/esp_tls_mbedtls.c",
                                                   "http_parser/src/http_parser.c")]
     jobs += [(os.path.join(MAIN, f), shim) for f in ("feeds.c", "jstream.c", "recenc.c", "credit.c", "tls_mem.c", "httpr.c",
-                                                        "https.c")]
-    jobs += [(os.path.join(HERE, "sim_fetch.c"), shim + ["-DSIM_SDK"]), (os.path.join(HERE, "sim_heap.c"), [])]
+                                                        "https.c") + (("feeds_btc.c",) if btc else ())]
+    jobs += [(os.path.join(HERE, "sim_fetch.c"), shim + ["-DSIM_SDK"] + (["-DHFT_BTC"] if btc else [])),
+             (os.path.join(HERE, "sim_heap.c"), [])]
     objs = []
 
     def one(job):
@@ -80,6 +85,10 @@ if __name__ == "__main__":
     asan = "--asan" in sys.argv                    # with the address and undefined-behaviour sanitizers
     if asan:
         sys.argv.remove("--asan")
-    exe = build(asan)
+    btc = "--btc" in sys.argv                      # the bitcoin build's cycle
+    if btc:
+        sys.argv.remove("--btc")
+    exe = build(asan, btc)
     if sys.argv[1:] != ["--build-only"]:
-        sys.exit(subprocess.run([exe] + (sys.argv[1:] or [os.path.join(ROOT, "build", "sim_sdk.bin")]), cwd=ROOT).returncode)
+        out = os.path.join(ROOT, "build", "sim_sdk_btc.bin" if btc else "sim_sdk.bin")
+        sys.exit(subprocess.run([exe] + (sys.argv[1:] or [out]), cwd=ROOT).returncode)

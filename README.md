@@ -289,8 +289,10 @@ every job.
                 selftest.py, pde_probe.py, pde_field_probe.py, virtual_board.py, hestonfpga/ (library),
                 data/ (saved chains and trades, a sample book)
     quartus/    project with two revisions, pins and constraints
-    sw/         the board's own processor's programs: the strategy, timing.c
-    esp01s/     the ESP-01S Wi-Fi module's firmware (ESP8266_RTOS_SDK), its flashing and its tests; the
+    sw/         the board's own processor's programs: the strategy, timing.c; US stock options, or with
+                MARKET_BTC Deribit's bitcoin options (sw/lib/market.h; build_strategies.py builds both)
+    esp01s/     the ESP-01S Wi-Fi module's firmware (ESP8266_RTOS_SDK): Alpaca's stock options, or with
+                HFT_FEED=btc Deribit's bitcoin options (scripts/build.sh); its flashing and its tests; the
                 board's side of it is rtl/top/esp_link.v, in every bitstream
     tools/      spread.py: runs a long job with its busy threads moved from core to core
                 jitter.py: the engines' timing stability, on the board and on the computer;

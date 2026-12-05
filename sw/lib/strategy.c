@@ -3,6 +3,7 @@
    _fill_in, size, and the cycle: _new_day, _poll (DryBroker), _settle, _manage, _enter, _order, _record. */
 #include <string.h>
 #include "strategy.h"
+#include "market.h"
 #include "black.h"
 #include "mlib.h"
 #include "tm.h"
@@ -14,6 +15,9 @@
 #define EVENT_DAYS 120.0
 #define EVENT_FIRST_DAYS 3.0
 #define RV_DAYS 20
+#ifndef CONTRACT_UNITS
+#define CONTRACT_UNITS 100.0          /* what a contract is on: a stock option's 100 shares (a bitcoin option's 1 BTC) */
+#endif
 
 /* ---- helpers ------------------------------------------------------------------------------------------------- */
 static double cents_up(double x) { return m_ceil(x * 100.0 - 1e-6) / 100.0; }
@@ -85,6 +89,12 @@ void st_default_config(st_config *c) {
     c->event_move = 0.03; c->event_ratio = 1.5; c->fee = 0.03;
     c->model = M_LSV; c->dry_fill_trades = 1;
     c->max_quote_age = 120;
+#ifdef ACCOUNT_CAPITAL
+    c->capital = ACCOUNT_CAPITAL;                 /* the bitcoin program's: a contract there is on 1 BTC */
+#endif
+#ifdef ALL_HOURS
+    c->entry_start = 0; c->entry_end = 24 * 60;  /* a market that never closes: new trades at any hour */
+#endif
 }
 
 /* ---- the state's views (strategy.py risk, open positions and orders) ------------------------------------------ */
@@ -93,12 +103,12 @@ double st_risk(const st_state *st, const char *sym) {
     for (int i = 0; i < st->npos; i++) {
         const position_t *p = &st->pos[i];
         if (p->open && (!sym || !strncmp(p->sym, sym, 8)))
-            tot += fmax2(p->width - p->credit, 0.0) * 100.0 * p->qty;
+            tot += fmax2(p->width - p->credit, 0.0) * CONTRACT_UNITS * p->qty;
     }
     for (int i = 0; i < st->nord; i++) {
         const order_t *o = &st->ord[i];
         if (o->status == 0 && o->opening && (!sym || !strncmp(o->sym, sym, 8)))
-            tot += fmax2(o->width - o->limit, 0.0) * 100.0 * o->qty;
+            tot += fmax2(o->width - o->limit, 0.0) * CONTRACT_UNITS * o->qty;
     }
     return tot;
 }
@@ -194,12 +204,14 @@ int st_book(strategy_t *s, const chain_t *ch, desk_t *d, double S1, int session_
     b->chain_now = ch->now;
     b->spot = ch->spot;
     b->age = (int32_t)(moment(s) - ch->now);
+#ifndef ALL_HOURS                                     /* a market that never closes has no open */
     if (session_open) {                               /* a chain from before today's open: the last session's */
         int64_t day = tm_ny_days(s->now);
         int y, mo, dd;
         tm_civil(day, &y, &mo, &dd);
         if (ch->now < tm_ny(y, mo, dd, 9, 30, 0)) { st_say(s, SAY_STALE, b->sym, (double)ch->now, 0.0); return -2; }
     }
+#endif
     if (!(S1 > 0.0) || !session_open || m_fabs(S1 / ch->spot - 1.0) > STOCK_JUMP) S1 = ch->spot;
     b->S1 = S1;
     /* the window: the expiries traded, those on the surface */
@@ -598,8 +610,8 @@ static position_t *position_by_id(st_state *st, int id) {
 
 static void close_position(strategy_t *s, position_t *p, double debit, double fees, int qty, int reason, double why_a) {
     st_state *st = &s->st;
-    double pnl = (p->credit - debit) * 100.0 * qty - fees;
-    st->realized += (p->credit - debit) * 100.0 * qty;
+    double pnl = (p->credit - debit) * CONTRACT_UNITS * qty - fees;
+    st->realized += (p->credit - debit) * CONTRACT_UNITS * qty;
     p->fees += fees;
     if (qty < p->qty) p->qty -= qty;
     else { p->open = 0; p->closed = moment(s); p->debit = debit; }
@@ -651,7 +663,7 @@ static void poll_orders_of(strategy_t *s, const char *sym) {         /* sym 0: e
 static double unrealized_now(const st_state *st) {
     double u = 0.0;
     for (int i = 0; i < st->npos; i++)
-        if (st->pos[i].open) u += (st->pos[i].credit - st->pos[i].mark) * 100.0 * st->pos[i].qty;
+        if (st->pos[i].open) u += (st->pos[i].credit - st->pos[i].mark) * CONTRACT_UNITS * st->pos[i].qty;
     return u;
 }
 
@@ -788,7 +800,7 @@ static int cmp_cand(const cand_t *a, const cand_t *b) {           /* (score, cre
 
 static int size(const strategy_t *s, const cand_t *c, double limit, double *room) {
     const st_config *cfg = &s->cfg;
-    double per = (c->width - limit) * 100.0;
+    double per = (c->width - limit) * CONTRACT_UNITS;
     const char *sym = s->books[c->book].sym;
     double t = cfg->risk_trade * cfg->capital, n = cfg->risk_name * cfg->capital - st_risk(&s->st, sym),
            a = cfg->risk_total * cfg->capital - st_risk(&s->st, 0);

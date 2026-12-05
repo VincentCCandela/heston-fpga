@@ -1,5 +1,6 @@
 /* Heston and Bates on the PDE engine for the strategy (sw/lib/model_pde.h). */
 #include <string.h>
+#include "market.h"
 #include "model_pde.h"
 #include "black.h"
 #include "lm.h"
@@ -356,9 +357,13 @@ static int price_chunk(pde_client *cl, const desk_t *d, const pde_fit_t *fit, do
         pde_leg_t *l = &legs[i];
         if (base[i] < 0) continue;
         double F = carry_F(&d->cr, l->T), D = carry_D(&d->cr, l->T);
+#ifdef EUROPEAN_EXERCISE
+        double prem = 0.0;                          /* European options (bitcoin): no early exercise to add */
+#else
         double sig = desk_iv(d, l->T, l->K);
         double prem = desk_price(d, l->T, l->K, l->call) - D * F * black(l->K / F, sig * sig * l->T, l->call);
         if (prem < 0.0) prem = 0.0;
+#endif
         double u0, d0, u1, d1;
         req_value(&reqs[base[i]], &u0, &d0);
         req_value(&reqs[base[i] + 1], &u1, &d1);

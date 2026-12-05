@@ -1,5 +1,6 @@
 /* Rough Bergomi for the strategy on the board (sw/lib/model_rb.h). */
 #include <string.h>
+#include "market.h"
 #include "model_rb.h"
 #include "black.h"
 #include "lm.h"
@@ -135,9 +136,14 @@ int rb_model_fit(const desk_t *d, const rb_params *start, rb_fit_t *fit) {
 
 /* ---- the legs ------------------------------------------------------------------------------------------------- */
 static double premium_of(const desk_t *d, double T, double K, int call) {
+#ifdef EUROPEAN_EXERCISE                             /* European options (bitcoin): none */
+    (void)d; (void)T; (void)K; (void)call;
+    return 0.0;
+#else
     double F = carry_F(&d->cr, T), D = carry_D(&d->cr, T), sig = desk_iv(d, T, K);
     double p = desk_price(d, T, K, call) - D * F * black(K / F, sig * sig * T, call);
     return p > 0.0 ? p : 0.0;
+#endif
 }
 
 /* a quote at log-strike k (out of the money), and the value of the leg's own kind from it (forward units) */

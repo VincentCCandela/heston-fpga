@@ -1,5 +1,6 @@
 /* Times for the pipeline (sw/lib/tm.h).  The civil-date conversions are Howard Hinnant's algorithms. */
 #include "tm.h"
+#include "market.h"
 
 int64_t tm_days(int y, int m, int d) {
     y -= m <= 2;
@@ -73,6 +74,9 @@ int tm_ny_minute(int64_t utc) {
 }
 
 int64_t tm_expiry(int64_t day) {
+#ifdef EXPIRY_UTC_HOUR                                  /* the bitcoin program: Deribit's options expire at 08:00 UTC */
+    return day * 86400 + EXPIRY_UTC_HOUR * 3600;
+#endif
     int y, m, d;
     tm_civil(day, &y, &m, &d);
     return tm_ny(y, m, d, 16, 0, 0);

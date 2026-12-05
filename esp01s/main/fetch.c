@@ -11,6 +11,13 @@
  * connection takes most of it (tls_mem.c).  The Alpaca keys are the settings' (apca_key, apca_secret) and are never
  * logged.  Every server's certificate is checked against ISRG's roots (isrg_roots.h), which every source here chains
  * to.  Nothing of the log goes out on the processor's line (uart_link.c).
+ *
+ * The bitcoin build (HFT_BTC: HFT_FEED=btc esp01s/scripts/build.sh) reads Deribit's public data instead (feeds_btc.h):
+ * one underlying, BTC, its options European and quoted in BTC, its market never closed.  Its records are a stock's,
+ * so the board's program reads them the same way: the index for the stock, the perpetual's daily closes, no
+ * dividends, a flat curve at 0 (Deribit's dollar prices are undiscounted), the options streamed.  A cycle follows the
+ * last as soon as it is sent; the processor's sync before the chain paces them.  No keys; Deribit's roots
+ * (deribit_roots.h).
  */
 #include <stdarg.h>
 #include <stdio.h>
@@ -27,6 +34,10 @@
 #include "hft.h"
 #include "https.h"
 #include "isrg_roots.h"
+#ifdef HFT_BTC
+#include "deribit_roots.h"
+#include "feeds_btc.h"
+#endif
 
 static const char *TAG = "fetch";
 #define TRADING "https://paper-api.alpaca.markets"
@@ -146,7 +157,9 @@ static int sync_processor(const char *sym)
 
 /* ---- HTTPS GET, the body fed to a parser as it arrives ------------------------------------------------------------ */
 typedef int (*feed_fn)(void *rd, const char *p, int n);
+#ifndef HFT_BTC
 static int feed_curve(void *rd, const char *p, int n) { curve_rd_feed(rd, p, n); return 0; }
+#endif
 
 static void path_of(char *dst, size_t cap, const char *url)       /* the path only: no query, no keys */
 {
@@ -168,7 +181,12 @@ static int get(const char *url, int alpaca, feed_fn feed, void *rd)
     }
     g_fetch.requests++;
     int status, stopped;
+#ifdef HFT_BTC
+    int e = https_get(host, path, keys, strcmp(host, "www.deribit.com") ? ISRG_ROOTS_PEM : DERIBIT_ROOTS_PEM, 30000,
+                      feed, rd, &status, &stopped);
+#else
     int e = https_get(host, path, keys, ISRG_ROOTS_PEM, 30000, feed, rd, &status, &stopped);
+#endif
     tls_mem_release();
     int r = e == HTTPS_OK && status == 200 ? 0 : e == HTTPS_STOPPED ? (stopped == -1 ? -2 : -3) : e == HTTPS_BAD ? -2 : -1;
     if (r) {
@@ -181,6 +199,7 @@ static int get(const char *url, int alpaca, feed_fn feed, void *rd)
     return r;
 }
 
+#ifndef HFT_BTC
 static void url_token(char *dst, size_t cap, const char *tok)  /* percent-encodes a page token */
 {
     size_t j = 0;
@@ -202,6 +221,7 @@ static void cents_text(char *dst, size_t cap, double v)       /* v >= 0 to the c
     long c = (long)(v * 100.0 + 0.5);
     snprintf(dst, cap, "%ld.%02ld", c / 100, c % 100);
 }
+#endif
 
 static void date_text(char *dst, int32_t day)                  /* days since 1970 -> YYYY-MM-DD */
 {
@@ -231,6 +251,7 @@ static void on_quote(void *ctx, const struct rec_quote_in *q)
     }
 }
 
+#ifndef HFT_BTC
 static int chain_feed(void *rd, const char *p, int n)
 {
     int r = chain_rd_feed(rd, p, n);
@@ -498,6 +519,170 @@ static int run_cycle(const struct clock_rd *clk)
     }
     return 0;
 }
+#else
+/* ---- the bitcoin build: Deribit's BTC options (feeds_btc.h) ------------------------------------------------------- */
+#define DERIBIT "https://www.deribit.com/api/v2/public"
+#define BTC_SETTLE_S (8 * 3600)          /* Deribit's daily settlement, and its options' expiry: 08:00 UTC */
+
+/* Deribit's time as the market's clock: always open, the day's close its settlement.  0, or -1 */
+static int btc_clock(struct clock_rd *clk)
+{
+    static struct dtime_rd tr;
+    dtime_rd_init(&tr);
+    if (get(DERIBIT "/get_time", 0, (feed_fn)dtime_rd_feed, &tr) || !tr.now) {
+        return -1;
+    }
+    clk->now = tr.now;
+    clk->is_open = 1;
+    clk->next_open = tr.now;
+    clk->next_close = (tr.now - BTC_SETTLE_S) / 86400 * 86400 + 86400 + BTC_SETTLE_S;
+    clk->utc_offset = 0;
+    return 0;
+}
+
+static int book_feed(void *rd, const char *p, int n)
+{
+    int r = dbook_rd_feed(rd, p, n);
+    return r ? -1 : link_lost ? -3 : 0;
+}
+
+/* BTC's records, as a stock's: 0; -1 skipped (the index could not be read); -2 the link (the cycle is lost) */
+static int btc_records(int64_t now, int32_t today)
+{
+    static union {                              /* one download at a time: they share the room */
+        struct dindex_rd ix;
+        struct dcloses_rd cl;
+        struct dbook_rd bk;
+    } u;
+    static const char sym[] = "BTC";
+    uint8_t *p = rec + 4;
+    size_t n;
+    /* the index, the underlying's price */
+    doing("cycle: BTC: the index");
+    dindex_rd_init(&u.ix);
+    if (get(DERIBIT "/get_index_price?index_name=btc_usd", 0, (feed_fn)dindex_rd_feed, &u.ix) || !u.ix.price) {
+        return -1;
+    }
+    int64_t S0 = u.ix.price;
+    n = put_sym8(p, sym);
+    n += put_i64(p + n, S0);
+    n += put_i64(p + n, now);
+    if (send_rec(REC_STOCK, n, 0)) {
+        return -2;
+    }
+    /* its closes: the perpetual's days, 61 back */
+    doing("cycle: BTC: daily closes");
+    dcloses_rd_init(&u.cl, now);
+    snprintf(url, sizeof url, DERIBIT "/get_tradingview_chart_data?instrument_name=BTC-PERPETUAL&start_timestamp=%ld000"
+             "&end_timestamp=%ld000&resolution=1D", (long)(now - 61 * 86400), (long)now);
+    if (get(url, 0, (feed_fn)dcloses_rd_feed, &u.cl)) {
+        u.cl.n = 0;                                                 /* none, as for a stock */
+    } else {
+        dcloses_rd_finish(&u.cl);
+    }
+    n = put_sym8(p, sym);
+    n += put_u16(p + n, (uint16_t)u.cl.n);
+    for (int i = 0; i < u.cl.n; i++) {
+        n += put_i32(p + n, u.cl.day[i]);
+        n += put_i64(p + n, u.cl.close[i]);
+    }
+    if (send_rec(REC_CLOSES, n, 0)) {
+        return -2;
+    }
+    /* no dividends */
+    n = put_sym8(p, sym);
+    n += put_u16(p + n, 0);
+    if (send_rec(REC_DIVS, n, 0)) {
+        return -2;
+    }
+    /* the chain, streamed: expiries to CHAIN_DAYS, strikes within e^-1.2 .. e^1.2 of the index, as a stock's */
+    double s = (double)S0 / 10000.0;
+    double lo = s * 0.30119421191220214 * 1000.0 + 0.5, hi = s * 3.3201169227365472 * 1000.0 + 0.5;
+    int32_t klo = lo < 2.0e9 ? (int32_t)lo : 2000000000, khi = hi < 2.0e9 ? (int32_t)hi : 2000000000;
+    n = put_sym8(p, sym);
+    n += put_i64(p + n, now);
+    n += put_i64(p + n, 0);
+    n += put_i64(p + n, 0);
+    n += put_i64(p + n, 0);
+    n += put_u32(p + n, REC_STREAMED);
+    if (send_rec(REC_CHAIN, n, 0)) {
+        return -2;
+    }
+    if (sync_processor(sym) < 0) {                                  /* the cycle before is done: now the download */
+        return -2;
+    }
+    dbook_rd_init(&u.bk, today + CHAIN_DAYS, klo, khi, on_quote, NULL);
+    nq_batch = 0;
+    link_lost = 0;
+    doing("cycle: BTC: the options");
+    int ok = get(DERIBIT "/get_book_summary_by_currency?currency=BTC&kind=option", 0, book_feed, &u.bk) == 0;
+    if (link_lost) {
+        return -2;
+    }
+    if (nq_batch && send_rec(REC_QUOTES, (size_t)nq_batch * REC_QUOTE_SIZE, STREAM_WAIT_MS)) {
+        return -2;
+    }
+    nq_batch = 0;
+    int64_t newest = u.bk.newest;                                   /* the chain's: its room goes to the index */
+    int kept = u.bk.kept, skipped = u.bk.skipped, bad = u.bk.bad;
+    /* the index again: the book is valued at its price after the download, as a stock's at "the stock now" */
+    int64_t spot = S0;
+    if (ok) {
+        doing("cycle: BTC: the index now");
+        dindex_rd_init(&u.ix);
+        if (!get(DERIBIT "/get_index_price?index_name=btc_usd", 0, (feed_fn)dindex_rd_feed, &u.ix) && u.ix.price) {
+            spot = u.ix.price;
+        }
+    }
+    n = put_sym8(p, sym);
+    n += put_i64(p + n, newest ? newest : now);
+    n += put_i64(p + n, ok ? spot : 0);                             /* 0: the chain is not whole, no book */
+    n += put_i64(p + n, 0);
+    n += put_i64(p + n, 0);
+    if (send_rec(REC_CHAIN_END, n, 0)) {
+        return -2;
+    }
+    ESP_LOGI(TAG, "BTC: %d quotes (%d left out, %d unreadable)%s", kept, skipped, bad,
+             ok ? "" : "; the chain was cut off: no book this cycle");
+    return 0;
+}
+
+static int run_cycle(const struct clock_rd *clk)
+{
+    int64_t now = clk->now;
+    int32_t today = (int32_t)(now / 86400);                         /* the UTC date */
+    uint8_t *p = rec + 4;
+    K.abort = false;
+    if (send_rec(REC_CYCLE, put_i64(p, now), 0)) {
+        return -1;
+    }
+    size_t n = 0;
+    p[n++] = (uint8_t)clk->is_open;
+    n += put_i64(p + n, clk->next_open);
+    n += put_i64(p + n, clk->next_close);
+    if (send_rec(REC_CLOCK, n, 0)) {
+        return -1;
+    }
+    /* the rates: Deribit's dollar prices are undiscounted (feeds_btc.h), so the board's curve is flat at 0 */
+    n = put_i32(p, today);
+    n += put_u16(p + n, (uint16_t)REC_NTENOR);
+    for (int i = 0; i < REC_NTENOR; i++) {
+        n += put_u16(p + n, (uint16_t)i);
+        n += put_i32(p + n, 0);
+    }
+    if (send_rec(REC_CURVE, n, 0)) {
+        return -1;
+    }
+    if (btc_records(now, today) == -2) {
+        return -1;                                                  /* the link: the processor restarted, or another */
+    }
+    doing("cycle: the end");
+    if (send_rec(REC_END, 0, 0)) {
+        return -1;
+    }
+    return 0;
+}
+#endif
 
 static void fmt_utc(char *dst, size_t cap, int64_t t)
 {
@@ -536,9 +721,14 @@ static void fetch_task(void *arg)
             wait_counts(pdMS_TO_TICKS(1000));
         }
         /* the market's clock */
+#ifdef HFT_BTC
+        doing("reading Deribit's clock");
+        if (btc_clock(&clk)) {
+#else
         doing("reading the market's clock");
         clock_rd_init(&clk);
         if (get(TRADING "/v2/clock", 1, (feed_fn)clock_rd_feed, &clk) || !clk.now) {
+#endif
             g_fetch.clock_ok = 0;
             next = ms_now() + 60000;
             doing("the clock could not be read: again in a minute");
@@ -609,11 +799,15 @@ static void fetch_task(void *arg)
             g_fetch.cycles++;
             ESP_LOGI(TAG, "the cycle sent in %u s", (unsigned)secs);
         }
+#ifdef HFT_BTC
+        next = ms_now() + 5000;                     /* around the clock: the next at once (its sync paces it) */
+#else
         uint32_t every = (uint32_t)S.every * 60000;
         next = c0 + every;
         if ((int32_t)(next - ms_now()) < 5000) {
             next = ms_now() + 5000;
         }
+#endif
         doing("waiting: the next cycle in %u s", (unsigned)((next - ms_now()) / 1000));
     }
 }
@@ -624,11 +818,15 @@ void fetch_status(char *b, size_t cap, int *np)
 #define OUT(...) do { if ((size_t)n < cap) n += snprintf(b + n, cap - (size_t)n, __VA_ARGS__); } while (0)
     char t0[32], t1[32];
     OUT("fetcher   %s\n", g_fetch.doing[0] ? g_fetch.doing : "starting");
+#ifdef HFT_BTC
+    OUT("          the bitcoin build: BTC options from Deribit, a cycle as soon as the last is sent\n");
+#else
     OUT("          every %u min while the market is open; %d symbols:", S.every, S.nsym);
     for (int i = 0; i < S.nsym; i++) {
         OUT(" %s", S.sym[i]);
     }
     OUT("\n");
+#endif
     if (g_fetch.clock_ok) {
         fmt_utc(t0, sizeof t0, g_fetch.is_open ? g_fetch.next_close : g_fetch.next_open);
         fmt_utc(t1, sizeof t1, g_fetch.clock_at);
@@ -666,12 +864,18 @@ void fetch_start(const struct hft_config *cfg)
     if (!S.fetch) {
         return;
     }
+#ifndef HFT_BTC
     if (!S.apca_key[0] || !S.apca_secret[0] || !S.nsym) {
         ESP_LOGW(TAG, "fetch=1 needs apca_key, apca_secret and symbols in the settings: not fetching");
         doing("not fetching: the settings lack the keys or the symbols");
         return;
     }
+#endif
     tls_mem_init();
+#ifdef HFT_BTC
+    ESP_LOGI(TAG, "fetching BTC options from Deribit for the board's processor, a cycle as soon as the last is sent");
+#else
     ESP_LOGI(TAG, "fetching %d symbols every %u min for the board's processor", S.nsym, S.every);
+#endif
     xTaskCreate(fetch_task, "fetch", STACK, NULL, 5, NULL);
 }

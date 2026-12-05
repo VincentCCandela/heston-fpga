@@ -1,5 +1,6 @@
 /* LSV on the board's engine for the strategy (sw/lib/model_lsv.h). */
 #include <string.h>
+#include "market.h"
 #ifdef LSV_DEBUG
 #include <stdio.h>
 #endif
@@ -330,9 +331,14 @@ int lsv_model_european(const desk_t *d, lsv_fit_t *fit) {
 
 /* ---- the legs (strategy._price_lsv, the board's way) ----------------------------------------------------------- */
 static double premium_of(const desk_t *d, double T, double K, int call) {     /* the desk's early exercise */
+#ifdef EUROPEAN_EXERCISE                             /* European options (bitcoin): none */
+    (void)d; (void)T; (void)K; (void)call;
+    return 0.0;
+#else
     double F = carry_F(&d->cr, T), D = carry_D(&d->cr, T), sig = desk_iv(d, T, K);
     double p = desk_price(d, T, K, call) - D * F * black(K / F, sig * sig * T, call);
     return p > 0.0 ? p : 0.0;
+#endif
 }
 
 /* a leg's request on a desk: the put above the forward priced as the call (P = C + K/F - 1, forward units) */

@@ -9,6 +9,7 @@
  *     gcc -O1 -g -Wall -Wno-unused-function -I esp01s/test/stub -o build/sim_fetch esp01s/test/sim_fetch.c \
  *         esp01s/main/feeds.c esp01s/main/jstream.c esp01s/main/recenc.c esp01s/main/credit.c
  *     build/sim_fetch build/sim_fetch.bin [SOFI,F,AMC,INTC,PFE,T]          (from the repository's root)
+ * The bitcoin build's cycle (Deribit, no keys): the same with -DHFT_BTC and esp01s/main/feeds_btc.c added.
  */
 #include <signal.h>
 #include <stdio.h>
@@ -26,6 +27,11 @@ static int sim_https_get(const char *host, const char *path, const char *extra, 
 #define ISRG_ROOTS_PEM ISRG_ROOTS_REAL                  /* SIM_ROOTS: another set of roots (test_net.py's server) */
 #include "../main/isrg_roots.h"
 #undef ISRG_ROOTS_PEM
+#ifdef HFT_BTC
+#define DERIBIT_ROOTS_PEM DERIBIT_ROOTS_REAL            /* SIM_ROOTS too: the wrong ones must fail the handshake */
+#include "../main/deribit_roots.h"
+#undef DERIBIT_ROOTS_PEM
+#endif
 static const char *sim_roots(void)
 {
     static char buf[16384];
@@ -38,6 +44,9 @@ static const char *sim_roots(void)
     return buf;
 }
 #define ISRG_ROOTS_PEM sim_roots()
+#ifdef HFT_BTC
+#define DERIBIT_ROOTS_PEM (getenv("SIM_ROOTS") ? sim_roots() : DERIBIT_ROOTS_REAL)
+#endif
 #define https_get sim_https_get                         /* fetch.c's: each request's memory, reported at its end */
 #endif
 #include "../main/fetch.c"
@@ -257,8 +266,12 @@ int main(int argc, char **argv)
         return 1;
     }
     static struct clock_rd clk;
+#ifdef HFT_BTC
+    if (btc_clock(&clk)) {
+#else
     clock_rd_init(&clk);
     if (get(TRADING "/v2/clock", 1, (feed_fn)clock_rd_feed, &clk) || !clk.now) {
+#endif
         fprintf(stderr, "sim_fetch: the clock could not be read\n");
 #ifdef SIM_SDK
         int fds = 0;

@@ -1,6 +1,10 @@
 /* The carry (sw/lib/carry.h): host/hestonfpga/equity.py's RateCurve, project_dividends and Carry, step for step. */
 #include "carry.h"
+#include "market.h"
 #include "american.h"
+#ifdef EUROPEAN_EXERCISE
+#include "black.h"
+#endif
 #include "mlib.h"
 #include "tm.h"
 
@@ -225,7 +229,12 @@ static int parity_forwards(const pair_t *pr, int n, const carry_t *cr, double T,
         call[i] = 1; call[n + i] = 0;
         am[i] = mc / unit; am[n + i] = mp / unit;
     }
+#ifdef EUROPEAN_EXERCISE                     /* European options (bitcoin): their prices as they are, no premium */
+    for (int i = 0; i < 2 * n; i++) { eep[i] = 0.0; ok[i] = m_isfinite(implied_w(am[i], k2[i], call[i])); }
+    (void)steps;
+#else
     premium(k2, call, am, 2 * n, T, cr, 1, steps, eep, ok);
+#endif
     int good = 0;
     for (int i = 0; i < n; i++) good += ok[i] && ok[n + i];
     int all = good < ATM_MIN, m = 0;

@@ -119,11 +119,11 @@ def partitions() -> dict:
     return out
 
 
-def build_images():
+def build_images(build=BUILD):
     """(esptool's flash options, [(offset, path)]) from the build's flash_project_args."""
-    path = os.path.join(BUILD, "flash_project_args")
+    path = os.path.join(build, "flash_project_args")
     if not os.path.exists(path):
-        sys.exit(f"no firmware in {BUILD}: run esp01s/scripts/build.sh first")
+        sys.exit(f"no firmware in {build}: run esp01s/scripts/build.sh first")
     opts, images = [], []
     with open(path) as f:
         for line in f:
@@ -131,7 +131,7 @@ def build_images():
             if parts and parts[0].startswith("--"):
                 opts += parts
             elif len(parts) == 2:
-                images.append((int(parts[0], 0), os.path.join(BUILD, parts[1])))
+                images.append((int(parts[0], 0), os.path.join(build, parts[1])))
     for _, p in images:
         if not os.path.exists(p):
             sys.exit(f"{p} is missing: run esp01s/scripts/build.sh")
@@ -197,6 +197,8 @@ def main():
     what = ap.add_mutually_exclusive_group()
     what.add_argument("--settings-only", action="store_true", help="write only the settings")
     what.add_argument("--firmware-only", action="store_true", help="write only the firmware, keep the settings")
+    ap.add_argument("--build", default=BUILD, help="the firmware's build folder: esp01s/build, the stock build (the "
+                    "default), or esp01s/build_btc, the bitcoin build (HFT_FEED=btc esp01s/scripts/build.sh)")
     ap.add_argument("--port", help="serial port (default: the C5G's FT232R)")
     ap.add_argument("--baud", type=int, default=460800, help="flashing speed (default 460800)")
     ap.add_argument("--before", choices=["no_reset", "default_reset"], default="no_reset",
@@ -211,7 +213,7 @@ def main():
     writes = []                                   # (offset, path, what)
     opts = []
     if not args.settings_only:
-        opts, images = build_images()
+        opts, images = build_images(args.build)
         writes += [(off, p, os.path.relpath(p, ESP01S)) for off, p in images]
     temps = []                                    # files to delete, whatever happens
     try:

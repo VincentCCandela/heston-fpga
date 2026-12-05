@@ -27,3 +27,4 @@ quartus/*.log
 .vscode/
 /rbergomi/docs/
 /lsv/docs/
+build_btc/

@@ -1,5 +1,6 @@
 /* The desk's marks (sw/lib/desk.h). */
 #include "desk.h"
+#include "market.h"
 #include "american.h"
 #include "black.h"
 #include "mlib.h"
@@ -20,6 +21,10 @@ double desk_T(const desk_t *d, int64_t expiry) { return tm_years(d->ch->now, exp
 double desk_iv(const desk_t *d, double T, double K) { return surf_iv(&d->sf, &d->cr, T, K); }
 
 double desk_price(const desk_t *d, double T, double K, int call) {
+#ifdef EUROPEAN_EXERCISE                             /* European options (bitcoin): Black's price, no tree */
+    double sig = desk_iv(d, T, K), F = carry_F(&d->cr, T);
+    return carry_D(&d->cr, T) * F * black(K / F, sig * sig * T, call);
+#else
     static double fa[DESK_TREE + 1], fb[DESK_TREE + 1];
     double sig = desk_iv(d, T, K);
     double F = carry_F(&d->cr, T), unit = carry_D(&d->cr, T) * F;
@@ -27,6 +32,7 @@ double desk_price(const desk_t *d, double T, double K, int call) {
     double A, E;
     tree1(K / F, sig, call, T, DESK_TREE, fa, fb, &A, &E);
     return A * unit;
+#endif
 }
 
 double desk_delta(const desk_t *d, double T, double K, int call) {
@@ -96,6 +102,11 @@ double atm_variance(double c) {
     return z * z;
 }
 
+#ifdef ALL_HOURS
+#define YEAR_DAYS 365.0                 /* the days a year a market open every day trades */
+#else
+#define YEAR_DAYS 252.0                 /* the days a year a stock market trades */
+#endif
 double realized_vol(const double *closes, int n, int days) {
     static double c[512];
     int m = 0;
@@ -117,7 +128,7 @@ double realized_vol(const double *closes, int n, int days) {
         s = ((acc[0] + acc[1]) + (acc[2] + acc[3])) + ((acc[4] + acc[5]) + (acc[6] + acc[7]));
         for (; i < days; i++) s += r2[i];
     }
-    return sqrt(252.0 * (s / days));
+    return sqrt(YEAR_DAYS * (s / days));
 }
 
 /* np.median of n values (the mean of the two middle ones when even) */

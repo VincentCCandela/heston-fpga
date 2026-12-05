@@ -1,5 +1,6 @@
 /* The European equivalents (sw/lib/marks.h). */
 #include "marks.h"
+#include "market.h"
 #include "american.h"
 #include "black.h"
 #include "mlib.h"
@@ -142,9 +143,16 @@ int european_rows(const chain_t *ch, const carry_t *cr, const int64_t *exps, int
         for (int i = 0; i < n; i++) {
             k[i] = qs[i]->strike / F;
             call[i] = qs[i]->call;
+#ifndef EUROPEAN_EXERCISE                       /* the premium's input (American options) */
             mid[i] = (qs[i]->bid > 0.0 ? 0.5 * (qs[i]->bid + qs[i]->ask) : qs[i]->ask) / unit;
+#endif
         }
+#ifdef EUROPEAN_EXERCISE                         /* European options (bitcoin): no early exercise to take off */
+        for (int i = 0; i < n; i++) eep[i] = 0.0;
+        (void)ok; (void)mid; (void)steps;
+#else
         premium(k, call, mid, n, T, cr, 2, steps, eep, ok);
+#endif
         for (int i = 0; i < n && nr < max_rows; i++) {
             const quote_t *q = qs[i];
             double pe = eep[i] * unit;
