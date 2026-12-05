@@ -3,7 +3,10 @@
  * seconds between reads; then its program restarting, the module restarting, and the computer feeding the processor
  * (the 0xB000 window) while the module has a cycle to send.  Checked: the buffer never overflows; every byte the
  * module sends arrives, in order; after each upset the module sends again within a few seconds; while the computer
- * feeds, no more than a buffer's worth of the module's arrives (what it had sent before it could tell).
+ * feeds, no more than a buffer's worth of the module's arrives (what it had sent before it could tell); and when a
+ * program starts after the processor stopped reading in the middle of a cycle (a program loaded, or the FPGA), what
+ * waited in the buffer is dropped (io_start) and the program's first byte is the first of the module's next cycle.
+ * With -DNO_DROP that last check shows the failure the dropping prevents.
  *
  *     gcc -O2 -I esp01s/main -o /tmp/test_credit esp01s/test/test_credit.c esp01s/main/credit.c && /tmp/test_credit
  */
@@ -62,6 +65,9 @@ static uint32_t m_cycle_left;          /* bytes of the cycle being sent (0: none
 static uint32_t m_pending;             /* a cycle to send once in step (fetch.c starts one only then) */
 static uint64_t m_next_poll, m_first_send, m_synced_at;
 static uint32_t m_aborts;
+static uint32_t m_cycle_first;         /* the index of the first byte of the cycle begun last */
+static int track_first;                /* the next byte of the module's read: its index into first_read */
+static uint32_t first_read;
 static int m_was_synced;
 
 static int foreign_on;                 /* the computer feeds the processor */
@@ -88,7 +94,7 @@ static void module_step(void)
         K.abort = false;
         if (m_cycle_left) { m_aborts++; m_cycle_left = 0; }
     }
-    if (!m_cycle_left && m_pending && K.synced) { m_cycle_left = m_pending; m_pending = 0; }
+    if (!m_cycle_left && m_pending && K.synced) { m_cycle_left = m_pending; m_pending = 0; m_cycle_first = m_total; }
     if (!m_cycle_left) return;
     uint32_t room = credit_room(&K);
     uint32_t hw = 128 - (m2p_head - m2p_tail);
@@ -139,6 +145,7 @@ static uint32_t sim_rx(void)                                /* io_getc's poll: w
     uint8_t b = fifo[f_tail % FIFO], src = fifo_src[f_tail % FIFO];
     f_tail++;
     if (!src) {
+        if (track_first) { first_read = p_expect; track_first = 0; }
         if (b != (p_expect & 0xFF)) p_bad++;
         p_expect++;
         p_got++;
@@ -250,6 +257,30 @@ int main(void)
           "its cycle dropped (%s); in step %.1f s after the feed, the next cycle whole (%s); %u out of order, "
           "overflows %d", foreign_bytes, during, stopped ? "yes" : "no", back, !m_cycle_left ? "yes" : "no", p_bad,
           overflow);
+
+    /* 5: the processor stops reading in the middle of a cycle (its program being loaded, or the FPGA) and a new
+       program starts: what waits in the buffer is the dropped cycle's; the program's first byte is the next cycle's */
+    m_pending = 100000;
+    run_for(300000);                                        /* under way */
+    end_us = UINT64_MAX;                                    /* no run under way: nothing to stop */
+    time_up = 0;
+    compute(3000000);                                       /* nothing read for 3 s: the load */
+    uint32_t waiting = f_head - f_tail;
+    started = 0;                                            /* a fresh program */
+    consumed = told = 0;
+#ifndef NO_DROP
+    drop_waiting();                                         /* io_start's first step */
+#endif
+    uint32_t dropped_n = consumed;
+    track_first = 1;
+    m_pending = 50000;                                      /* the next cycle, once in step */
+    run_for(8000000);
+    int first_ok = !track_first && first_read == m_cycle_first;
+    check(waiting > 0 && dropped_n == waiting && first_ok && !m_cycle_left && !m_pending && !p_bad && !overflow,
+          "a program starts after a load in the middle of a cycle: %u bytes waiting, %u dropped; its first byte read "
+          "the first of the next cycle (%s: byte %u, the cycle's first %u); the cycle whole (%s); %u out of order, "
+          "overflows %d", waiting, dropped_n, first_ok ? "yes" : "no", first_read, m_cycle_first,
+          !m_cycle_left ? "yes" : "no", p_bad, overflow);
 
     printf(fails ? "FAIL\n" : "PASS\n");
     return fails ? 1 : 0;

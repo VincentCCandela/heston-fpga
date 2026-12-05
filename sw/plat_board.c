@@ -74,6 +74,15 @@ int io_getc(void) {
 
 void io_sync(void) { esp_byte('Y'); }
 
+/* What waits in the receive buffer when a program starts is the rest of a cycle the module was sending when the
+   processor stopped (a program being loaded) or the FPGA was loaded.  The module drops that cycle at the program's
+   'S' and sends nothing more until it is in step again, so those bytes are dropped here too, counted as read: read
+   as records, four of them could make a record's head with a length to skip, and the skip would take the module's
+   next cycle and its REC_SYNC with it (5 December 2026, 00:39: the module and the program waited on each other). */
+static inline void drop_waiting(void) {
+    while (SOC_UART_RX & 0x100u) consumed++;
+}
+
 /* To the module the program has started: while the market is open it begins a cycle within seconds of that, rather than
    at its next quarter of an hour (esp01s/main/fetch.c). */
 void io_again(void) { tell('S'); }
@@ -82,6 +91,7 @@ void io_again(void) { tell('S'); }
 #include "lib/outq.h"
 _Static_assert(IO_HEAD == OUTQ_HEAD && IO_TAIL == OUTQ_TAIL, "a record's room");
 void io_start(void) {
+    drop_waiting();              /* before the ring buffers: the computer feeds only once they are this program's */
     uint64_t t = soc_cycles();
     outq_start(((uint32_t)(t >> 32) * 2654435761u) ^ (uint32_t)t);
 }
