@@ -23,7 +23,8 @@ Ubuntu computer that loads the board and records its orders:
 
 An ESP-01S Wi-Fi module on the 40-pin header (JP9) fetches, over HTTPS, Alpaca's
 clock, the six stocks' prices, daily bars, dividends, option chains and open
-interest, and the Treasury's curve. A 50 MHz RISC-V with a floating-point unit
+interest, and the Treasury's curve (the bitcoin build: Deribit's clock, bitcoin
+index, daily closes and option chain). A 50 MHz RISC-V with a floating-point unit
 in the FPGA runs the whole strategy. The computer loads its program, then only
 records its orders and reports.
 
@@ -38,6 +39,11 @@ records its orders and reports.
 - The module never sends more than the processor has room for
   (`esp01s/main/credit.c`, `sw/plat_board.c`). After a restart of either, the
   round in progress is dropped and the next comes whole.
+- The board's HDMI port shows all eight status pages at once: the engines,
+  their load, the processor and links (drawn by the hardware,
+  `rtl/top/hdmi_monitor.v`; LSV's build has no room for the load and link
+  counters), then the strategy now, the last book, the trades, the account and
+  the books (written by its program, `sw/lib/screen.c`).
 
 # Timing
 
@@ -141,92 +147,63 @@ Cboe's, 134 in all; every model fitted and priced on the board.
 on the board for their timing, and on this computer's bit-accurate simulators,
 which give the board's results bit for bit.
 
-## Getting started on Ubuntu 24.04
+## Build and run
 
-    ./host/setup_ubuntu.sh --check     # what is installed, what is missing; changes nothing
-    ./host/setup_ubuntu.sh             # Ubuntu's own packages, access to the serial port (asks for sudo)
+Ubuntu 24.04 with Quartus Prime Lite 24.1 in `~/intelFPGA_lite/24.1std`, on the
+PATH (its RISC-V GCC builds the board's programs). Once:
 
-**Without a board** (a bit-accurate simulator behind the same registers and
-protocol; each tool says so on its first line):
+    ./host/setup_ubuntu.sh --blaster          # Python packages, the USB ports
+    bash esp01s/scripts/setup_esp8266.sh      # the module's SDK and compiler
 
-    python3 host/selftest.py --quick   # the host software, about six minutes
-    python3 host/risk.py --book host/data/sample_book.csv --chain host/data/deribit_btc_options_2026-10-11.csv
-    python3 host/check_marks.py --chain host/data/deribit_btc_options_2026-10-11.csv --hours 6 \
-                                --trades host/data/deribit_btc_option_trades_2026-10-11.csv
-    python3 host/price.py --chain host/data/deribit_btc_options_2026-10-06_short.csv --model heston
-    python3 host/live.py --plot replay.png        # replay a recorded morning through both engines
-    python3 rbergomi/host/price_rb.py --chain host/data/deribit_btc_options_2026-10-06_short.csv   # rough Bergomi
+Build:
 
-The RTL tests also need `sudo apt install iverilog verilator`:
+    esp01s/scripts/build.sh                   # module, stocks: esp01s/build/
+    HFT_FEED=btc esp01s/scripts/build.sh      # module, bitcoin: esp01s/build_btc/
+    python3 sw/build_strategies.py            # the eight board programs: build/soc/strategy_<model>[_btc].words
+    (cd <dir> && quartus_sh --flow compile <project> -c <revision>)   # FPGA: <dir>/output_files/<revision>.sof
 
-    python3 tb/run_all.py              # everything: 44 steps, about 27 minutes on two cores
-    python3 tb/run_all.py --quick      # shorter schedules: about 15 minutes
-    python3 rbergomi/tb/run_all.py     # the rough Bergomi engine: 35 steps, about eight minutes
-    python3 -s lsv/tb/run_all.py       # the LSV engine: 42 steps, about an hour (needs Verilator too)
+| model | `<model>` | `<dir>` | `<project>` | `<revision>` |
+|---|---|---|---|---|
+| Heston | `heston` | `quartus` | `heston_c5g` | `heston_soc_c5g` |
+| Bates | `bates` | `quartus` | `heston_c5g` | `bates_soc_c5g` |
+| rough Bergomi | `rb` | `rbergomi/quartus` | `rbergomi_c5g` | `rbergomi_soc_c5g` |
+| LSV | `lsv` | `lsv/quartus` | `lsv_c5g` | `lsv_soc_c5g` |
 
-**With the board:**
+Run (module and program both stocks, or both bitcoin):
 
-1. Compile and program a bitstream (`quartus/`).
-2. Connect the **UART-to-USB** socket (found automatically; `--port /dev/ttyUSB0`
-   names it, `--port sim` forces the simulator).
-3. Check the build, then use it:
+    quartus_pgm -c 1 -m jtag -o "p;<dir>/output_files/<revision>.sof"            # 1. FPGA
+    esp01s/scripts/flash.py --ssid <Wi-Fi> --fetch SOFI,F,AMC,INTC,PFE,T          # 2. module, stocks (SW1 up, then down)
+    esp01s/scripts/flash.py --ssid <Wi-Fi> --fetch --build esp01s/build_btc       #    or bitcoin
+    python3 -s tools/board_live.py --model <model> --load                         # 3. program, stocks
+    python3 -s tools/board_live.py --model <model> --load --program build/soc/strategy_<model>_btc.words   # or bitcoin
 
-       python3 host/board_check.py              # board against simulator, word for word; times the USB link
-       python3 host/board_check.py --port tcp:hft-c5g.local   # ... through the ESP-01S, over Wi-Fi (SW0 up)
-       python3 host/price.py                    # fetch the BTC chain now, calibrate, price every option
-       python3 host/price.py --watch 60         # ... again every minute
-       python3 host/price.py --target desk      # the model fitted to the desk's marks instead of Deribit's
-       python3 host/price.py --clock none --no-otm --jumps one   # as first published: calendar time, calls by
-                                                                 # parity, one jump law
-       python3 host/live.py --venue deribit --save run1     # trades into the filter, a chain every two minutes;
-                                                            # everything received and computed is kept in run1/
+- Step 2 only when the module's build changes: it keeps what is flashed.
+  Stocks need the Alpaca keys in `~/.config/lsv/alpaca.env`; bitcoin needs none.
+- `board_live.py` builds the computer's reader (`tools/board_listen.c`), loads
+  and starts the program, then only records what the board sends, to
+  `build/live/<date>_<model>.jsonl`, until Ctrl-C.
+- The USB cables may then come out: the board runs on alone (a pull-up holds
+  its USB input idle).
 
-`board_check.py` is the acceptance test: every word and cycle counter must
-match the simulator, and a difference is a build problem, never rounding. In the
-PDE engine two more tools narrow it down (they found the one build problem so
-far):
+RTL tests (`sudo apt install iverilog verilator`):
 
-    python3 host/pde_probe.py           # the model's terms switched on one at a time: which one differs
-    python3 host/pde_field_probe.py     # the whole 128 x 64 grid after one and two time steps: where it starts
-
-`price.py` fetches the chain, calibrates and prices on the board, and prints and
-writes to `prices.csv` the bid, ask, mark, the board's price, both implied vols
-and the desk's marks of every option; `--target desk` fits the model to the
-desk's marks, `--no-desk` leaves them out.
-
-**Rough Bergomi:** program `rbergomi/quartus/output_files/rbergomi_c5g.sof`
-(compile it in `rbergomi/quartus/` if missing); `--port
-auto`, or `--port tcp:hft-c5g.local` over Wi-Fi:
-
-    python3 rbergomi/host/board_check_rb.py --fit               # board against simulator, word for word, and a fit
-    python3 rbergomi/host/price_rb.py --live BTC --port auto     # fetch the BTC chain now, calibrate, price
-    python3 rbergomi/host/exotics_rb.py --live BTC --port auto   # then barriers, touches, lookbacks, Asians
-
-One bitstream replaces another, and a `.sof` is lost at power off. With another
-bitstream loaded, `board_check_rb.py` stops; the other rough Bergomi tools say
-so and use the simulator.
-
-**LSV:** program `lsv/quartus/output_files/lsv_c5g.sof` (compile it in
-`lsv/quartus/` if missing); over Wi-Fi `--port
-tcp:hft-c5g.local` instead of `--port auto`:
-
-    python3 tools/spread.py -- python3 -s lsv/host/board_check_lsv.py --port auto   # board against the model
-    python3 -s lsv/host/price_lsv.py --surface lsv/data/surface_btc_2026-10-11.json --port auto
-    python3 -s lsv/host/price_lsv.py --chain host/data/deribit_eth_options_2026-10-11.csv --fit --port auto
-    python3 -s lsv/host/price_lsv.py --live BTC --port auto      # the chain on Deribit now, fitted and priced
-    python3 -s lsv/host/products_lsv.py --surface lsv/data/surface_btc_2026-10-11.json --port auto \
-        barrier --days 28 --lo 0.90 --strikes 1.0 --put --greeks   # a down-and-out put, its greeks
-    lsv/host/lsvctl.sh start       # the desk service: BTC and ETH every 5 minutes, into ~/lsv_runs
-    lsv/host/lsvctl.sh status      # and summary, log, stop
+    python3 tb/run_all.py; python3 rbergomi/tb/run_all.py; python3 -s lsv/tb/run_all.py
 
 ## Desk marks
 
-- `host/hestonfpga/surface.py` fits an arbitrage-free volatility surface to
-  each chain's bid-ask spreads; `price.py` lists its marks and Greeks beside the
-  board's prices.
-- `host/risk.py` marks a book (a CSV of positions) and explains its P&L by Greek.
-- `host/check_marks.py` checks the marks against the following hours' trades.
-- Limits: vanillas only, five snapshots from one week.
+The board marks every chain itself (`sw/lib`):
+
+- `marks.c`: each out-of-the-money quote's European equivalent; for stocks,
+  its early-exercise premium taken off (bitcoin options are European).
+- `surface.c`: one SVI smile per expiry (up to 16, out to 400 days), fitted to
+  those quotes (the tighter the bid-ask spread, the more weight), with
+  penalties against butterfly and calendar arbitrage.
+- `desk.c`: from the smiles, each option's price (stocks: a 50-step tree;
+  bitcoin: Black), delta and chance of ending above a strike.
+
+The strategy uses these where the model gives none and, for stocks, adds the
+desk's early-exercise premium to the model's European prices. The LSV engine's
+leverage function reprices the smiles.
 
 ## Data
 
@@ -250,6 +227,30 @@ Cboe's (a Cboe chain that still showed the moment of the name's last one was not
 saved again).
 
 ## Numbers
+
+**What each model uses of the FPGA**, in the builds with the processor (the
+board-alone builds; Quartus Prime Lite 24.1, the fitter's resources by
+component, compiled 5 December). Each cell: ALMs / M10K memory blocks /
+DSP blocks.
+
+| component | Heston | Bates | rough Bergomi | LSV |
+|---|---|---|---|---|
+| the model's engine | 10,142 / 278 / 93 (PDE) | 12,549 / 334 / 138 (PDE with the jump unit) | 15,052 / 315 / 126 (6 Monte Carlo lanes) | 24,269 / 396 / 92 (forward process only) |
+| particle filter | 5,648 / 136 / 48 (4 x 1024) | left out | none | none |
+| processor (RISC-V, floating-point unit, cache, stack RAM, UART) | 5,257 / 24 / 4 | 5,200 / 24 / 4 | 5,251 / 24 / 4 | 4,052 / 24 / 4 (a narrower floating-point unit, no divider) |
+| of it the floating-point unit | 3,638 / 0 / 4 | 3,587 / 0 / 4 | 3,642 / 0 / 4 | 2,632 / 0 / 4 |
+| status screen (HDMI) | 552 / 2 / 0 | 443 / 2 / 0 | 440 / 2 / 0 | 202 / 2 / 0 (no load or link counters) |
+| the rest: the links (USB interpreter, bus arbiter, ESP-01S switch), SRAM controller | 315 / 1 / 0 | 292 / 1 / 0 | 327 / 1 / 0 | 356 / 1 / 0 |
+| **total** | **21,913 (75 %) / 441 (99 %) / 145 (97 %)** | **18,483 (64 %) / 361 (81 %) / 142 (95 %)** | **21,070 (72 %) / 342 (77 %) / 130 (87 %)** | **28,879 (99 %) / 423 (95 %) / 96 (64 %)** |
+
+The device has 29,080 ALMs, 446 M10K blocks and 150 DSP blocks. The engine
+takes most of every build; the processor costs about 5,200 ALMs, 24 memory
+blocks and 4 DSP blocks in each, two thirds of the ALMs its floating-point unit;
+the screen 200 to 550 ALMs and 2 memory blocks. What runs out first: the memory
+blocks for Heston (99 %), the DSP blocks for Bates (95 %) and rough Bergomi
+(87 %), the logic for LSV (99 %).
+
+**The builds without the processor**, driven over USB:
 
 | | Heston build | Bates build | rough Bergomi build | LSV build | device |
 |---|---|---|---|---|---|
