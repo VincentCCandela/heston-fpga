@@ -1,7 +1,7 @@
 /* ISRG's root certificates (Let's Encrypt), the trust anchors of every source the fetcher reads
- * (esp01s/main/fetch.c): cdn-api.cboe.com, data.alpaca.markets, paper-api.alpaca.markets and home.treasury.gov
- * all chain to ISRG Root X1 (X2 is kept for a server that sends its shorter chain).  From the public root
- * certificates (Ubuntu's ca-certificates). */
+ * (esp01s/main/fetch.c) but the Treasury's (treasury_roots.h): cdn-api.cboe.com, data.alpaca.markets and
+ * paper-api.alpaca.markets all chain to ISRG Root X1 (X2 is kept for a server that sends its shorter
+ * chain).  From the public root certificates (Ubuntu's ca-certificates). */
 #pragma once
 
 static const char ISRG_ROOTS_PEM[] =

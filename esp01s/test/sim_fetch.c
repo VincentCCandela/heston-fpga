@@ -31,6 +31,10 @@ static int sim_https_get(const char *host, const char *path, const char *extra, 
 #define DERIBIT_ROOTS_PEM DERIBIT_ROOTS_REAL            /* SIM_ROOTS too: the wrong ones must fail the handshake */
 #include "../main/deribit_roots.h"
 #undef DERIBIT_ROOTS_PEM
+#else
+#define TREASURY_ROOTS_PEM TREASURY_ROOTS_REAL          /* SIM_ROOTS too: test_net.py's server is the Treasury */
+#include "../main/treasury_roots.h"
+#undef TREASURY_ROOTS_PEM
 #endif
 static const char *sim_roots(void)
 {
@@ -46,6 +50,8 @@ static const char *sim_roots(void)
 #define ISRG_ROOTS_PEM sim_roots()
 #ifdef HFT_BTC
 #define DERIBIT_ROOTS_PEM (getenv("SIM_ROOTS") ? sim_roots() : DERIBIT_ROOTS_REAL)
+#else
+#define TREASURY_ROOTS_PEM (getenv("SIM_ROOTS") ? sim_roots() : TREASURY_ROOTS_REAL)
 #endif
 #define https_get sim_https_get                         /* fetch.c's: each request's memory, reported at its end */
 #endif

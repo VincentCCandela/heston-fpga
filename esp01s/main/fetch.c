@@ -10,7 +10,7 @@
  * The module has some 40 KB of RAM for this (main.c starts neither the relay nor mDNS with fetch=1) and a TLS
  * connection takes most of it (tls_mem.c).  The Alpaca keys are the settings' (apca_key, apca_secret) and are never
  * logged.  Every server's certificate is checked against ISRG's roots (isrg_roots.h), which every source here chains
- * to.  Nothing of the log goes out on the processor's line (uart_link.c).
+ * to but the Treasury (treasury_roots.h: Amazon's).  Nothing of the log goes out on the processor's line (uart_link.c).
  *
  * The bitcoin build (HFT_BTC: HFT_FEED=btc esp01s/scripts/build.sh) reads Deribit's public data instead (feeds_btc.h):
  * one underlying, BTC, its options European and quoted in BTC, its market never closed.  Its records are a stock's,
@@ -37,6 +37,8 @@
 #ifdef HFT_BTC
 #include "deribit_roots.h"
 #include "feeds_btc.h"
+#else
+#include "treasury_roots.h"
 #endif
 
 static const char *TAG = "fetch";
@@ -185,7 +187,8 @@ static int get(const char *url, int alpaca, feed_fn feed, void *rd)
     int e = https_get(host, path, keys, strcmp(host, "www.deribit.com") ? ISRG_ROOTS_PEM : DERIBIT_ROOTS_PEM, 30000,
                       feed, rd, &status, &stopped);
 #else
-    int e = https_get(host, path, keys, ISRG_ROOTS_PEM, 30000, feed, rd, &status, &stopped);
+    int e = https_get(host, path, keys, strcmp(host, "home.treasury.gov") ? ISRG_ROOTS_PEM : TREASURY_ROOTS_PEM,
+                      30000, feed, rd, &status, &stopped);
 #endif
     tls_mem_release();
     int r = e == HTTPS_OK && status == 200 ? 0 : e == HTTPS_STOPPED ? (stopped == -1 ? -2 : -3) : e == HTTPS_BAD ? -2 : -1;
