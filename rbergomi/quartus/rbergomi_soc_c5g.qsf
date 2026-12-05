@@ -258,6 +258,9 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to SRAM_OE_n
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to SRAM_WE_n
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to SRAM_LB_n
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to SRAM_UB_n
+# the USB-UART's input idles high with the cable out (the FT232R unpowered): the board runs alone, and the
+# command interpreter (rtl/top/bus_bridge.v) gets no stray bytes from a floating line
+set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to UART_RX
 # <<< soc
 
 # >>> hdmi: the status screen on the HDMI port (rtl/top/hdmi_monitor.v): the ADV7513 transmitter and its I2C

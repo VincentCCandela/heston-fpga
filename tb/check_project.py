@@ -16,8 +16,9 @@ any tool:
   - the simulations and the Yosys estimate read the same files;
   - every `include of the RTL is a generated file that exists;
   - the revisions with the board's processor (branch all-on-board) are their base revisions plus its block:
-    the WITH_SOC macro, every file under rtl/soc/ and rtl/third_party/, and the SRAM's pins as Terasic's C5G
-    user manual gives them (table 3-10); and the status screen's block: the WITH_HDMI macro,
+    the WITH_SOC macro, every file under rtl/soc/ and rtl/third_party/, the SRAM's pins as Terasic's C5G
+    user manual gives them (table 3-10), and a pull-up on the USB-UART's input (the board runs with the cable out);
+    and the status screen's block: the WITH_HDMI macro,
     rtl/top/hdmi_monitor.v, and the HDMI transmitter's pins and I2C bus as the manual gives them (table 3-13).
 
     python3 tb/check_project.py
@@ -170,9 +171,12 @@ def main():
         check(std == set(SRAM_PINS), f"quartus/{rev}.qsf: not every SRAM pin is 3.3-V LVTTL")
         for m in re.findall(r"^set_global_assignment -name SEARCH_PATH (\S+)$", "\n".join(soc), re.M):
             check(os.path.isdir(os.path.join(ROOT, "quartus", m)), f"quartus/{rev}.qsf: no directory {m}")
+        check("set_instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to UART_RX" in soc,
+              f"quartus/{rev}.qsf: no pull-up on the USB-UART's input (UART_RX) in the processor's block")
         others = [l for l in soc if not re.match(r"set_(global_assignment -name (VERILOG_FILE|VERILOG_MACRO|SEARCH_PATH)|"
                                                  r"location_assignment|instance_assignment -name (IO_STANDARD|"
-                                                 r"ADV_NETLIST_OPT_ALLOWED))", l)]
+                                                 r"ADV_NETLIST_OPT_ALLOWED)|"
+                                                 r"instance_assignment -name WEAK_PULL_UP_RESISTOR ON -to UART_RX$)", l)]
         check(not others, f"quartus/{rev}.qsf: unexpected lines in the processor's block: {others}")
         # the status screen's block: its macro and file, the HDMI transmitter's pins and I/O standards
         if hdmi is None:
