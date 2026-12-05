@@ -6,6 +6,8 @@ and its settings - the Wi-Fi network and password, the module's name.
     esp01s/scripts/flash.py --ssid OtherNetwork --settings-only # another network, same firmware
     esp01s/scripts/flash.py --firmware-only                     # new firmware, the settings kept
     esp01s/scripts/flash.py --ssid MyNetwork --dry-run          # what it would do, without a module
+    esp01s/scripts/flash.py --ssid MyNetwork --fetch SOFI,F,AMC,INTC,PFE,T              # the stock fetcher (Alpaca keys)
+    esp01s/scripts/flash.py --ssid MyNetwork --fetch --build esp01s/build_btc           # the bitcoin fetcher (no keys)
 
 With the module's USB adapter (a CH340 stick with a Flash Boot / Download
 switch, such as the Inland one Micro Center sells it with):
@@ -56,9 +58,9 @@ DEFAULT_HOST, DEFAULT_PORT = "hft-c5g", 8266
 ALPACA_ENV = os.path.expanduser("~/.config/lsv/alpaca.env")
 
 
-def alpaca_keys():
+def alpaca_keys(required=True):
     """The Alpaca keys as lsv/host/lsvfpga/alpaca.py reads them: the file's KEY=VALUE lines, then the
-    environment's over them.  Never printed."""
+    environment's over them, as (key, secret).  Never printed.  None when they are not there and not required."""
     cfg = {}
     if os.path.exists(ALPACA_ENV):
         if os.stat(ALPACA_ENV).st_mode & 0o077:
@@ -73,14 +75,31 @@ def alpaca_keys():
         if os.environ.get(k):
             cfg[k] = os.environ[k]
     if not cfg.get("ALPACA_KEY_ID") or not cfg.get("ALPACA_SECRET_KEY"):
+        if not required:
+            return None
         sys.exit(f"--fetch needs the Alpaca keys: ALPACA_KEY_ID and ALPACA_SECRET_KEY in {ALPACA_ENV} or the "
                  "environment")
     return cfg["ALPACA_KEY_ID"], cfg["ALPACA_SECRET_KEY"]
 
 
+def build_feed(build: str) -> str:
+    """The market a firmware build fetches: 'btc' for the bitcoin build (HFT_FEED=btc scripts/build.sh), else
+    'stocks', from the build's CMake cache."""
+    try:
+        with open(os.path.join(build, "CMakeCache.txt")) as f:
+            for line in f:
+                m = re.match(r"HFT_FEED(?::\w+)?=(\w+)", line)
+                if m:
+                    return m.group(1)
+    except OSError:
+        pass
+    return "stocks"
+
+
 def settings_image(ssid: str, psk: str, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, fetch=None) -> bytes:
     """The settings partition (esp01s/main/config.h); raises ValueError for
-    values the module would refuse.  fetch: (symbols, minutes, key, secret) for the board's fetcher."""
+    values the module would refuse.  fetch: (symbols, minutes, key, secret) for the board's fetcher; the bitcoin
+    firmware reads only fetch=1, so its symbols may be empty and its key and secret None (nothing written)."""
     s = ssid.encode("utf-8")
     if not 1 <= len(s) <= 32 or b"\n" in s or b"\0" in s:
         raise ValueError("the network name must be 1 to 32 bytes, without a newline")
@@ -95,15 +114,20 @@ def settings_image(ssid: str, psk: str, host: str = DEFAULT_HOST, port: int = DE
     extra = b""
     if fetch is not None:
         syms, every, key, secret = fetch
-        if not 1 <= len(syms) <= 6 or not all(re.fullmatch(r"[A-Z.]{1,7}", x) for x in syms):
+        if syms and (len(syms) > 6 or not all(re.fullmatch(r"[A-Z.]{1,7}", x) for x in syms)):
             raise ValueError("--fetch: 1 to 6 symbols of 1 to 7 capital letters, comma-separated")
         if not 1 <= every <= 240:
             raise ValueError("--every: 1 to 240 minutes")
+        if (key is None) != (secret is None):
+            raise ValueError("the Alpaca key and secret go together")
         for name, v, n in (("key", key, 64), ("secret", secret, 96)):
-            if not 1 <= len(v) <= n or not all(32 < ord(c) < 127 for c in v):
+            if v is not None and (not 1 <= len(v) <= n or not all(32 < ord(c) < 127 for c in v)):
                 raise ValueError(f"the Alpaca {name} is not 1 to {n} printable characters")
-        extra = (b"fetch=1\nevery=" + str(every).encode() + b"\nsymbols=" + ",".join(syms).encode() + b"\napca_key="
-                 + key.encode() + b"\napca_secret=" + secret.encode() + b"\n")
+        extra = b"fetch=1\nevery=" + str(every).encode() + b"\n"
+        if syms:
+            extra += b"symbols=" + ",".join(syms).encode() + b"\n"
+        if key is not None:
+            extra += b"apca_key=" + key.encode() + b"\napca_secret=" + secret.encode() + b"\n"
     text = b"HFTCFG 1\nssid=" + s + b"\npsk=" + psk.encode("ascii") + b"\nhost=" + host.encode() \
         + b"\nport=" + str(port).encode() + b"\n" + extra + b"end\n\0"
     return text + b"\xff" * (SETTINGS_SIZE - len(text))
@@ -190,9 +214,12 @@ def main():
     ap.add_argument("--open-network", action="store_true", help="the network has no password")
     ap.add_argument("--host", default=DEFAULT_HOST, help=f"the module's name: <name>.local (default {DEFAULT_HOST})")
     ap.add_argument("--link-port", type=int, default=DEFAULT_PORT, help=f"TCP port of the link (default {DEFAULT_PORT})")
-    ap.add_argument("--fetch", metavar="SYMBOLS", help="the board's fetcher (docs/all_on_board.md): these underlyings, "
-                    "comma-separated (SOFI,F,AMC,INTC,PFE,T), every --every minutes while the market is open; the "
-                    f"Alpaca keys from {ALPACA_ENV} or the environment (never shown)")
+    ap.add_argument("--fetch", metavar="SYMBOLS", nargs="?", const="",
+                    help="the board's fetcher (docs/all_on_board.md).  The stock build: these underlyings, "
+                    "comma-separated (SOFI,F,AMC,INTC,PFE,T), every --every minutes while the market is open, with the "
+                    f"Alpaca keys from {ALPACA_ENV} or the environment (never shown).  The bitcoin build (--build "
+                    "esp01s/build_btc): BTC from Deribit, no symbols or keys needed; any found are written too, for the "
+                    "stock firmware later")
     ap.add_argument("--every", type=int, default=15, help="the fetcher's minutes between cycles (default 15)")
     what = ap.add_mutually_exclusive_group()
     what.add_argument("--settings-only", action="store_true", help="write only the settings")
@@ -225,9 +252,17 @@ def main():
                 if psk is None:
                     psk = "" if args.dry_run else getpass.getpass(f"password of {args.ssid!r} (not shown): ")
             fetch = None
-            if args.fetch:
-                key, secret = alpaca_keys()
-                fetch = ([x.strip().upper() for x in args.fetch.split(",") if x.strip()], args.every, key, secret)
+            feed = build_feed(args.build)
+            if args.fetch is not None:
+                syms = [x.strip().upper() for x in args.fetch.split(",") if x.strip()]
+                if feed == "btc":                  # the bitcoin firmware reads only fetch=1 (main/fetch.c fetch_start)
+                    keys = alpaca_keys(required=False)
+                else:
+                    if not syms:
+                        sys.exit("--fetch: the stock build needs the symbols, e.g. --fetch SOFI,F,AMC,INTC,PFE,T")
+                    keys = alpaca_keys()
+                key, secret = keys if keys else (None, None)
+                fetch = (syms, args.every, key, secret)
             try:
                 img = settings_image(args.ssid, psk, args.host, args.link_port, fetch)
             except ValueError as e:
@@ -237,9 +272,13 @@ def main():
             temps.append(tmp)
             with os.fdopen(fd, "wb") as f:
                 f.write(img)
-            writes.append((off, tmp, f"settings: network {args.ssid!r}, name {args.host}, port {args.link_port}"
-                           + (f"; fetching {','.join(fetch[0])} every {fetch[1]} min (the Alpaca keys: not shown)"
-                              if fetch else "")))
+            what = f"settings: network {args.ssid!r}, name {args.host}, port {args.link_port}"
+            if fetch and feed == "btc":
+                what += ("; fetching BTC from Deribit (no Alpaca keys needed"
+                         + ("; the ones found written too, for the stock firmware, not shown" if fetch[2] else "") + ")")
+            elif fetch:
+                what += f"; fetching {','.join(fetch[0])} every {fetch[1]} min (the Alpaca keys: not shown)"
+            writes.append((off, tmp, what))
         if not args.settings_only and not args.firmware_only:
             # a fresh nvs, so that nothing a previous firmware left there (an AT firmware, say) gets read
             off, size = parts["nvs"]

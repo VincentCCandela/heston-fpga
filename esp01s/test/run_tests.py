@@ -66,6 +66,11 @@ def main():
           f"{len(cases)} sets: spaces and '=' in values, UTF-8 network names, a hex key, an open network, "
           "the longest name, ports 1 and 65535")
 
+    # 1b. the bitcoin fetcher's settings: fetch=1 alone, no symbols and no Alpaca keys (all its firmware reads)
+    got = parse(settings_image("net", "password1", fetch=([], 15, None, None)))
+    check("the bitcoin fetcher's settings (fetch=1, no symbols or keys) are accepted",
+          got == ("OK", "net", "password1", "hft-c5g", 8266), f"{got}")
+
     # 2. partitions the module must refuse, each with its own reason
     good = b"HFTCFG 1\nssid=net\npsk=password1\nhost=hft-c5g\nport=8266\nend\n\0"
     bad = {
