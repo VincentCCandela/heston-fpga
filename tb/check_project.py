@@ -49,14 +49,13 @@ SRAM_PINS = {"SRAM_A[0]": "B25", "SRAM_A[1]": "B26", "SRAM_A[2]": "H19", "SRAM_A
              "SRAM_OE_n": "M22", "SRAM_WE_n": "G25", "SRAM_LB_n": "H25", "SRAM_UB_n": "M25"}
 HDMI_FILES = {"rtl/top/hdmi_monitor.v"}         # the status screen: only in the revisions with the processor
 # the HDMI transmitter's pins and its I2C bus, Terasic's C5G user manual, table 3-13 (the video 3.3 V, the interrupt
-# 1.2 V, the I2C bus 2.5 V), and the switches that pick the screen's page, table 3-3 (1.2 V)
+# 1.2 V, the I2C bus 2.5 V)
 HDMI_PINS = {**{f"HDMI_TX_D[{i}]": p for i, p in enumerate(
                  "V23 AA26 W25 W26 V24 V25 U24 T23 T24 T26 R23 R25 P22 P23 N25 P26 P21 R24 R26 AB26 AA24 AB25 AC25 "
                  "AD25".split())},
              "HDMI_TX_CLK": "Y25", "HDMI_TX_DE": "Y26", "HDMI_TX_HS": "U26", "HDMI_TX_VS": "U25", "HDMI_TX_INT": "T12",
-             "I2C_SCL": "B7", "I2C_SDA": "G11", "SW[2]": "AD13", "SW[3]": "AC8", "SW[4]": "W11"}
-HDMI_STD = {p: {"HDMI_TX_INT": "1.2 V", "I2C_SCL": "2.5 V", "I2C_SDA": "2.5 V"}.get(p, "1.2 V" if p.startswith("SW")
-                                                                                     else "3.3-V LVTTL")
+             "I2C_SCL": "B7", "I2C_SDA": "G11"}
+HDMI_STD = {p: {"HDMI_TX_INT": "1.2 V", "I2C_SCL": "2.5 V", "I2C_SDA": "2.5 V"}.get(p, "3.3-V LVTTL")
             for p in HDMI_PINS}
 ESP_PINS = ("SW[0]", "SW[1]", "KEY[0]", "KEY[1]", "ESP_RX", "ESP_TX", "ESP_RUN_n", "ESP_GPIO0", "ESP_RST_n")
 PULLED_UP = ("ESP_RX", "ESP_RUN_n", "ESP_GPIO0", "ESP_RST_n")    # the link reads idle without the module

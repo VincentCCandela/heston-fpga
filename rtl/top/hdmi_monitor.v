@@ -1,7 +1,7 @@
 // The board-alone builds' status screen on the C5G's HDMI port: eight pages of white text on black at 640 x 480,
-// 60 Hz, chosen with switches SW4..SW2, through the board's HDMI transmitter (an Analog Devices ADV7513).
+// 60 Hz, all on the screen at once, through the board's HDMI transmitter (an Analog Devices ADV7513).
 //
-//   SW4..2   page                    drawn by
+//   page     shows                   drawn by
 //   000      the engines             the hardware: Yixuan Huang's VGA monitor (nexys/vga_monitor.v on the
 //                                    partial-board branch), each engine's state and its CYCLES register in hexadecimal
 //   001      the engines' load       the hardware: runs, runs in the last second, busy % of the last second, the
@@ -14,9 +14,11 @@
 //
 // A page is 8 rows of 32 characters; all eight are in a 2 KB text memory (two M10K blocks) that the processor writes
 // a byte at a time (rtl/soc/soc.v: 0x5000_0000 + 256 page + 32 row + column), and the hardware's numbers are drawn
-// over it.  The labels are in the memory from the start, so the hardware's pages need no program.  The font is
-// font8x8's (public domain) for ASCII 0x20..0x5F; lower case shows as upper case, a byte below 0x20 as a space,
-// and a byte with bit 7 set inverted (dark on light).
+// over it.  The screen is 80 x 60 characters: pages 000..011 down its left half, 100..111 down its right, a pair
+// every 16 rows, so a text row holds at most one of the hardware's pages.  Each page's first row, its title, shows
+// inverted.  No switch picks a page any more.  The labels are in the memory from the start, so the hardware's
+// pages need no program.  The font is font8x8's (public domain) for ASCII 0x20..0x5F; lower case shows as upper
+// case, a byte below 0x20 as a space, and a byte with bit 7 set inverted (dark on light).
 //
 // Timing: 800 x 525 pixel clocks a frame, the 25 MHz pixel clock the 50 MHz clock halved (59.5 frames a second; a
 // screen takes it as 640 x 480 at 60 Hz).  Everything runs on the 50 MHz clock.  The pixel clock leaves a register
@@ -42,7 +44,6 @@ module hdmi_monitor #(
     input  wire        rst,
     input  wire [1:0]  busy,                    // engine k is running
     input  wire [63:0] cycles,                  // engine k's CYCLES register in bits 32k+31 .. 32k
-    input  wire [2:0]  sw,                      // SW4..SW2: the page
     input  wire [4:0]  ev,                      // one-clock pulses: {a byte out on the USB link, a byte in, a byte to
                                                 // the ESP-01S, a byte from it, an instruction fetched}
     input  wire        scr_we,                  // the program's byte for the text, at 256 page + 32 row + column
@@ -66,14 +67,6 @@ module hdmi_monitor #(
         hdmi_clk <= ~hdmi_clk;
         if (step) h <= eol ? 10'd0 : h + 10'd1;
         if (eol)  v <= eof ? 10'd0 : v + 10'd1;
-    end
-
-    // the page: the switches, synchronised, taken as a frame starts
-    reg  [2:0] sw_a = 3'd0, sw_b = 3'd0, page = 3'd0;
-    always @(posedge clk) begin
-        sw_a <= sw;
-        sw_b <= sw_a;
-        if (eof) page <= sw_b;
     end
 
     // ---- what the board does, counted over seconds of CLK_HZ clocks ----
@@ -161,7 +154,7 @@ module hdmi_monitor #(
     localparam [8*32-1:0] SP = {32{" "}};
     localparam [8*256-1:0] PAGE0 = {lj("FPGA HFT ENGINE MONITOR"), SP, lj({{16{8'd0}}, NAME0, "       STATUS"}), lj("CYCLES"), SP,
                                     (N == 2) ? lj({{16{8'd0}}, NAME1, "       STATUS"}) : SP, (N == 2) ? lj("CYCLES") : SP,
-                                    lj("SWITCHES SW4 SW3 SW2 PICK A PAGE")};
+                                    SP};
     localparam [8*256-1:0] PAGE1 = (LEAN != 0) ? {lj("001 ENGINE LOAD"), SP, lj("NOT IN THIS BUILD: NO ROOM"), {5{SP}}}
                                  : {(N == 2) ? {"001 ENGINE LOAD     ", NAME0, "      ", NAME1}
                                              : {"001 ENGINE LOAD              ", NAME0},
@@ -214,13 +207,21 @@ module hdmi_monitor #(
 
     (* ramstyle = "no_rw_check" *) reg [7:0] text [0:2047];   // a byte read as it is written may show either
     integer ti;
-    initial for (ti = 0; ti < 2048; ti = ti + 1) text[ti] = TEXT[8*(2047 - ti) +: 8];
+    initial for (ti = 0; ti < 2048; ti = ti + 1)                  // each page's title row inverted
+        text[ti] = TEXT[8*(2047 - ti) +: 8] | (((ti % 256) < 32) ? 8'h80 : 8'h00);
+    // the cell's page, row and column: page b (000..011) at columns 4..35, page 4 + b (100..111) at columns 44..75 (as
+    // fetched; each shows one column further right), the pair's rows at 2 + 16 b .. 9 + 16 b
     reg  [10:0] ra = 11'd0;
     wire [6:0]  cx = h[9:3];                     // the character cell under way; it fetches the next one's, column cx
     wire [6:0]  ry = v[9:3];
-    wire [2:0]  r  = v[5:3] + 3'd5;              // the text row, ry - 3
-    wire [4:0]  c  = cx[4:0];
-    wire        txt = (ry >= 7'd3) && (ry <= 7'd10) && (cx <= 7'd31);
+    wire [6:0]  rr = ry - 7'd2;
+    wire [1:0]  band = rr[5:4];                  // the pair: pages band and 4 + band
+    wire [2:0]  r  = rr[2:0];                    // the page's row
+    wire        rgt = (cx >= 7'd44);
+    wire [6:0]  cc = cx - (rgt ? 7'd44 : 7'd4);
+    wire [4:0]  c  = cc[4:0];                    // the page's column
+    wire [2:0]  page = {rgt, band};
+    wire        txt = (ry >= 7'd2) && (ry <= 7'd57) && !rr[3] && (cc[6:5] == 2'b00);
     always @(posedge clk) begin
         if (scr_we) text[scr_addr] <= scr_data;
         ra <= {page, r, c};
@@ -361,7 +362,7 @@ module hdmi_monitor #(
         endcase
     wire [32:0] e0v  = eng_val(rn, runs0, rps0, pct0, snap_cy[31:0]);
     wire [32:0] valA = e0v;
-    wire [32:0] valB = (page == 3'd2) ? lnk : (N == 2) ? eng_val(rn, runs1, rps1, pct1, snap_cy[63:32]) : e0v;
+    wire [32:0] valB = (band == 2'd2) ? lnk : (N == 2) ? eng_val(rn, runs1, rps1, pct1, snap_cy[63:32]) : e0v;
     reg  [32:0] bin = 33'd0;
     reg  [5:0]  it = 6'd0;
     reg         ph = 1'b0;                      // field A under way

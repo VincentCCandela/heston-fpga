@@ -270,8 +270,7 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to SRAM_UB_n
 # <<< soc
 
 # >>> hdmi: the status screen on the HDMI port (rtl/top/hdmi_monitor.v): the ADV7513 transmitter and its I2C
-# bus (shared with the audio codec and the Si5338), from the C5G User Manual, Table 3-13; and SW4..SW2, the page
-# (Table 3-3)
+# bus (shared with the audio codec and the Si5338), from the C5G User Manual, Table 3-13
 set_global_assignment -name VERILOG_MACRO "WITH_HDMI=1"
 set_global_assignment -name VERILOG_FILE ../rtl/top/hdmi_monitor.v
 set_location_assignment PIN_V23 -to HDMI_TX_D[0]
@@ -305,9 +304,6 @@ set_location_assignment PIN_U25 -to HDMI_TX_VS
 set_location_assignment PIN_T12 -to HDMI_TX_INT
 set_location_assignment PIN_B7 -to I2C_SCL
 set_location_assignment PIN_G11 -to I2C_SDA
-set_location_assignment PIN_AD13 -to SW[2]
-set_location_assignment PIN_AC8 -to SW[3]
-set_location_assignment PIN_W11 -to SW[4]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[0]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[1]
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[2]
@@ -339,9 +335,6 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_VS
 set_instance_assignment -name IO_STANDARD "1.2 V" -to HDMI_TX_INT
 set_instance_assignment -name IO_STANDARD "2.5 V" -to I2C_SCL
 set_instance_assignment -name IO_STANDARD "2.5 V" -to I2C_SDA
-set_instance_assignment -name IO_STANDARD "1.2 V" -to SW[2]
-set_instance_assignment -name IO_STANDARD "1.2 V" -to SW[3]
-set_instance_assignment -name IO_STANDARD "1.2 V" -to SW[4]
 # <<< hdmi
 
 set_global_assignment -name LAST_QUARTUS_VERSION "24.1std.0 Lite Edition"

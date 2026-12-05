@@ -1,5 +1,5 @@
-/* The board's status screen (rtl/top/hdmi_monitor.v): the strategy's pages.  The screen holds eight pages of 8 rows
-   of 32 characters and switches SW4..SW2 show one; the hardware draws pages 0..2 (the engines, their load, the
+/* The board's status screen (rtl/top/hdmi_monitor.v): the strategy's pages.  The screen shows all eight pages of 8
+   rows of 32 characters at once; the hardware draws pages 0..2 (the engines, their load, the
    processor and the links) and holds the labels of pages 3..7, whose values this file writes from what the cycle
    reads and the records it sends:
 

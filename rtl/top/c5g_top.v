@@ -48,7 +48,7 @@ module c5g_top #(
     input  wire       UART_RX,
     output wire       UART_TX,
 `ifdef WITH_HDMI
-    input  wire [4:0] SW,               // SW4..SW2 pick the status screen's page (rtl/top/hdmi_monitor.v)
+    input  wire [1:0] SW,
 `else
     input  wire [1:0] SW,
 `endif
@@ -155,7 +155,7 @@ module c5g_top #(
     assign HDMI_TX_D = {24{hdmi_pix}};
     hdmi_monitor #(.N(PF_P > 0 ? 2 : 1), .NAME0("PDE"), .NAME1("PF ")) u_hdmi (
         .clk(clk), .rst(rst), .busy({pf_busy, pde_busy}), .cycles({pf_cycles, pde_cycles}),
-        .sw(SW[4:2]), .ev(ev), .scr_we(scr_we), .scr_addr(scr_addr), .scr_data(scr_data),
+        .ev(ev), .scr_we(scr_we), .scr_addr(scr_addr), .scr_data(scr_data),
         .hdmi_clk(HDMI_TX_CLK), .hdmi_de(HDMI_TX_DE), .hdmi_hs(HDMI_TX_HS), .hdmi_vs(HDMI_TX_VS),
         .hdmi_pix(hdmi_pix), .hdmi_int(HDMI_TX_INT), .i2c_scl(I2C_SCL), .i2c_sda(I2C_SDA));
 `endif
