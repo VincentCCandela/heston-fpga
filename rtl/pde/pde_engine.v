@@ -64,7 +64,8 @@ module pde_engine #(
     output reg  [31:0]  bus_rdata,      // valid the cycle after bus_re
     output reg          bus_rvalid,
     output wire         busy,
-    output reg          done_pulse
+    output reg          done_pulse,
+    output wire [31:0]  cycle_count     // the CYCLES register, for the board's status screen
 );
     localparam AW   = `PDE_AW;
     localparam LNV  = `PDE_LNV;
@@ -89,6 +90,7 @@ module pde_engine #(
     reg                 start_r, errclr_r;
     reg                 done_flag;
     reg [31:0]          cycles;
+    assign cycle_count = cycles;
     reg [LNP-1:0]       grid_sel;
     reg                 jump_en;
     reg                 jlaw_seg;           // MODE bit2: a jump law per segment

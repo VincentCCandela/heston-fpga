@@ -16,8 +16,8 @@ SW = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(SW)
 TOOLS = os.path.expanduser("~/intelFPGA_lite/24.1std/riscfree/toolchain/riscv32-unknown-elf/bin/riscv32-unknown-elf-")
 RAM = 524288
-BASE = "black,carry,american,chain,tm,marks,surface,lm,desk"
-SMALL = "strategy,cycle,main,plat_board,outq,chain,tm,surface"      # for size: little of a cycle's time, or none
+BASE = "black,carry,american,chain,tm,marks,surface,lm,desk,screen"
+SMALL = "strategy,cycle,main,plat_board,outq,chain,tm,surface,screen"      # for size: little of a cycle's time, or none
 MODELS = {                                                     # board: defines and flags, libraries, small; computer
     "heston": (["-D", "LM_MMAX=400"], "model_pde,pde", "", []),
     "bates": (["-D", "BUILD_MODEL=MODEL_BATES", "-D", "LM_MMAX=400"], "model_pde,pde", "", ["-DBUILD_MODEL=MODEL_BATES"]),

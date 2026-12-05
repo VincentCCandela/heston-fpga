@@ -52,7 +52,8 @@ module pf_engine #(
     output reg  [31:0]  bus_rdata,      // valid the cycle after bus_re
     output reg          bus_rvalid,
     output wire         busy,
-    output reg          done_pulse
+    output reg          done_pulse,
+    output wire [31:0]  cycle_count     // the CYCLES register, for the board's status screen
 );
     localparam LW  = `PF_LW;
     localparam GF  = `PF_GF;
@@ -79,6 +80,7 @@ module pf_engine #(
     reg               cmd_init, cmd_run;
     reg               done_flag;
     reg [31:0]        cycles, degen;
+    assign cycle_count = cycles;
     reg               r_jumps;            // MODE bit0
     wire              jump_on = r_jumps & (JUMPS != 0);
 

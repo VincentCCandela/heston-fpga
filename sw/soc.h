@@ -16,6 +16,8 @@
 #define SOC_ID           (*(volatile uint32_t *)0x30000018u)   /* the build's ID */
 #define SOC_RING(i)      (*(volatile uint32_t *)(0x30001000u + ((uint32_t)(i) << 2)))
 #define SOC_RING_WORDS   512u
+#define SOC_SCREEN       ((volatile uint8_t *)0x50000000u)     /* the status screen's text, written a byte at a
+                                                                 time: 256 page + 32 row + column */
 
 static inline uint64_t soc_cycles(void) {
     uint32_t hi, lo;

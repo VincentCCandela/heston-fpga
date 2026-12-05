@@ -17,7 +17,8 @@ any tool:
   - every `include of the RTL is a generated file that exists;
   - the revisions with the board's processor (branch all-on-board) are their base revisions plus its block:
     the WITH_SOC macro, every file under rtl/soc/ and rtl/third_party/, and the SRAM's pins as Terasic's C5G
-    user manual gives them (table 3-10).
+    user manual gives them (table 3-10); and the status screen's block: the WITH_HDMI macro,
+    rtl/top/hdmi_monitor.v, and the HDMI transmitter's pins and I2C bus as the manual gives them (table 3-13).
 
     python3 tb/check_project.py
 """
@@ -46,6 +47,17 @@ SRAM_PINS = {"SRAM_A[0]": "B25", "SRAM_A[1]": "B26", "SRAM_A[2]": "H19", "SRAM_A
              "SRAM_D[7]": "L24", "SRAM_D[8]": "H23", "SRAM_D[9]": "H24", "SRAM_D[10]": "H22", "SRAM_D[11]": "J23",
              "SRAM_D[12]": "F23", "SRAM_D[13]": "G22", "SRAM_D[14]": "L22", "SRAM_D[15]": "K21", "SRAM_CE_n": "N23",
              "SRAM_OE_n": "M22", "SRAM_WE_n": "G25", "SRAM_LB_n": "H25", "SRAM_UB_n": "M25"}
+HDMI_FILES = {"rtl/top/hdmi_monitor.v"}         # the status screen: only in the revisions with the processor
+# the HDMI transmitter's pins and its I2C bus, Terasic's C5G user manual, table 3-13 (the video 3.3 V, the interrupt
+# 1.2 V, the I2C bus 2.5 V), and the switches that pick the screen's page, table 3-3 (1.2 V)
+HDMI_PINS = {**{f"HDMI_TX_D[{i}]": p for i, p in enumerate(
+                 "V23 AA26 W25 W26 V24 V25 U24 T23 T24 T26 R23 R25 P22 P23 N25 P26 P21 R24 R26 AB26 AA24 AB25 AC25 "
+                 "AD25".split())},
+             "HDMI_TX_CLK": "Y25", "HDMI_TX_DE": "Y26", "HDMI_TX_HS": "U26", "HDMI_TX_VS": "U25", "HDMI_TX_INT": "T12",
+             "I2C_SCL": "B7", "I2C_SDA": "G11", "SW[2]": "AD13", "SW[3]": "AC8", "SW[4]": "W11"}
+HDMI_STD = {p: {"HDMI_TX_INT": "1.2 V", "I2C_SCL": "2.5 V", "I2C_SDA": "2.5 V"}.get(p, "1.2 V" if p.startswith("SW")
+                                                                                     else "3.3-V LVTTL")
+            for p in HDMI_PINS}
 ESP_PINS = ("SW[0]", "SW[1]", "KEY[0]", "KEY[1]", "ESP_RX", "ESP_TX", "ESP_RUN_n", "ESP_GPIO0", "ESP_RST_n")
 PULLED_UP = ("ESP_RX", "ESP_RUN_n", "ESP_GPIO0", "ESP_RST_n")    # the link reads idle without the module
 
@@ -56,15 +68,21 @@ def read(path):
 
 
 def split_qsf(text):
-    """-> (parameters of the build block, the processor's block or None, everything else without the header
-    comment).  The build block may also set the fitter's seed, which can differ between revisions
-    (quartus/README.txt)."""
+    """-> (parameters of the build block, the processor's block or None, the status screen's block or None,
+    everything else without the header comment).  The build block may also set the fitter's seed, which can differ
+    between revisions (quartus/README.txt)."""
     lines = text.splitlines()
     soc = None
     if "# >>> soc" in "\n".join(lines):
         c = next(k for k, l in enumerate(lines) if l.startswith("# >>> soc"))
         d = next(k for k, l in enumerate(lines) if l.startswith("# <<< soc"))
         soc = [re.sub(r"(?<=\S)[ \t]+", " ", l.rstrip()) for l in lines[c + 1:d]]
+        lines = lines[:c] + lines[d + 1:]
+    hdmi = None
+    if "# >>> hdmi" in "\n".join(lines):
+        c = next(k for k, l in enumerate(lines) if l.startswith("# >>> hdmi"))
+        d = next(k for k, l in enumerate(lines) if l.startswith("# <<< hdmi"))
+        hdmi = [re.sub(r"(?<=\S)[ \t]+", " ", l.rstrip()) for l in lines[c + 1:d]]
         lines = lines[:c] + lines[d + 1:]
     a = next(k for k, l in enumerate(lines) if l.startswith("# >>> build"))
     b = next(k for k, l in enumerate(lines) if l.startswith("# <<< build"))
@@ -85,7 +103,7 @@ def split_qsf(text):
             continue
         l = re.sub(r"(?<=\S)[ \t]+", " ", l.rstrip()) if not l.startswith("#") else l.rstrip()
         rest.append(l.replace("-name TIMEQUEST_", "-name TIMING_ANALYZER_"))
-    return params, soc, "\n".join(rest).rstrip("\n")
+    return params, soc, hdmi, "\n".join(rest).rstrip("\n")
 
 
 def main():
@@ -99,13 +117,14 @@ def main():
     rtl = {os.path.relpath(p, ROOT).replace(os.sep, "/") for p in glob.glob(os.path.join(ROOT, "rtl", "**", "*.v"),
                                                                              recursive=True)}
     soc_rtl = {f for f in rtl if f.startswith(SOC_DIRS)}
-    base_rtl = rtl - soc_rtl
+    base_rtl = rtl - soc_rtl - HDMI_FILES
     qpf = read("quartus/heston_c5g.qpf")
     bodies = {}
     for build, rev in REVISIONS.items():
         check(f'PROJECT_REVISION = "{rev}"' in qpf, f"revision {rev} is not in quartus/heston_c5g.qpf")
-        params, soc, body = split_qsf(read(f"quartus/{rev}.qsf"))
+        params, soc, hdmi, body = split_qsf(read(f"quartus/{rev}.qsf"))
         check(soc is None, f"quartus/{rev}.qsf has the processor's block")
+        check(hdmi is None, f"quartus/{rev}.qsf has the status screen's block")
         bodies[build] = body
         want = dict(JUMP_LNL=BUILDS[build]["jump_lnl"], PF_P=BUILDS[build]["pf_p"], PF_JUMPS=int(BUILDS[build]["pf_jumps"]))
         check(params == want, f"quartus/{rev}.qsf sets {params}, the simulator's {build} build is {want}")
@@ -127,8 +146,8 @@ def main():
     # the revisions with the board's processor: their base revision, and the processor's block
     for build, rev in SOC_REVISIONS.items():
         check(f'PROJECT_REVISION = "{rev}"' in qpf, f"revision {rev} is not in quartus/heston_c5g.qpf")
-        params, soc, body = split_qsf(read(f"quartus/{rev}.qsf"))
-        base_params, _, _ = split_qsf(read(f"quartus/{REVISIONS[build]}.qsf"))
+        params, soc, hdmi, body = split_qsf(read(f"quartus/{rev}.qsf"))
+        base_params, _, _, _ = split_qsf(read(f"quartus/{REVISIONS[build]}.qsf"))
         # the same build, or without the particle filter (PF_P 0: room for the processor; the strategy doesn't use it)
         check(params == base_params or params == dict(base_params, PF_P=0),
               f"quartus/{rev}.qsf sets {params}, {REVISIONS[build]} {base_params}")
@@ -156,6 +175,26 @@ def main():
                                                  r"location_assignment|instance_assignment -name (IO_STANDARD|"
                                                  r"ADV_NETLIST_OPT_ALLOWED))", l)]
         check(not others, f"quartus/{rev}.qsf: unexpected lines in the processor's block: {others}")
+        # the status screen's block: its macro and file, the HDMI transmitter's pins and I/O standards
+        if hdmi is None:
+            check(False, f"quartus/{rev}.qsf has no status screen block")
+            continue
+        hdmi = [l for l in hdmi if l and not l.startswith("#")]
+        files = {os.path.normpath(os.path.join("quartus", m.group(1))).replace(os.sep, "/")
+                 for m in (re.fullmatch(r"set_global_assignment -name VERILOG_FILE (\S+)", l) for l in hdmi) if m}
+        check(files == HDMI_FILES, f"quartus/{rev}.qsf: the status screen's sources {sorted(files)}")
+        check('set_global_assignment -name VERILOG_MACRO "WITH_HDMI=1"' in hdmi, f"quartus/{rev}.qsf: no WITH_HDMI macro")
+        pins = {m.group(2): m.group(1) for m in (re.fullmatch(r"set_location_assignment PIN_(\w+) -to (\S+)", l)
+                                                 for l in hdmi) if m}
+        check(pins == HDMI_PINS, f"quartus/{rev}.qsf: the HDMI pins differ from the C5G manual's: "
+              f"{sorted(set(pins.items()) ^ set(HDMI_PINS.items()))}")
+        std = {m.group(2): m.group(1) for m in (re.fullmatch(r'set_instance_assignment -name IO_STANDARD "([^"]+)" -to (\S+)', l)
+                                                for l in hdmi) if m}
+        check(std == HDMI_STD, f"quartus/{rev}.qsf: the HDMI pins' I/O standards differ from the C5G manual's: "
+              f"{sorted(set(std.items()) ^ set(HDMI_STD.items()))}")
+        others = [l for l in hdmi if not re.match(r"set_(global_assignment -name (VERILOG_FILE|VERILOG_MACRO)|"
+                                                  r"location_assignment|instance_assignment -name IO_STANDARD)", l)]
+        check(not others, f"quartus/{rev}.qsf: unexpected lines in the status screen's block: {others}")
 
     # defaults of the board wrapper = the Heston build
     top = read("rtl/top/c5g_top.v")
@@ -199,7 +238,7 @@ def main():
     print(f"Quartus project: 2 revisions, identical apart from their build parameters "
           f"({', '.join(f'{b}: {BUILDS[b]}' for b in REVISIONS)}); 2 more with the board's processor "
           f"({', '.join(SOC_REVISIONS.values())}), each its base revision plus the processor's {len(soc_rtl)} files "
-          f"and the SRAM's {len(SRAM_PINS)} pins")
+          f"and the SRAM's {len(SRAM_PINS)} pins, and the status screen's {len(HDMI_PINS)} pins")
     print(f"{len(rtl)} Verilog files under rtl/: {len(base_rtl - OPTIONAL)} in both revisions and in the Yosys estimate, "
           f"{len(base_rtl - BOARD_ONLY)} in the simulated top level, {len(soc_rtl)} the processor's; {n_inc} includes, "
           f"{len(hexes)} ROM images, all generated")

@@ -25,6 +25,8 @@ uint64_t io_clock_per_ms(void);
 void io_progress(uint32_t w);            /* the board's progress word; nothing here */
 void io_sync(void);                      /* a REC_SYNC has been read: the board tells the module ('Y'); nothing here */
 void io_again(void);                     /* a cycle is over: the board asks the module for the next one; nothing here */
+void io_screen(int at, const char *text, int n);   /* n characters into the board's status screen at 256 page +
+                                                      32 row + column (sw/lib/screen.c); nothing here */
 
 /* the records that wait go out as the processor passes by (sw/lib/outq.c); nothing in the other programs */
 #ifdef OUTQ

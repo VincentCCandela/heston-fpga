@@ -22,6 +22,9 @@
 // the computer's at 2 Mbaud (SW0 is not read), the ESP-01S the processor's at its 1 Mbaud (no rate converter); SW1
 // up still joins the USB socket to the module, for flashing it.  FWD_ONLY: the engine without the backward march
 // and the second density (lsv/rtl/lsv_engine.v), the room for the processor.
+//
+// HDMI (WITH_HDMI, revision lsv_soc_c5g): the status screen, the engine's state and CYCLES register
+// (rtl/top/hdmi_monitor.v).
 `default_nettype none
 module lsv_c5g_top #(
     parameter FWD_ONLY = 0
@@ -30,7 +33,11 @@ module lsv_c5g_top #(
     input  wire       CPU_RESET_n,
     input  wire       UART_RX,
     output wire       UART_TX,
+`ifdef WITH_HDMI
+    input  wire [4:0] SW,               // SW4..SW2 pick the status screen's page (rtl/top/hdmi_monitor.v)
+`else
     input  wire [1:0] SW,
+`endif
     input  wire [1:0] KEY,
     input  wire       ESP_RX,
     output wire       ESP_TX,
@@ -48,6 +55,17 @@ module lsv_c5g_top #(
     output wire        SRAM_WE_n,
     output wire        SRAM_LB_n,
     output wire        SRAM_UB_n
+`endif
+`ifdef WITH_HDMI
+    ,                                   // the board's HDMI transmitter, an ADV7513 (rtl/top/hdmi_monitor.v)
+    output wire        HDMI_TX_CLK,
+    output wire        HDMI_TX_DE,
+    output wire        HDMI_TX_HS,
+    output wire        HDMI_TX_VS,
+    output wire [23:0] HDMI_TX_D,
+    input  wire        HDMI_TX_INT,
+    inout  wire        I2C_SCL,
+    inout  wire        I2C_SDA
 `endif
 );
     localparam CLK_HZ   = 50000000;
@@ -95,6 +113,10 @@ module lsv_c5g_top #(
     assign rate_hold = 1'b0;
     assign rate_lost = 1'b0;
     wire [15:0] sram_dq_out;
+    wire        scr_we;                 // the status screen's: the program's bytes for its text, and what it counts
+    wire [10:0] scr_addr;
+    wire [7:0]  scr_data;
+    wire [4:0]  ev;
     wire        sram_dq_oe;
     assign SRAM_D = sram_dq_oe ? sram_dq_out : 16'bz;
 `else
@@ -105,15 +127,28 @@ module lsv_c5g_top #(
 `endif
 
     wire busy, rx_overflow, rx_activity;
+    wire [31:0] eng_cycles;
     lsv_top #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .SOC_BAUD(ESP_BAUD), .FWD_ONLY(FWD_ONLY)) u_top (
         .clk(clk), .rst(core_rst), .uart_rxd(core_rxd), .uart_txd(core_txd), .tx_hold(link_hold | rate_hold),
-        .busy(busy), .rx_overflow(rx_overflow), .rx_activity(rx_activity)
+        .busy(busy), .eng_cycles(eng_cycles), .rx_overflow(rx_overflow), .rx_activity(rx_activity)
 `ifdef WITH_SOC
         , .sram_addr(SRAM_A), .sram_dq_out(sram_dq_out), .sram_dq_oe(sram_dq_oe), .sram_dq_in(SRAM_D),
         .sram_ce_n(SRAM_CE_n), .sram_oe_n(SRAM_OE_n), .sram_we_n(SRAM_WE_n), .sram_lb_n(SRAM_LB_n),
-        .sram_ub_n(SRAM_UB_n), .esp_rxd(ESP_RX), .esp_txd(soc_esp_txd)
+        .sram_ub_n(SRAM_UB_n), .esp_rxd(ESP_RX), .esp_txd(soc_esp_txd),
+        .scr_we(scr_we), .scr_addr(scr_addr), .scr_data(scr_data), .ev(ev)
 `endif
         );
+
+`ifdef WITH_HDMI
+    // the status screen: the LSV engine; lean: page 0 and the strategy's pages only (the build has no logic to spare)
+    wire hdmi_pix;
+    assign HDMI_TX_D = {24{hdmi_pix}};
+    hdmi_monitor #(.LEAN(1), .N(1), .NAME0("LSV")) u_hdmi (
+        .clk(clk), .rst(rst), .busy({1'b0, busy}), .cycles({32'd0, eng_cycles}),
+        .sw(SW[4:2]), .ev(ev), .scr_we(scr_we), .scr_addr(scr_addr), .scr_data(scr_data),
+        .hdmi_clk(HDMI_TX_CLK), .hdmi_de(HDMI_TX_DE), .hdmi_hs(HDMI_TX_HS), .hdmi_vs(HDMI_TX_VS),
+        .hdmi_pix(hdmi_pix), .hdmi_int(HDMI_TX_INT), .i2c_scl(I2C_SCL), .i2c_sda(I2C_SDA));
+`endif
 
 `ifdef WITH_SOC
     assign LEDG = 8'd0;                         // the processor's build runs dark

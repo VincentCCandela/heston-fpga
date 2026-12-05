@@ -29,6 +29,8 @@ static uint32_t sim_dummy;
 #define SOC_ENG(a)       (sim_dummy)
 #define SOC_BUSY         (sim_dummy)
 #define SOC_PROGRESS     (sim_dummy)
+static volatile uint8_t sim_screen[2048];
+#define SOC_SCREEN       (sim_screen)
 static inline uint64_t soc_cycles(void) { return sim_cycles(); }
 static inline void soc_put(uint32_t w) { (void)w; }
 

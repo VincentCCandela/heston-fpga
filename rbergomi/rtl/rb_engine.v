@@ -50,7 +50,8 @@ module rb_engine #(
     output reg  [31:0]  bus_rdata,      // valid the cycle after bus_re
     output reg          bus_rvalid,
     output wire         busy,
-    output reg          done_pulse
+    output reg          done_pulse,
+    output wire [31:0]  cycle_count     // the CYCLES register, for the board's status screen
 );
     localparam CW    = `RB_CW;
     localparam LNSEG = `RB_LNSEG;
@@ -71,6 +72,7 @@ module rb_engine #(
     reg             r_anti = 1'b0, r_ki = 1'b0;
     reg  signed [`RB_RW-1:0] r_r1 = 0, r_r3 = 0;
     reg  [31:0]     cycles = 0;
+    assign cycle_count = cycles;
     reg             done_flag = 1'b0, f_sat = 1'b0, f_ovr = 1'b0, f_fsat = 1'b0, f_psat = 1'b0;
     reg             cmd_start = 1'b0;
 

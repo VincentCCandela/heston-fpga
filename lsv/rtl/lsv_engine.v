@@ -100,7 +100,8 @@ module lsv_engine #(
     output reg  [31:0]  bus_rdata,      // valid the cycle after bus_re
     output reg          bus_rvalid,
     output wire         busy,
-    output reg          done_pulse
+    output reg          done_pulse,
+    output wire [31:0]  cycle_count     // the CYCLES register, for the board's status screen
 );
     localparam DW = `LSV_DW, XW = `LSV_XW, RF = `LSV_RF;
     localparam [31:0] ID = FWD_ONLY ? 32'h4C535646 : 32'h4C535633;
@@ -127,6 +128,7 @@ module lsv_engine #(
     reg [31:0] r_nlo0 = 0, r_nlo1 = 0, r_nlo2 = 0, r_nlo3 = 0;
     reg [9:0]  r_nhi0 = 0, r_nhi1 = 0, r_nhi2 = 0, r_nhi3 = 0;
     reg [31:0] cycles = 0, steps = 0;
+    assign cycle_count = cycles;
     reg        f_done = 1'b0, f_sat = 1'b0, f_lev = 1'b0, f_psat = 1'b0;
     reg        cmd_start = 1'b0;
     initial begin bus_rvalid = 1'b0; done_pulse = 1'b0; end

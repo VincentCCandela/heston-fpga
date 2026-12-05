@@ -37,6 +37,7 @@ module rb_top #(
     output wire       uart_txd,
     input  wire       tx_hold,
     output wire       busy,
+    output wire [31:0] eng_cycles,      // the engine's CYCLES register, for the board's status screen
     output wire       rx_overflow,
     output wire       rx_activity
 `ifdef WITH_SOC
@@ -51,7 +52,13 @@ module rb_top #(
     output wire        sram_lb_n,
     output wire        sram_ub_n,
     input  wire        esp_rxd,
-    output wire        esp_txd
+    output wire        esp_txd,
+    // the status screen (rtl/top/hdmi_monitor.v): the program's bytes for its text, and what it counts
+    output wire        scr_we,
+    output wire [10:0] scr_addr,
+    output wire [7:0]  scr_data,
+    output wire [4:0]  ev               // one-clock pulses: {a byte out on the USB link, a byte in, a byte to
+                                        // the ESP-01S, a byte from it, an instruction fetched}
 `endif
 );
     localparam DIV = CLK_HZ / BAUD;
@@ -101,7 +108,9 @@ module rb_top #(
         .h_rdata(soc_rdata),
         .ram_req(ram_req), .ram_we(ram_we), .ram_addr(ram_addr), .ram_wdata(ram_wdata), .ram_wstrb(ram_wstrb),
         .ram_rdata(ram_rdata), .ram_ready(ram_ready),
-        .esp_rxd(esp_rxd), .esp_txd(esp_txd));
+        .esp_rxd(esp_rxd), .esp_txd(esp_txd),
+        .scr_we(scr_we), .scr_addr(scr_addr), .scr_data(scr_data), .ev(ev[2:0]));
+    assign ev[4:3] = {tx_valid & tx_ready, rx_valid};   // the USB link's bytes, out and in
     sram_ctrl u_sram (
         .clk(clk), .rst(rst), .req(ram_req), .we(ram_we), .addr(ram_addr), .wdata(ram_wdata), .wstrb(ram_wstrb),
         .rdata(ram_rdata), .ready(ram_ready),
@@ -122,7 +131,7 @@ module rb_top #(
     rb_engine #(.P(P), .NF(NF), .LNM(LNM)) u_eng (
         .clk(clk), .rst(rst),
         .bus_we(bus_we & sel_eng), .bus_re(bus_re & sel_eng), .bus_addr(bus_addr[14:0]), .bus_wdata(bus_wdata),
-        .bus_rdata(eng_rdata), .bus_rvalid(), .busy(busy), .done_pulse());
+        .bus_rdata(eng_rdata), .bus_rvalid(), .busy(busy), .done_pulse(), .cycle_count(eng_cycles));
 
     localparam [3:0] C_LNST = `RB_LNSTEP, C_LNSEG = `RB_LNSEG, C_LNB = `RB_LNB, C_LNM = LNM;
     localparam [7:0] C_NF = NF, C_P = P;

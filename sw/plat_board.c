@@ -94,3 +94,4 @@ void io_put_word(uint32_t w) { soc_put(w); }
 uint64_t io_clock(void) { return soc_cycles(); }
 uint64_t io_clock_per_ms(void) { return 50000u; }
 void io_progress(uint32_t w) { SOC_PROGRESS = w; }
+void io_screen(int at, const char *s, int n) { for (int i = 0; i < n; i++) SOC_SCREEN[at + i] = (uint8_t)s[i]; }

@@ -4,6 +4,7 @@
 #include "io.h"
 #include "mlib.h"
 #include "records.h"
+#include "screen.h"
 #include "tm.h"
 
 static strategy_t *S;
@@ -34,6 +35,7 @@ static void ob_pleg(const pleg_t *l) { ob_i32(l->side); ob_i32(l->id.day); ob_i3
 
 void cycle_emit(int type, const void *data, int len) {
     (void)len;
+    screen_record(type, data);               /* the status screen's pages (sw/lib/screen.c) */
     on = 0;
     switch (type) {
     case OUT_SAY: {
@@ -183,6 +185,7 @@ static void find_worst(void) {
    its book and candidates */
 static void process_symbol(strategy_t *s, st_price_fn price, void *pctx) {
     uint32_t ms[8] = {0};
+    screen_step(ch.sym, SCREEN_CARRY);
     uint64_t t0 = io_clock();
     chain_index(&ch);
     static dividend dv[DIV_MAX];
@@ -215,15 +218,18 @@ static void process_symbol(strategy_t *s, st_price_fn price, void *pctx) {
         if (s->cfg.min_days <= days && days <= s->cfg.max_days) want[nw++] = ch.exp[i];
     }
     for (int i = 0; i < nh; i++) for (int j = 0; j < ch.nexp; j++) if (ch.exp[j] == inc[i]) want[nw++] = inc[i];
+    screen_step(ch.sym, SCREEN_EUROPEAN);
     uint64_t t1 = io_clock();
     io_return();
     desk.nexp = select_expiries(&ch, 16, 15.0 / 1440.0, 400.0, 5, 6, want, nw, desk.exps);
     desk.rows = rows;
     desk.nrows = european_rows(&ch, &desk.cr, desk.exps, desk.nexp, 1.0, 45, 3, keep, nk, 50, rows, ROW_MAX);
     ms[1] = ms_since(t1);
+    screen_step(ch.sym, SCREEN_SURFACE);
     uint64_t t2 = io_clock();
     surface_fit(&desk.sf, rows, desk.nrows, desk.exps, desk.nexp);
     ms[2] = ms_since(t2);
+    screen_step(ch.sym, SCREEN_MODEL);
     uint64_t t3 = io_clock();
     int r = st_book(s, &ch, &desk, cur.stock, s->trading, held, nh, cur.close, cur.nclose, cur.eday, cur.nev, price,
                     pctx);
@@ -234,6 +240,7 @@ static void process_symbol(strategy_t *s, st_price_fn price, void *pctx) {
         ms[5] = b->seconds_ms;
         book_msg m = {b, ms};
         cycle_emit(OUT_BOOK, &m, sizeof m);
+        screen_step(ch.sym, SCREEN_TRADES);
         st_book_done(s);                                /* its orders, positions and entries now, on this chain */
     }
     if (ncloses < ST_SYMBOLS) {
@@ -274,6 +281,7 @@ int cycle_run(strategy_t *s, st_price_fn price, void *pctx) {
             memcpy(&close, b + 9, 8);
             is_open = b[0];
             st_cycle_begin(s, now, is_open, close);
+            screen_cycle(now, is_open);
             break;
         }
         case REC_CURVE: {
@@ -336,6 +344,7 @@ int cycle_run(strategy_t *s, st_price_fn price, void *pctx) {
             if (h.len != 44 || rd(ch.sym, 8) || rd(&cnow, 8) || rd(&spot, 8) || rd(&sb, 8) || rd(&sa, 8) || rd(&nq, 4))
                 return -1;
             ch.now = cnow; ch.spot = spot / 10000.0;
+            screen_step(ch.sym, SCREEN_READING);
             ch.stock_bid = sb ? sb / 10000.0 : M_NAN;
             ch.stock_ask = sa ? sa / 10000.0 : M_NAN;
             ch.q = quotes; ch.nq = 0;

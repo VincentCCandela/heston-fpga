@@ -43,6 +43,8 @@ module heston_top #(
     input  wire       tx_hold,
     output wire       pde_busy,
     output wire       pf_busy,
+    output wire [31:0] pde_cycles,      // the engines' CYCLES registers, for the board's status screen
+    output wire [31:0] pf_cycles,
     output wire       rx_overflow,
     output wire       rx_activity
 `ifdef WITH_SOC
@@ -57,7 +59,13 @@ module heston_top #(
     output wire        sram_lb_n,
     output wire        sram_ub_n,
     input  wire        esp_rxd,
-    output wire        esp_txd
+    output wire        esp_txd,
+    // the status screen (rtl/top/hdmi_monitor.v): the program's bytes for its text, and what it counts
+    output wire        scr_we,
+    output wire [10:0] scr_addr,
+    output wire [7:0]  scr_data,
+    output wire [4:0]  ev               // one-clock pulses: {a byte out on the USB link, a byte in, a byte to
+                                        // the ESP-01S, a byte from it, an instruction fetched}
 `endif
 );
     localparam DIV = CLK_HZ / BAUD;
@@ -108,7 +116,9 @@ module heston_top #(
         .h_rdata(soc_rdata),
         .ram_req(ram_req), .ram_we(ram_we), .ram_addr(ram_addr), .ram_wdata(ram_wdata), .ram_wstrb(ram_wstrb),
         .ram_rdata(ram_rdata), .ram_ready(ram_ready),
-        .esp_rxd(esp_rxd), .esp_txd(esp_txd));
+        .esp_rxd(esp_rxd), .esp_txd(esp_txd),
+        .scr_we(scr_we), .scr_addr(scr_addr), .scr_data(scr_data), .ev(ev[2:0]));
+    assign ev[4:3] = {tx_valid & tx_ready, rx_valid};   // the USB link's bytes, out and in
     sram_ctrl u_sram (
         .clk(clk), .rst(rst), .req(ram_req), .we(ram_we), .addr(ram_addr), .wdata(ram_wdata), .wstrb(ram_wstrb),
         .rdata(ram_rdata), .ready(ram_ready),
@@ -131,16 +141,17 @@ module heston_top #(
     pde_engine #(.JUMP_LNL(JUMP_LNL)) u_pde (
         .clk(clk), .rst(rst),
         .bus_we(bus_we & sel_pde), .bus_re(bus_re & sel_pde), .bus_addr(bus_addr), .bus_wdata(bus_wdata),
-        .bus_rdata(pde_rdata), .bus_rvalid(), .busy(pde_busy), .done_pulse());
+        .bus_rdata(pde_rdata), .bus_rvalid(), .busy(pde_busy), .done_pulse(), .cycle_count(pde_cycles));
 
     generate if (PF_P > 0) begin : g_pf
         pf_engine #(.P(PF_P), .LNP(PF_LNP), .LNM(PF_LNM), .LNB(PF_LNB), .JUMPS(PF_JUMPS)) u_pf (
             .clk(clk), .rst(rst),
             .bus_we(bus_we & sel_pf), .bus_re(bus_re & sel_pf), .bus_addr(bus_addr[13:0]), .bus_wdata(bus_wdata),
-            .bus_rdata(pf_rdata), .bus_rvalid(), .busy(pf_busy), .done_pulse());
+            .bus_rdata(pf_rdata), .bus_rvalid(), .busy(pf_busy), .done_pulse(), .cycle_count(pf_cycles));
     end else begin : g_no_pf
-        assign pf_rdata = 32'd0;
-        assign pf_busy  = 1'b0;
+        assign pf_rdata  = 32'd0;
+        assign pf_busy   = 1'b0;
+        assign pf_cycles = 32'd0;
     end endgenerate
 
     reg [1:0]  rsel;

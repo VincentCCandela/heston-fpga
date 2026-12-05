@@ -30,3 +30,4 @@ uint64_t io_clock_per_ms(void) { return 1000000u; }
 void io_progress(uint32_t w) { (void)w; }
 void io_sync(void) { }
 void io_again(void) { }
+void io_screen(int at, const char *s, int n) { (void)at; (void)s; (void)n; }

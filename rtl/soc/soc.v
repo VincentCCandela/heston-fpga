@@ -15,6 +15,8 @@
 //                                +12 the orders ring's write pointer (the processor advances it);
 //                                +16 the orders ring's read pointer (the host's); +20 progress (any word, the
 //                                host sees it); +24 the build's ID; 0x3000_1000 + 4 i: the orders ring, word i
+//   0x5000_0000 .. 0x5000_07FF   the status screen's text (rtl/top/hdmi_monitor.v): a byte at 256 page + 32 row +
+//                                column (byte stores; write only, reads give 0)
 //
 // The host's window (bus addresses, the USB interpreter's 'W' and 'R'):
 //   0x8000  control: bit 0 runs the processor (0 holds it in reset; the loader works only then; a start
@@ -66,7 +68,12 @@ module soc #(
     input  wire        ram_ready,
     // the ESP-01S's UART
     input  wire        esp_rxd,
-    output wire        esp_txd
+    output wire        esp_txd,
+    // the status screen (rtl/top/hdmi_monitor.v): the program's bytes for its text, and what it counts
+    output reg         scr_we,
+    output reg  [10:0] scr_addr,
+    output reg  [7:0]  scr_data,
+    output wire [2:0]  ev                // one-clock pulses: {a byte to the ESP-01S, a byte from it, an instruction fetched}
 );
     localparam DIV = CLK_HZ / BAUD;
 
@@ -146,6 +153,7 @@ module soc #(
         .dout(u_fifo_q), .empty(u_fifo_empty), .full(), .overflow(u_fifo_ovf), .level(u_level));
     uart_tx #(.DIV(DIV)) u_tx (.clk(clk), .rst(rst), .data(u_tx_byte), .valid(u_tx_valid), .ready(u_tx_ready),
                               .txd(esp_txd));
+    assign ev = {u_tx_valid, u_rx_valid, mem_valid & mem_instr & mem_ready};
 
     // ---- system registers ----------------------------------------------------------------------------------
     reg [63:0] cycles;
@@ -168,6 +176,7 @@ module soc #(
     end
 
     // ---- the processor's other accesses ----------------------------------------------------------------
+    wire [1:0] scr_lane = mem_wstrb[0] ? 2'd0 : mem_wstrb[1] ? 2'd1 : mem_wstrb[2] ? 2'd2 : 2'd3;
     localparam [2:0] M_IDLE = 3'd0, M_ENG = 3'd2, M_ENGR = 3'd3, M_DONE = 3'd4;
     reg [2:0] mstate;
     // the loader owns the SRAM while the processor is stopped and the cache has nothing left for the SRAM
@@ -183,6 +192,7 @@ module soc #(
         eng_we     <= 1'b0;
         eng_re     <= 1'b0;
         ring_we    <= 1'b0;
+        scr_we     <= 1'b0;
         if (rst || !cpu_resetn) begin
             mstate  <= M_IDLE;
             if (rst) begin
@@ -246,6 +256,14 @@ module soc #(
                     endcase
                     mem_ready_r <= 1'b1;
                     mstate    <= M_DONE;
+                end
+                4'h5: begin                     // the status screen's text: the byte of the lowest lane written
+                    scr_we      <= |mem_wstrb;
+                    scr_addr    <= {mem_addr[10:2], scr_lane};
+                    scr_data    <= mem_wdata[{scr_lane, 3'b000} +: 8];
+                    mem_rdata_r <= 32'd0;
+                    mem_ready_r <= 1'b1;
+                    mstate      <= M_DONE;
                 end
                 default: begin mem_rdata_r <= 32'd0; mem_ready_r <= 1'b1; mstate <= M_DONE; end
                 endcase

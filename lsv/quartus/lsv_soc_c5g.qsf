@@ -6,7 +6,7 @@
 # ---------------------------------------------------------------------------
 set_parameter -name FWD_ONLY 1
 # the fitter's seed: 2 gives 0.47 ns of setup slack and 0.07 ns of hold, 1 gives 0.43 and 0.02, 3 misses by 0.27
-set_global_assignment -name SEED 2
+set_global_assignment -name SEED 4
 # ---------------------------------------------------------------------------
 # LSV engine (the desk surface's marks by a local-stochastic-volatility march),
 # Terasic Cyclone V GX Starter Kit (C5G).  Revision lsv_c5g
@@ -267,5 +267,80 @@ set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to SRAM_WE_n
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to SRAM_LB_n
 set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to SRAM_UB_n
 # <<< soc
+
+# >>> hdmi: the status screen on the HDMI port (rtl/top/hdmi_monitor.v): the ADV7513 transmitter and its I2C
+# bus (shared with the audio codec and the Si5338), from the C5G User Manual, Table 3-13; and SW4..SW2, the page
+# (Table 3-3)
+set_global_assignment -name VERILOG_MACRO "WITH_HDMI=1"
+set_global_assignment -name VERILOG_FILE ../../rtl/top/hdmi_monitor.v
+set_location_assignment PIN_V23 -to HDMI_TX_D[0]
+set_location_assignment PIN_AA26 -to HDMI_TX_D[1]
+set_location_assignment PIN_W25 -to HDMI_TX_D[2]
+set_location_assignment PIN_W26 -to HDMI_TX_D[3]
+set_location_assignment PIN_V24 -to HDMI_TX_D[4]
+set_location_assignment PIN_V25 -to HDMI_TX_D[5]
+set_location_assignment PIN_U24 -to HDMI_TX_D[6]
+set_location_assignment PIN_T23 -to HDMI_TX_D[7]
+set_location_assignment PIN_T24 -to HDMI_TX_D[8]
+set_location_assignment PIN_T26 -to HDMI_TX_D[9]
+set_location_assignment PIN_R23 -to HDMI_TX_D[10]
+set_location_assignment PIN_R25 -to HDMI_TX_D[11]
+set_location_assignment PIN_P22 -to HDMI_TX_D[12]
+set_location_assignment PIN_P23 -to HDMI_TX_D[13]
+set_location_assignment PIN_N25 -to HDMI_TX_D[14]
+set_location_assignment PIN_P26 -to HDMI_TX_D[15]
+set_location_assignment PIN_P21 -to HDMI_TX_D[16]
+set_location_assignment PIN_R24 -to HDMI_TX_D[17]
+set_location_assignment PIN_R26 -to HDMI_TX_D[18]
+set_location_assignment PIN_AB26 -to HDMI_TX_D[19]
+set_location_assignment PIN_AA24 -to HDMI_TX_D[20]
+set_location_assignment PIN_AB25 -to HDMI_TX_D[21]
+set_location_assignment PIN_AC25 -to HDMI_TX_D[22]
+set_location_assignment PIN_AD25 -to HDMI_TX_D[23]
+set_location_assignment PIN_Y25 -to HDMI_TX_CLK
+set_location_assignment PIN_Y26 -to HDMI_TX_DE
+set_location_assignment PIN_U26 -to HDMI_TX_HS
+set_location_assignment PIN_U25 -to HDMI_TX_VS
+set_location_assignment PIN_T12 -to HDMI_TX_INT
+set_location_assignment PIN_B7 -to I2C_SCL
+set_location_assignment PIN_G11 -to I2C_SDA
+set_location_assignment PIN_AD13 -to SW[2]
+set_location_assignment PIN_AC8 -to SW[3]
+set_location_assignment PIN_W11 -to SW[4]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[4]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[5]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[6]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[7]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[8]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[9]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[10]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[11]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[12]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[13]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[14]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[15]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[16]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[17]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[18]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[19]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[20]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[21]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[22]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_D[23]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_CLK
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_DE
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_HS
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to HDMI_TX_VS
+set_instance_assignment -name IO_STANDARD "1.2 V" -to HDMI_TX_INT
+set_instance_assignment -name IO_STANDARD "2.5 V" -to I2C_SCL
+set_instance_assignment -name IO_STANDARD "2.5 V" -to I2C_SDA
+set_instance_assignment -name IO_STANDARD "1.2 V" -to SW[2]
+set_instance_assignment -name IO_STANDARD "1.2 V" -to SW[3]
+set_instance_assignment -name IO_STANDARD "1.2 V" -to SW[4]
+# <<< hdmi
 
 set_global_assignment -name LAST_QUARTUS_VERSION "24.1std.0 Lite Edition"

@@ -43,3 +43,12 @@ if {[get_collection_size [get_registers -nowarn {*u_fpu|r_r[*]}]] > 0} {
     set_multicycle_path -setup -end -from $fpu_from -to $fpu_to 4
     set_multicycle_path -hold -end -from $fpu_from -to $fpu_to 3
 }
+
+# The status screen on the HDMI port (rtl/top/hdmi_monitor.v; only the revisions with WITH_HDMI have these pins).
+# The pixel clock leaves a register and the data, DE and syncs leave registers as it falls, so the transmitter, which
+# takes them as it rises, has 20 ns before and after by construction; the interrupt is synchronised and the I2C bus
+# runs at about 7.9 kHz.  So the paths to and from these pins are not timed.
+if {[get_collection_size [get_ports -nowarn {HDMI_TX_CLK}]] > 0} {
+    set_false_path -to [get_ports {HDMI_TX_CLK HDMI_TX_DE HDMI_TX_HS HDMI_TX_VS HDMI_TX_D[*] I2C_SCL I2C_SDA}]
+    set_false_path -from [get_ports {HDMI_TX_INT I2C_SDA}]
+}
