@@ -169,6 +169,8 @@ static void path_of(char *dst, size_t cap, const char *url)       /* the path on
     snprintf(dst, cap, "%.*s", q ? (int)(q - url) : (int)strlen(url), url);
 }
 
+static int last_status;                         /* the last response's HTTP status (0: none) */
+
 /* 0: the whole of a response has gone to feed; -1 no connection, a status other than 200, or the response cut off;
  * -2 malformed; -3 the link to the processor is lost */
 static int get(const char *url, int alpaca, feed_fn feed, void *rd)
@@ -191,6 +193,7 @@ static int get(const char *url, int alpaca, feed_fn feed, void *rd)
                       30000, feed, rd, &status, &stopped);
 #endif
     tls_mem_release();
+    last_status = e == HTTPS_OK ? status : 0;
     int r = e == HTTPS_OK && status == 200 ? 0 : e == HTTPS_STOPPED ? (stopped == -1 ? -2 : -3) : e == HTTPS_BAD ? -2 : -1;
     if (r) {
         char what[80];
@@ -700,6 +703,22 @@ static void fmt_utc(char *dst, size_t cap, int64_t t)
     snprintf(dst, cap, "%s %02d:%02d UTC", d, s / 3600, s / 60 % 60);
 }
 
+#ifndef HFT_BTC
+/* Alpaca refused the keys (the clock: HTTP 401 or 403), or the settings have none: nothing more is asked of it.  The
+ * Wi-Fi side leaves the network for the setup network, where new keys are saved; that restarts the module. */
+static void keys_refused(int status)
+{
+    g_fetch.keys_refused = status;
+    if (status > 0) {
+        ESP_LOGW(TAG, "Alpaca refused the keys (HTTP %d): new ones on the setup network", status);
+        doing("Alpaca refused the keys (HTTP %d): new ones on HFT-C5G-SETUP's page", status);
+    } else {
+        doing("no Alpaca keys saved: they go on HFT-C5G-SETUP's page");
+    }
+    wifi_keys_refused();
+}
+#endif
+
 static void fetch_task(void *arg)
 {
     (void)arg;
@@ -733,6 +752,14 @@ static void fetch_task(void *arg)
         if (get(TRADING "/v2/clock", 1, (feed_fn)clock_rd_feed, &clk) || !clk.now) {
 #endif
             g_fetch.clock_ok = 0;
+#ifndef HFT_BTC
+            if (last_status == 401 || last_status == 403) {
+                keys_refused(last_status);
+                for (;;) {
+                    wait_counts(pdMS_TO_TICKS(60000));              /* until new keys restart the module */
+                }
+            }
+#endif
             next = ms_now() + 60000;
             doing("the clock could not be read: again in a minute");
             if (++clock_fails >= CLOCK_FAILS_MAX) {                 /* memory in pieces, sockets gone: start afresh */
@@ -789,11 +816,14 @@ static void fetch_task(void *arg)
         force = false;
         uint32_t c0 = ms_now();
         g_fetch.last_start = clk.now;
+        g_fetch.start_ms = c0;
+        g_fetch.under_way = 1;
         starts_seen = K.starts;
         ESP_LOGI(TAG, "a cycle%s, the market %s", forced ? " (asked for)" : "", clk.is_open ? "open" : "closed");
         int r = run_cycle(&clk);
         uint32_t secs = (ms_now() - c0) / 1000;
         g_fetch.last_end = clk.now + secs;
+        g_fetch.under_way = 0;
         if (r) {
             g_fetch.cut++;
             ESP_LOGW(TAG, "the cycle was cut off after %u s (%s)", (unsigned)secs,
@@ -839,7 +869,10 @@ void fetch_status(char *b, size_t cap, int *np)
         OUT("market    the clock not read yet\n");
     }
     OUT("cycles    %u sent, %u cut off", (unsigned)g_fetch.cycles, (unsigned)g_fetch.cut);
-    if (g_fetch.last_start) {
+    if (g_fetch.under_way) {                                        /* (its end not known yet) */
+        fmt_utc(t0, sizeof t0, g_fetch.last_start);
+        OUT("; one under way since %s, %u s so far", t0, (unsigned)((ms_now() - g_fetch.start_ms) / 1000));
+    } else if (g_fetch.last_start) {
         fmt_utc(t0, sizeof t0, g_fetch.last_start);
         OUT("; the last began %s and took %d s", t0, (int)(g_fetch.last_end - g_fetch.last_start));
     }
@@ -871,6 +904,9 @@ void fetch_start(const struct hft_config *cfg)
     if (!S.apca_key[0] || !S.apca_secret[0] || !S.nsym) {
         ESP_LOGW(TAG, "fetch=1 needs apca_key, apca_secret and symbols in the settings: not fetching");
         doing("not fetching: the settings lack the keys or the symbols");
+        if (S.nsym && (!S.apca_key[0] || !S.apca_secret[0])) {
+            keys_refused(-1);                                       /* the keys can be given on the setup page */
+        }
         return;
     }
 #endif

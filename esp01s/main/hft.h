@@ -86,6 +86,9 @@ struct fetch_state {
     uint32_t cycles, cut, errors, bytes;        /* cycles sent, cut off, requests that failed, bytes to the board */
     uint32_t requests;                          /* HTTPS requests made */
     int64_t  last_start, last_end;              /* the last cycle's moment and end (UTC seconds) */
+    volatile int under_way;                     /* a cycle under way: last_start is its, last_end the one before's */
+    uint32_t start_ms;                          /* ms_now() when it began */
+    int      keys_refused;                      /* Alpaca refused the keys: its HTTP status; -1 none saved; 0 fine */
     int64_t  clock_at, next_open, next_close;   /* Alpaca's clock, as last read */
     int      is_open, clock_ok;
     char     doing[72];                         /* what the fetcher is doing now */
@@ -108,9 +111,49 @@ struct tls_mem_stats {
 extern struct tls_mem_stats g_tls;
 
 /* ---- main.c ---------------------------------------------------------------------------------- */
-enum wifi_state { WIFI_NO_CONFIG, WIFI_JOINING, WIFI_REFUSED, WIFI_UP };
+extern char g_host[32];
+extern uint16_t g_port;
+extern bool g_fetching;                         /* fetch=1: the board's fetcher */
+uint32_t ms_now(void);
+
+/* ---- wifi.c: joining a saved network, or the module's own setup network -------------------------- */
+enum wifi_state { WIFI_NO_CONFIG, WIFI_JOINING, WIFI_REFUSED, WIFI_UP, WIFI_SETUP };
 extern volatile enum wifi_state g_wifi;
 extern volatile uint8_t g_wifi_reason;          /* the last disconnect's reason code */
-extern char g_ssid[33], g_host[32];
-extern uint16_t g_port;
-uint32_t ms_now(void);
+extern char g_ssid[33];                         /* the network joined, or being tried */
+#define SETUP_SSID "HFT-C5G-SETUP"
+#ifndef SETUP_IP                                /* (esp01s/test/test_wifi.c: 127.0.0.1) */
+#define SETUP_IP   "192.168.4.1"
+#endif
+#define WIFI_SEEN_MAX 10
+struct wifi_seen {                              /* a network in range at the last look */
+    char    ssid[33];
+    int8_t  rssi;
+    uint8_t login, open;                        /* WPA2-Enterprise; no password */
+};
+extern struct wifi_seen g_seen[WIFI_SEEN_MAX];
+extern volatile int g_nseen;
+#define WIFI_FAILS 4
+struct wifi_fail {                              /* a saved network's last failed try */
+    char     ssid[33];
+    uint8_t  reason, login;
+    uint32_t at_ms;                             /* ms_now() then; 0: an empty entry */
+};
+extern struct wifi_fail g_fails[WIFI_FAILS];
+extern volatile int g_ap_clients;               /* on the setup network */
+struct hft_net;
+void wifi_start(void);                          /* the driver, and the task that joins */
+const char *wifi_reason_text(uint8_t reason, bool login);
+void wifi_setup_password(char out[64]);
+int  wifi_saved(char names[][33], uint8_t login[]);  /* the saved networks' names (up to HFT_NETS) */
+int  wifi_save(const struct hft_net *net, const char *forget, const char **why);  /* save one, or forget one */
+void wifi_rejoin(void);                         /* the setup network closed (in 3 s) and the saved networks tried */
+void wifi_keys_refused(void);                   /* the fetcher: Alpaca refused the keys (or there are none): the
+                                                   network left for the setup network, open until new keys are saved */
+bool wifi_keys_wanted(void);                    /* so: the setup page asks for them */
+int  wifi_keys_hint(char out[16]);              /* the saved key ID as PK...ABCD: 1; none saved: 0; -1 the settings
+                                                   cannot be read just now (no memory) */
+int  wifi_save_keys(const char *key, const char *secret, const char **why);
+void wifi_restart_soon(void);                   /* a restart in 3 s, once the page's answer has gone */
+bool wifi_setup_open(void);
+bool wifi_on_setup(int sock);                   /* this connection came in on the setup network */

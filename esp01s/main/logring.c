@@ -6,6 +6,7 @@
  * a client is connected waits in the ring and goes out after it has left,
  * as far as the ring still holds it.
  */
+#include <stdio.h>
 #include <string.h>
 
 #include "hft.h"
@@ -68,9 +69,28 @@ static int log_putchar(int c)
     return c;
 }
 
+/* printf and puts from anywhere (the SDK's WPA2-Enterprise code has a few left in): into the ring too, never straight
+ * onto UART0, the line to the FPGA */
+static _READ_WRITE_RETURN_TYPE std_write(struct _reent *r, void *cookie, const char *buf, _READ_WRITE_BUFSIZE_TYPE n)
+{
+    (void)r;
+    (void)cookie;
+    for (_READ_WRITE_BUFSIZE_TYPE i = 0; i < n; i++) {
+        log_putchar((unsigned char)buf[i]);
+    }
+    return n;
+}
+
 void logring_init(void)
 {
     esp_log_set_putchar(log_putchar);
+    FILE *f[2] = {_GLOBAL_REENT->_stdout, _GLOBAL_REENT->_stderr};  /* every task's stdout and stderr are these */
+    for (int i = 0; i < 2; i++) {
+        if (f[i] != NULL) {
+            fflush(f[i]);
+            f[i]->_write = std_write;
+        }
+    }
 }
 
 size_t logring_copy(char *dst, size_t cap)

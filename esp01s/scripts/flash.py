@@ -96,15 +96,25 @@ def build_feed(build: str) -> str:
     return "stocks"
 
 
-def settings_image(ssid: str, psk: str, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, fetch=None) -> bytes:
+def settings_image(ssid: str, psk: str, host: str = DEFAULT_HOST, port: int = DEFAULT_PORT, fetch=None,
+                   user: str | None = None, anon: str | None = None, nocheck: bool = False) -> bytes:
     """The settings partition (esp01s/main/config.h); raises ValueError for
     values the module would refuse.  fetch: (symbols, minutes, key, secret) for the board's fetcher; the bitcoin
-    firmware reads only fetch=1, so its symbols may be empty and its key and secret None (nothing written)."""
+    firmware reads only fetch=1, so its symbols may be empty and its key and secret None (nothing written).
+    user: a WPA2-Enterprise network's login (eduroam: yourname@bu.edu), psk then its password; anon its outer
+    identity; nocheck: the login server's certificate not checked (main/wifi.c)."""
     s = ssid.encode("utf-8")
+    printable = lambda v: all(32 <= ord(c) < 127 for c in v)    # noqa: E731
     if not 1 <= len(s) <= 32 or b"\n" in s or b"\0" in s:
         raise ValueError("the network name must be 1 to 32 bytes, without a newline")
-    if psk and not (8 <= len(psk) <= 63 and all(32 <= ord(c) < 127 for c in psk)) \
-            and not re.fullmatch(r"[0-9a-fA-F]{64}", psk):
+    if user:
+        if not (len(user) <= 64 and printable(user)) or (anon and not (len(anon) <= 64 and printable(anon))):
+            raise ValueError("the login (and the outer identity) must be 1 to 64 printable ASCII characters")
+        if not (1 <= len(psk) <= 96 and printable(psk)):
+            raise ValueError("the login's password must be 1 to 96 printable ASCII characters")
+    elif anon or nocheck:
+        raise ValueError("--anon and --no-cert-check go with --user (a network with a login)")
+    elif psk and not (8 <= len(psk) <= 63 and printable(psk)) and not re.fullmatch(r"[0-9a-fA-F]{64}", psk):
         raise ValueError("a Wi-Fi password is 8 to 63 printable ASCII characters (or the 64-hex-digit key); "
                          "leave it empty for an open network")
     if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,29}[a-z0-9])?", host):
@@ -128,7 +138,11 @@ def settings_image(ssid: str, psk: str, host: str = DEFAULT_HOST, port: int = DE
             extra += b"symbols=" + ",".join(syms).encode() + b"\n"
         if key is not None:
             extra += b"apca_key=" + key.encode() + b"\napca_secret=" + secret.encode() + b"\n"
-    text = b"HFTCFG 1\nssid=" + s + b"\npsk=" + psk.encode("ascii") + b"\nhost=" + host.encode() \
+    login = b""
+    if user:
+        login = b"user=" + user.encode() + b"\n" + (b"anon=" + anon.encode() + b"\n" if anon else b"") \
+            + (b"nocheck=1\n" if nocheck else b"")
+    text = b"HFTCFG 1\nssid=" + s + b"\npsk=" + psk.encode("ascii") + b"\n" + login + b"host=" + host.encode() \
         + b"\nport=" + str(port).encode() + b"\n" + extra + b"end\n\0"
     return text + b"\xff" * (SETTINGS_SIZE - len(text))
 
@@ -212,6 +226,12 @@ def main():
     ap.add_argument("--ssid", help="the Wi-Fi network (2.4 GHz; the ESP8266 has no 5 GHz)")
     ap.add_argument("--password", help="its password (default: $HFT_WIFI_PASSWORD, or asked for)")
     ap.add_argument("--open-network", action="store_true", help="the network has no password")
+    ap.add_argument("--user", help="a network with a login (WPA2-Enterprise, e.g. eduroam): the login, e.g. "
+                    "yourname@bu.edu; the password is then the login's.  More networks can be added on the module's "
+                    "setup page (esp01s/README.md); --ssid replaces those saved there")
+    ap.add_argument("--anon", help="with --user: the outer identity, if the network wants one (default the login)")
+    ap.add_argument("--no-cert-check", action="store_true", help="with --user: do not check the login server's "
+                    "certificate (by default checked against the USERTrust roots, esp01s/main/eap_roots.h)")
     ap.add_argument("--host", default=DEFAULT_HOST, help=f"the module's name: <name>.local (default {DEFAULT_HOST})")
     ap.add_argument("--link-port", type=int, default=DEFAULT_PORT, help=f"TCP port of the link (default {DEFAULT_PORT})")
     ap.add_argument("--fetch", metavar="SYMBOLS", nargs="?", const="",
@@ -250,7 +270,8 @@ def main():
             else:
                 psk = args.password if args.password is not None else os.environ.get("HFT_WIFI_PASSWORD")
                 if psk is None:
-                    psk = "" if args.dry_run else getpass.getpass(f"password of {args.ssid!r} (not shown): ")
+                    who = f" for {args.user}" if args.user else ""
+                    psk = "" if args.dry_run else getpass.getpass(f"password of {args.ssid!r}{who} (not shown): ")
             fetch = None
             feed = build_feed(args.build)
             if args.fetch is not None:
@@ -264,7 +285,8 @@ def main():
                 key, secret = keys if keys else (None, None)
                 fetch = (syms, args.every, key, secret)
             try:
-                img = settings_image(args.ssid, psk, args.host, args.link_port, fetch)
+                img = settings_image(args.ssid, psk if psk or not args.dry_run or not args.user else "x", args.host,
+                                     args.link_port, fetch, args.user, args.anon, args.no_cert_check)
             except ValueError as e:
                 sys.exit(f"settings: {e}")
             off, size = parts["hftcfg"]
@@ -272,7 +294,8 @@ def main():
             temps.append(tmp)
             with os.fdopen(fd, "wb") as f:
                 f.write(img)
-            what = f"settings: network {args.ssid!r}, name {args.host}, port {args.link_port}"
+            what = f"settings: network {args.ssid!r}" + (f" (login {args.user})" if args.user else "") \
+                + f", name {args.host}, port {args.link_port}"
             if fetch and feed == "btc":
                 what += ("; fetching BTC from Deribit (no Alpaca keys needed"
                          + ("; the ones found written too, for the stock firmware, not shown" if fetch[2] else "") + ")")

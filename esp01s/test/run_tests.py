@@ -49,6 +49,8 @@ def main():
         if not out.startswith("OK"):
             return ("ERR", out[4:])
         fields = dict(kv.split("=", 1) for kv in out.split()[1:])
+        parse.fields = {k: (v if k in ("host", "port", "nets", "nocheck") else bytes.fromhex(v).decode("utf-8"))
+                        for k, v in fields.items()}
         return ("OK", bytes.fromhex(fields["ssid"]).decode("utf-8"), bytes.fromhex(fields["psk"]).decode("ascii"),
                 fields["host"], int(fields["port"]))
 
@@ -71,6 +73,22 @@ def main():
     check("the bitcoin fetcher's settings (fetch=1, no symbols or keys) are accepted",
           got == ("OK", "net", "password1", "hft-c5g", 8266), f"{got}")
 
+    # 1c. a network with a login (WPA2-Enterprise: eduroam), as flash.py --user writes it
+    got = parse(settings_image("eduroam", "pass word=1", user="me@bu.edu", anon="anonymous@bu.edu", nocheck=True))
+    f = getattr(parse, "fields", {})
+    check("a network with a login (eduroam) written by flash.py is read back exactly",
+          got[0] == "OK" and f.get("ssid") == "eduroam" and f.get("psk") == "pass word=1" and f.get("user") ==
+          "me@bu.edu" and f.get("anon") == "anonymous@bu.edu" and f.get("nocheck") == "1", f"{got[0]} {f}")
+
+    # 1d. several networks, as the setup page saves them (ssid=, ssid1= .. ssid3=): in order, a gap closed
+    got = parse(raw(b"HFTCFG 1\nssid=home\npsk=password1\nssid2=eduroam\nuser2=me@bu.edu\npsk2=x\nssid3=open net\n"
+                    b"setup_psk=mysetup99\nend\n\0"))
+    f = getattr(parse, "fields", {})
+    check("several networks and the setup network's password are read, in order", got[0] == "OK" and
+          f.get("nets") == "3" and f.get("ssid1") == "eduroam" and f.get("ssid2") == "open net" and
+          f.get("setup_psk") == "mysetup99", f"{got[0]} nets {f.get('nets')}: {f.get('ssid')}, {f.get('ssid1')}, "
+          f"{f.get('ssid2')}")
+
     # 2. partitions the module must refuse, each with its own reason
     good = b"HFTCFG 1\nssid=net\npsk=password1\nhost=hft-c5g\nport=8266\nend\n\0"
     bad = {
@@ -90,6 +108,13 @@ def main():
         "port 0": (raw(b"HFTCFG 1\nssid=net\nport=0\nend\n\0"), "port"),
         "port 65536": (raw(b"HFTCFG 1\nssid=net\nport=65536\nend\n\0"), "port"),
         "port with a letter": (raw(b"HFTCFG 1\nssid=net\nport=82a6\nend\n\0"), "port"),
+        "anon without a login": (raw(b"HFTCFG 1\nssid=net\npsk=password1\nanon=x@bu.edu\nend\n\0"), "anon"),
+        "a password without its network": (raw(b"HFTCFG 1\nssid=net\npsk=password1\npsk2=password2\nend\n\0"),
+                                           "with no ssid"),
+        "a login without a password": (raw(b"HFTCFG 1\nssid=net\nuser=me@bu.edu\nend\n\0"), "with user"),
+        "a login's 97-character password": (raw(b"HFTCFG 1\nssid=net\nuser=me@bu.edu\npsk=" + b"p" * 97 +
+                                                b"\nend\n\0"), "psk"),
+        "a short setup password": (raw(b"HFTCFG 1\nssid=net\nsetup_psk=short\nend\n\0"), "setup_psk"),
     }
     msgs = {}
     ok = parse(raw(good))[0] == "OK"
@@ -107,16 +132,20 @@ def main():
 
     # 4. flash.py refuses what the module would refuse, before anything is written
     refused = []
-    for args in (("a\nb", "password1"), ("net", "short"), ("net", "pässword1"), ("", "password1"),
-                 ("net", "password1", "Bad_Name"), ("net", "password1", "hft", 80), ("x" * 33, "password1")):
+    for args, kw in ((("a\nb", "password1"), {}), (("net", "short"), {}), (("net", "pässword1"), {}),
+                     (("", "password1"), {}), (("net", "password1", "Bad_Name"), {}),
+                     (("net", "password1", "hft", 80), {}), (("x" * 33, "password1"), {}),
+                     (("eduroam", ""), {"user": "me@bu.edu"}), (("eduroam", "p" * 97), {"user": "me@bu.edu"}),
+                     (("net", "password1"), {"anon": "x@bu.edu"}), (("net", "password1"), {"nocheck": True})):
         try:
-            settings_image(*args)
+            settings_image(*args, **kw)
             refused.append(False)
         except ValueError:
             refused.append(True)
     check("flash.py refuses bad settings before writing anything", all(refused),
           f"{sum(refused)} of {len(refused)}: a newline, short or non-ASCII password, empty or long network, "
-          "bad name, port 80")
+          "bad name, port 80, a login without a password or with a 97-character one, --anon or --no-cert-check "
+          "without a login")
 
     # the processor's counts (main/credit.c) against the processor's own code (sw/plat_board.c), simulated
     exe = os.path.join(work, "test_credit")
@@ -142,11 +171,12 @@ def main():
     subprocess.run(["gcc", "-O2", "-Wall", "-Wno-unused-function", "-Werror", "-I", os.path.join(HERE, "stub"), "-o", exe,
                     os.path.join(HERE, "test_schedule.c")]
                    + [os.path.join(ESP01S, "main", f) for f in ("feeds.c", "jstream.c", "recenc.c", "credit.c")], check=True)
-    for arg in ([], ["wrap"], ["again"]):
+    for arg in ([], ["wrap"], ["again"], ["keys"]):
         r = subprocess.run([exe] + arg, capture_output=True, text=True, timeout=300)
         bad = [line for line in r.stdout.splitlines() if line.startswith("[FAIL")]
         what = {"": "through six days", "wrap": "through six days, the millisecond clock wrapping",
-                "again": "with the board asking for the next cycle at each one's end"}[arg[0] if arg else ""]
+                "again": "with the board asking for the next cycle at each one's end",
+                "keys": "with Alpaca refusing the keys from 10:30"}[arg[0] if arg else ""]
         check("the schedule " + what, r.returncode == 0,
               "; ".join(bad) or (r.stdout.splitlines() or [""])[-2])
 

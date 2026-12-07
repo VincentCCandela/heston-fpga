@@ -65,6 +65,7 @@ volatile enum wifi_state g_wifi = WIFI_UP;
 volatile uint8_t g_wifi_reason;
 char g_ssid[33], g_host[32];
 uint16_t g_port;
+void wifi_keys_refused(void) { fprintf(stderr, "sim_fetch: Alpaca refused the keys: the module would open its setup network\n"); exit(3); }
 #ifndef SIM_SDK
 struct tls_mem_stats g_tls;
 void tls_mem_init(void) { }

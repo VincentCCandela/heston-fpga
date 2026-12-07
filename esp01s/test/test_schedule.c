@@ -37,6 +37,10 @@ uint32_t ms_now(void) { return MS0 + (uint32_t)vt; }
 TaskHandle_t xTaskGetCurrentTaskHandle(void) { return NULL; }
 static unsigned restarts;
 void esp_restart(void) { restarts++; }
+static int keys_mode;                           /* "keys": Alpaca refuses the keys from 10:30 on the first day */
+static unsigned keys_calls, requests_after_keys;
+static uint64_t keys_call_vt;
+void wifi_keys_refused(void) { if (!keys_calls++) keys_call_vt = vt; }
 UBaseType_t uxTaskGetStackHighWaterMark(TaskHandle_t t) { (void)t; return 0; }
 static void (*task)(void *);
 BaseType_t xTaskCreate(void (*fn)(void *), const char *name, uint32_t stack, void *arg, UBaseType_t prio, TaskHandle_t *o)
@@ -280,6 +284,7 @@ static int respond(struct sim_http *h)
     const char *sym = strstr(h->url, "/stocks/") ? strstr(h->url, "/stocks/") + 8 : "";
     if (strstr(h->url, "/v2/clock")) {
         if (in_upset(CLOCK_FAILS)) { h->status = 503; return HTTPS_OK; }
+        if (keys_mode && vt >= at(0, 10, 30, 0)) { h->status = 403; add(h, "{\"message\":\"forbidden.\"}"); return HTTPS_OK; }
         int64_t no, nc;
         int open = is_open(wall(), &no, &nc);
         iso(t, wall(), ".264051913"); iso(t2, no, ""); iso(t3, nc, "");
@@ -319,11 +324,33 @@ static int respond(struct sim_http *h)
     }
     return HTTPS_OK;
 }
+/* The status page's cycles line (fetch_status), looked at whenever the module asks for a URL, in a cycle or between
+ * two: never a negative time (before, a cycle under way showed its start against the last one's end). */
+static unsigned st_looks, st_under_way, st_took, st_negative;
+static char st_bad[200];
+static void look_at_status(void)
+{
+    static char b[4096];
+    int n = 0;
+    fetch_status(b, sizeof b, &n);
+    const char *l = strstr(b, "cycles    ");
+    if (l == NULL) return;
+    int len = (int)strcspn(l, "\n");
+    st_looks++;
+    char line[200];
+    snprintf(line, sizeof line, "%.*s", len, l);
+    if (strstr(line, "under way")) st_under_way++;
+    if (strstr(line, " took ")) st_took++;
+    if (strstr(line, " -") && !st_negative++) snprintf(st_bad, sizeof st_bad, "%s", line);
+}
+
 int https_get(const char *host, const char *path, const char *extra, const char *pem, int timeout_ms, httpr_body_fn bodyf,
               void *ctx, int *status, int *stopped)
 {
     (void)pem;
     struct sim_http h = {0};
+    look_at_status();
+    if (keys_calls) requests_after_keys++;
     *status = *stopped = 0;
     if (strstr(host, "alpaca") ? strcmp(extra, "APCA-API-KEY-ID: k\r\nAPCA-API-SECRET-KEY: s\r\n") != 0 : extra[0] != 0) say_bad("the keys");
     snprintf(h.url, sizeof h.url, "https://%s%s", host, path);
@@ -358,6 +385,13 @@ static void check(int ok, const char *fmt, ...)
     va_end(a);
     nchecks++;
     if (!ok) fails++;
+}
+
+static void check_status_line(void)
+{
+    check(st_negative == 0 && st_under_way > 0 && st_took > 0, "the status page's cycles line, looked at %u times: %u in a "
+          "cycle (\"under way\"), %u after one (\"took\"), %u with a negative time%s%s", st_looks, st_under_way, st_took,
+          st_negative, st_negative ? ": " : "", st_bad);
 }
 
 static const char *clk(uint64_t v)
@@ -425,6 +459,7 @@ static int again_checks(void)
     check(!overflow && !bad[0] && !hunting && resyncs <= 2, "every record whole and in order, the processor's buffer never over (%d lost%s%s); "
           "%u times it had to look for the next cycle", overflow, bad[0] ? "; " : "", bad, resyncs);
     check(!connections_during_compute && open_handles <= 1 && max_open == 1, "one connection at a time, none while the processor computes");
+    check_status_line();
     printf("%d cycles; %d of %d checks passed\n%s\n", ncyc, nchecks - fails, nchecks, fails ? "FAIL" : "PASS");
     return fails != 0;
 }
@@ -446,6 +481,13 @@ int main(int argc, char **argv)
     upset[CONTRACTS_FAIL][0].from = at(1, 14, 0, 0); upset[CONTRACTS_FAIL][0].to = at(1, 14, 15, 0);
     upset[CLOCK_SLOW][0].from = at(6, 9, 25, 0); upset[CLOCK_SLOW][0].to = at(6, 9, 40, 0);
     end_vt = at(7, 8, 0, 0);
+    keys_mode = argc > 1 && !strcmp(argv[1], "keys");
+    if (keys_mode) {                                      /* a morning, Alpaca refusing the keys from 10:30 */
+        memset(upset, 0, sizeof upset);
+        upset[FOREIGN][0].to = 1;
+        restart_at[0] = restart_at[1] = 0;
+        end_vt = at(0, 16, 0, 0);
+    }
     if (again) {                                          /* its own days: no other upsets */
         memset(upset, 0, sizeof upset);
         upset[WIFI_GONE][0].from = at(0, 12, 3, 0); upset[WIFI_GONE][0].to = at(0, 12, 8, 0);
@@ -460,12 +502,29 @@ int main(int argc, char **argv)
                                     .sym = {"SOFI", "F", "AMC", "INTC", "PFE", "T"}};
     fetch_start(&cfg);
     tell('S');
-    if (!again) {
+    if (!again && !keys_mode) {
     fetch_at[0] = at(0, 20, 0, 0);                         /* /fetch at night */
     fetch_at[1] = at(1, 10, 45, 0);                        /* ... with no processor there */
     fetch_at[2] = at(2, 12, 0, 0);                         /* ... on Thanksgiving */
     }
     if (!setjmp(done)) task(NULL);
+
+    if (keys_mode) {
+        int before = 0, whole = 0;
+        for (int i = 0; i < ncyc; i++) if (cycles[i].begun < at(0, 10, 30, 0)) { before++; whole += cycles[i].whole; }
+        check(before >= 4 && whole == before, "before 10:30: %d cycles, %d whole", before, whole);
+        check(keys_calls == 1 && keys_call_vt >= at(0, 10, 30, 0) && keys_call_vt < at(0, 10, 46, 0),
+              "the keys refused (the clock: HTTP 403) from 10:30: the Wi-Fi side told once (%u), at %s",
+              keys_calls, keys_calls ? clk(keys_call_vt) : "-");
+        check(requests_after_keys == 0 && restarts == 0 && !in_cycle,
+              "then nothing asked of Alpaca until 16:00 (%u requests), no restart (%u), no cycle left half sent",
+              requests_after_keys, restarts);
+        check(!strcmp(g_fetch.doing, "Alpaca refused the keys (HTTP 403): new ones on HFT-C5G-SETUP's page") &&
+              g_fetch.keys_refused == 403,
+              "the status page says so: \"%s\"", g_fetch.doing);
+        printf("%d cycles; %d of %d checks passed\n%s\n", ncyc, nchecks - fails, nchecks, fails ? "FAIL" : "PASS");
+        return fails != 0;
+    }
 
     uint64_t f, g;
     int w, n;
@@ -542,6 +601,7 @@ int main(int argc, char **argv)
     check(restarts >= 1 && restarts <= 80, "the clock unreadable for over an hour at night: it restarts itself (%u times asked)", restarts);
     check(open_handles <= 1 && max_open == 1, "one connection at a time, all closed (%u open at the end, %u at once)",
           open_handles, max_open);
+    check_status_line();
     printf("%d cycles in six days; %d of %d checks passed\n%s\n", ncyc, nchecks - fails, nchecks, fails ? "FAIL" : "PASS");
     return fails != 0;
 }
