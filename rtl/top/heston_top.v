@@ -18,6 +18,8 @@
 //   0xC002            CONFIG      {x-grid profiles - 1 [31:29], PF_JUMPS[28], PF_LNB[27:24], PF_LNM[23:20],
 //                                  PF_LNP[19:16], PF_P[15:12], JUMP_LNL[11:8], LNV[7:4], LNX[3:0]}
 //   0xC003            FLAGS       bit0 receive FIFO overflowed (sticky until reset)
+//                                 WITH_FLASH_BOOT: bits 9:8 the flash boot's result (rtl/top/flash_boot.v: 0 reading,
+//                                 1 started, 2 no image, 3 wrong sum), bit 10 still reading
 //
 // 'X' wait mask bits: bit0 PDE engine busy, bit1 particle filter busy.
 //
@@ -90,12 +92,34 @@ module heston_top #(
     wire        b_we, b_re;
     wire [15:0] b_addr;
     wire [31:0] b_wdata;
+`ifdef WITH_FLASH_BOOT
+    // the processor's program from the configuration flash at power-up (rtl/top/flash_boot.v): its writes go
+    // where the USB interpreter's would, and the interpreter waits until it is done
+    wire        fb_busy, fb_we, u_we, u_re;
+    wire [15:0] fb_addr, u_addr;
+    wire [31:0] fb_wdata, u_wdata;
+    wire [1:0]  fb_result;
+    flash_boot u_boot (
+        .clk(clk), .rst(rst), .busy(fb_busy), .h_we(fb_we), .h_addr(fb_addr), .h_wdata(fb_wdata),
+        .result(fb_result));
+    bus_bridge u_bridge (
+        .clk(clk), .rst(rst | fb_busy),
+        .rx_data(fifo_q), .rx_avail(~fifo_empty), .rx_rd(fifo_rd),
+        .tx_data(tx_byte), .tx_valid(tx_valid), .tx_ready(tx_ready & ~tx_hold),
+        .bus_we(u_we), .bus_re(u_re), .bus_addr(u_addr), .bus_wdata(u_wdata),
+        .bus_rdata(bus_rdata), .busy({6'd0, pf_busy, pde_busy}));
+    assign b_we    = fb_busy ? fb_we    : u_we;
+    assign b_re    = fb_busy ? 1'b0     : u_re;
+    assign b_addr  = fb_busy ? fb_addr  : u_addr;
+    assign b_wdata = fb_busy ? fb_wdata : u_wdata;
+`else
     bus_bridge u_bridge (
         .clk(clk), .rst(rst),
         .rx_data(fifo_q), .rx_avail(~fifo_empty), .rx_rd(fifo_rd),
         .tx_data(tx_byte), .tx_valid(tx_valid), .tx_ready(tx_ready & ~tx_hold),
         .bus_we(b_we), .bus_re(b_re), .bus_addr(b_addr), .bus_wdata(b_wdata),
         .bus_rdata(bus_rdata), .busy({6'd0, pf_busy, pde_busy}));
+`endif
     wire        s_we, s_re, s_gnt;
     wire [15:0] s_addr;
     wire [31:0] s_wdata, soc_rdata;
@@ -163,7 +187,11 @@ module heston_top #(
             2'd1: top_rdata <= CLK_HZ;
             2'd2: top_rdata <= {NPROF_M1[2:0], PF_JUMPS[0], PF_LNB[3:0], PF_LNM[3:0], PF_LNP[3:0], PF_P[3:0],
                                 JUMP_LNL[3:0], 4'd`PDE_LNV, 4'd`PDE_LNX};
+`ifdef WITH_FLASH_BOOT
+            2'd3: top_rdata <= {21'd0, fb_busy, fb_result, 7'd0, rx_overflow};
+`else
             2'd3: top_rdata <= {31'd0, rx_overflow};
+`endif
         endcase
     end
     always @(*) begin

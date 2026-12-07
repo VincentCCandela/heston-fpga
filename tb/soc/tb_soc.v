@@ -7,6 +7,8 @@
 //                    D <n>          wait n clocks        P       wait until main returns or the processor traps
 //                without +dir: the host starts the processor ('W' to 0x8000) and waits for it to finish.
 //   +cycles=N    the longest wait for the processor (default 2,000,000 clocks)
+//   +nostart     without +dir: the host does not start the processor (the flash boot does, WITH_FLASH_BOOT)
+//   +dump=FILE   WITH_FLASH_BOOT, without +dir: once the flash boot is done, the SRAM to FILE, and stop
 // At the end it prints TRAP, PROGRESS, the ring (RING, W lines) and every byte sent to the module (ESP lines).
 `timescale 1ns/1ps
 `default_nettype none
@@ -95,11 +97,26 @@ module tb_soc;
             $fclose(fo);
             fo = 0;
         end else begin
-            send_byte("W"); send_byte(8'h00); send_byte(8'h80); send_byte(8'h01); send_byte(8'h00);
-            send_byte(8'h01); send_byte(8'h00); send_byte(8'h00); send_byte(8'h00);
+            if (!$test$plusargs("nostart")) begin
+                send_byte("W"); send_byte(8'h00); send_byte(8'h80); send_byte(8'h01); send_byte(8'h00);
+                send_byte(8'h01); send_byte(8'h00); send_byte(8'h00); send_byte(8'h00);
+            end
+`ifdef WITH_FLASH_BOOT
+            if ($value$plusargs("dump=%s", fname)) begin      // the SRAM as the flash boot left it, then stop
+                n = 0;
+                while (u_top.u_boot.busy && n < limit) begin @(posedge clk); n = n + 1; end
+                $writememh(fname, u_ram.mem);
+                $display("BOOTED %0d clocks", n);
+            end else
+`endif
             wait_cpu;
             #20000;
         end
+`ifdef WITH_FLASH_BOOT
+        $display("BOOT %0d RUN %0d", u_top.u_boot.result, u_top.u_soc.run);
+        $display("EPCQ errors %0d addr4 %0d wel %0d cmds %0d reads %0d", u_top.u_boot.u_as.errors,
+                 u_top.u_boot.u_as.addr4, u_top.u_boot.u_as.wel, u_top.u_boot.u_as.cmds, u_top.u_boot.u_as.reads);
+`endif
         $display("TRAP %0d", u_top.u_soc.u_cpu.trap);
         $display("PROGRESS %08x", u_top.u_soc.progress);
         $display("RING %0d", u_top.u_soc.ring_w);

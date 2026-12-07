@@ -49,6 +49,11 @@ SRAM_PINS = {"SRAM_A[0]": "B25", "SRAM_A[1]": "B26", "SRAM_A[2]": "H19", "SRAM_A
              "SRAM_D[12]": "F23", "SRAM_D[13]": "G22", "SRAM_D[14]": "L22", "SRAM_D[15]": "K21", "SRAM_CE_n": "N23",
              "SRAM_OE_n": "M22", "SRAM_WE_n": "G25", "SRAM_LB_n": "H25", "SRAM_UB_n": "M25"}
 HDMI_FILES = {"rtl/top/hdmi_monitor.v"}         # the status screen: only in the revisions with the processor
+BOOT_FILES = {"rtl/top/flash_boot.v"}           # the program from the flash at power-up: bates_soc_c5g only
+BOOT_REVISIONS = {"bates_soc_c5g"}
+BOOT_OTHERS = {'set_global_assignment -name STRATIXV_CONFIGURATION_SCHEME "ACTIVE SERIAL X1"',
+               "set_global_assignment -name USE_CONFIGURATION_DEVICE ON",
+               "set_global_assignment -name STRATIXII_CONFIGURATION_DEVICE EPCQ256"}
 # the HDMI transmitter's pins and its I2C bus, Terasic's C5G user manual, table 3-13 (the video 3.3 V, the interrupt
 # 1.2 V, the I2C bus 2.5 V)
 HDMI_PINS = {**{f"HDMI_TX_D[{i}]": p for i, p in enumerate(
@@ -84,6 +89,13 @@ def split_qsf(text):
         d = next(k for k, l in enumerate(lines) if l.startswith("# <<< hdmi"))
         hdmi = [re.sub(r"(?<=\S)[ \t]+", " ", l.rstrip()) for l in lines[c + 1:d]]
         lines = lines[:c] + lines[d + 1:]
+    boot = None
+    if "# >>> boot" in "\n".join(lines):
+        c = next(k for k, l in enumerate(lines) if l.startswith("# >>> boot"))
+        d = next(k for k, l in enumerate(lines) if l.startswith("# <<< boot"))
+        boot = [re.sub(r"(?<=\S)[ \t]+", " ", l.rstrip()) for l in lines[c + 1:d]]
+        lines = lines[:c] + lines[d + 1:]
+    split_qsf.boot = boot
     a = next(k for k, l in enumerate(lines) if l.startswith("# >>> build"))
     b = next(k for k, l in enumerate(lines) if l.startswith("# <<< build"))
     assert all(l.startswith("#") for l in lines[:a]), "something other than comments before the build block"
@@ -117,12 +129,13 @@ def main():
     rtl = {os.path.relpath(p, ROOT).replace(os.sep, "/") for p in glob.glob(os.path.join(ROOT, "rtl", "**", "*.v"),
                                                                              recursive=True)}
     soc_rtl = {f for f in rtl if f.startswith(SOC_DIRS)}
-    base_rtl = rtl - soc_rtl - HDMI_FILES
+    base_rtl = rtl - soc_rtl - HDMI_FILES - BOOT_FILES
     qpf = read("quartus/heston_c5g.qpf")
     bodies = {}
     for build, rev in REVISIONS.items():
         check(f'PROJECT_REVISION = "{rev}"' in qpf, f"revision {rev} is not in quartus/heston_c5g.qpf")
         params, soc, hdmi, body = split_qsf(read(f"quartus/{rev}.qsf"))
+        check(split_qsf.boot is None, f"quartus/{rev}.qsf has the flash boot's block")
         check(soc is None, f"quartus/{rev}.qsf has the processor's block")
         check(hdmi is None, f"quartus/{rev}.qsf has the status screen's block")
         bodies[build] = body
@@ -147,7 +160,24 @@ def main():
     for build, rev in SOC_REVISIONS.items():
         check(f'PROJECT_REVISION = "{rev}"' in qpf, f"revision {rev} is not in quartus/heston_c5g.qpf")
         params, soc, hdmi, body = split_qsf(read(f"quartus/{rev}.qsf"))
+        boot = split_qsf.boot
         base_params, _, _, _ = split_qsf(read(f"quartus/{REVISIONS[build]}.qsf"))
+        # the flash boot's block: its macro, its file and the configuration from the EPCQ256 (active serial)
+        if rev in BOOT_REVISIONS:
+            if boot is None:
+                check(False, f"quartus/{rev}.qsf has no flash boot block")
+            else:
+                boot = [l for l in boot if l and not l.startswith("#")]
+                files = {os.path.normpath(os.path.join("quartus", m.group(1))).replace(os.sep, "/")
+                         for m in (re.fullmatch(r"set_global_assignment -name VERILOG_FILE (\S+)", l) for l in boot) if m}
+                check(files == BOOT_FILES, f"quartus/{rev}.qsf: the flash boot's sources {sorted(files)}")
+                check('set_global_assignment -name VERILOG_MACRO "WITH_FLASH_BOOT=1"' in boot,
+                      f"quartus/{rev}.qsf: no WITH_FLASH_BOOT macro")
+                others = {l for l in boot if not re.match(r"set_global_assignment -name (VERILOG_FILE|VERILOG_MACRO)", l)}
+                check(others == BOOT_OTHERS, f"quartus/{rev}.qsf: the flash boot's block sets {sorted(others)}, "
+                      f"expected {sorted(BOOT_OTHERS)}")
+        else:
+            check(boot is None, f"quartus/{rev}.qsf has a flash boot block")
         # the same build, or without the particle filter (PF_P 0: room for the processor; the strategy doesn't use it)
         check(params == base_params or params == dict(base_params, PF_P=0),
               f"quartus/{rev}.qsf sets {params}, {REVISIONS[build]} {base_params}")
