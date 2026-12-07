@@ -168,6 +168,21 @@ header, its five signals each through 1 kΩ:
 |---|---|---|---|---|---|---|---|
 | JP9 pin | 1 | 2 | 3 | 22 | 23 | 29 (3.3 V; pin 11 is 5 V and destroys it) | 30 |
 
+On the breadboard, each resistor across the middle channel:
+
+    ESP-01S           breadboard               JP9 pin
+    IO0  -------  row --[1 kΩ]-- row  -------  1
+    TX   -------  row --[1 kΩ]-- row  -------  2
+    IO2  -------  row --[1 kΩ]-- row  -------  3
+    RX   -------  row --[1 kΩ]-- row  -------  22
+    RST  -------  row --[1 kΩ]-- row  -------  23
+    3V3  -------  + rail  -------------------  29 (3.3 V; never 11)
+    EN   -------  + rail
+                  |
+           [100 to 470 µF]   if you have one;
+                  |          the leg by its stripe in the - rail
+    GND  -------  - rail  -------------------  30
+
 For stocks, a free Alpaca paper-trading account's API key, in
 `~/.config/lsv/alpaca.env`, `chmod 600` (bitcoin needs none):
 
