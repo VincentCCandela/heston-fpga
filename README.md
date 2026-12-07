@@ -200,6 +200,16 @@ Run (module and program both stocks, or both bitcoin):
   the password) and, for stocks, the six stocks and the Alpaca keys. The module
   keeps them: repeat only to change one. Its status page:
   `http://<its IP address>/`.
+- For a network with a login (eduroam), step 2 takes `--user <login>`. The
+  module keeps four networks. With none in range for 45 s it opens its own,
+  `HFT-C5G-SETUP` (password `c5g-` and the last six hex digits of its
+  address): a Mac or phone that joins it is shown the page to add one
+  (`http://192.168.4.1/`). The page also takes new Alpaca keys, and opens by
+  itself when Alpaca refuses the saved ones. Logging in to eduroam, the module
+  waits up to 90 s for a Duo approval on the phone.
+- `python3 tools/flash_board.py --program` writes the Bates bitstream and its
+  stock program into the board's flash: the board then starts both on its own
+  at power-up.
 - `board_live.py` builds the computer's reader (`tools/board_listen.c`), loads
   and starts the program, then only records what the board sends, to
   `build/live/<date>_<model>.jsonl`, until Ctrl-C.
@@ -320,6 +330,7 @@ Timing is met in all four corners for every build.
                 HFT_FEED=btc Deribit's bitcoin options (scripts/build.sh); its flashing and its tests; the
                 board's side of it is rtl/top/esp_link.v, in every bitstream
     tools/      spread.py: runs a long job with its busy threads moved from core to core
+                flash_board.py: a bitstream and its program into the board's flash (rtl/top/flash_boot.v)
                 jitter.py: the engines' timing stability, on the board and on the computer;
                 cjobs.c, cjobs.py: its jobs in C; jitter_alone.py: the same jobs on the board alone
                 board_live.py, board_listen.c: what the board's own program says, read as it says it
