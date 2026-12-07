@@ -235,6 +235,63 @@ FPGA tables: each build's `output_files/<revision>.fit.rpt` (resources by
 entity) and `.sta.rpt`; the USB builds are the revisions `heston_c5g`,
 `bates_c5g`, `rbergomi_c5g`, `lsv_c5g`.
 
+## At BU (eduroam), with a Mac
+
+Before leaving, once, on the Mac:
+
+- Safari, logged in to GitHub:
+  `https://github.com/VincentCCandela/heston-fpga/archive/refs/heads/main.zip`
+- Terminal:
+
+      xcode-select --install                     # only if python3 --version fails
+      cd ~/Downloads && { [ -d heston-fpga-main ] || unzip -q heston-fpga-main.zip; }
+      python3 -m venv ~/hft-venv
+      ~/hft-venv/bin/pip install "esptool<5" pyserial
+      ~/hft-venv/bin/python -m esptool version   # prints esptool.py v4...
+
+BU Wi-Fi:
+
+- Board: SW0 up, SW1 down.
+- Power on the board. Wait 1 minute.
+- Mac Wi-Fi menu: `HFT-C5G-SETUP`, password `c5g-1116d9`.
+- Page not open: Safari, `http://192.168.4.1/`.
+- Add a network: Its name `eduroam`, Login `yourname@bu.edu`, Password the BU
+  password.
+- Save and join.
+- Phone: approve Duo within 90 s.
+- Mac Wi-Fi menu: `eduroam`.
+- Wait 3 minutes. `HFT-C5G-SETUP` gone from the Wi-Fi list: done.
+
+`HFT-C5G-SETUP` back:
+
+- Join `HFT-C5G-SETUP`, password `c5g-1116d9`.
+- Read the line next to `eduroam`.
+- Fix the login or the password. Save and join.
+- Still refused with the right password: tick "Do not check the login server's
+  certificate". Save and join.
+
+New Alpaca keys (the page says Alpaca refused the keys):
+
+- Join `HFT-C5G-SETUP`, password `c5g-1116d9`.
+- Alpaca keys: API key ID, Secret key.
+- Save the keys.
+- Phone: approve Duo.
+
+USB backup (`esp01s/scripts/flash.py`):
+
+- USB: Mac to the C5G's UART-to-USB port (not the USB-Blaster port).
+- SW1 up (LEDG6 lit).
+- Terminal:
+
+      cd ~/Downloads/heston-fpga-main
+      ~/hft-venv/bin/python esp01s/scripts/flash.py --settings-only --ssid eduroam --user yourname@bu.edu --fetch SOFI,F,AMC,INTC,PFE,T
+
+- Type the BU password, the Alpaca API key ID, the Alpaca secret key.
+- Wait for `done.`
+- SW1 down.
+- Phone: approve Duo.
+- Saved networks afterwards: `eduroam` only.
+
 ## Desk marks
 
 The board marks every chain itself (`sw/lib`):
