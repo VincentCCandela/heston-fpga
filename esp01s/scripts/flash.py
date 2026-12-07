@@ -32,7 +32,16 @@ and RST does that by itself with --before default_reset.
 
 The password comes from --password, from $HFT_WIFI_PASSWORD, or is asked
 for.  It goes only to the module, through a temporary file that is deleted
-again - never into the repository or the build.
+again - never into the repository or the build.  So do the Alpaca keys, from
+~/.config/lsv/alpaca.env, the environment, or asked for.
+
+On a Mac (or any computer without the SDK), --settings-only through the C5G
+needs only Python 3 and esptool from pip:
+
+    python3 -m venv ~/hft-venv
+    ~/hft-venv/bin/pip install "esptool<5" pyserial
+    ~/hft-venv/bin/python esp01s/scripts/flash.py --settings-only --ssid eduroam \
+        --user yourname@bu.edu --fetch SOFI,F,AMC,INTC,PFE,T
 """
 from __future__ import annotations
 
@@ -77,8 +86,13 @@ def alpaca_keys(required=True):
     if not cfg.get("ALPACA_KEY_ID") or not cfg.get("ALPACA_SECRET_KEY"):
         if not required:
             return None
+        if sys.stdin.isatty():
+            key = input("Alpaca API key ID: ").strip()
+            secret = getpass.getpass("Alpaca secret key (not shown): ").strip()
+            if key and secret:
+                return key, secret
         sys.exit(f"--fetch needs the Alpaca keys: ALPACA_KEY_ID and ALPACA_SECRET_KEY in {ALPACA_ENV} or the "
-                 "environment")
+                 "environment, or typed when asked")
     return cfg["ALPACA_KEY_ID"], cfg["ALPACA_SECRET_KEY"]
 
 
@@ -197,7 +211,8 @@ def port_kind(device: str):
 def find_port() -> str:
     ports = comports()
     if ports is None:
-        sys.exit("pyserial is missing (sudo apt install python3-serial), so give the port with --port")
+        sys.exit("pyserial is missing (python3 -m pip install pyserial; Ubuntu: sudo apt install python3-serial), "
+                 "so give the port with --port")
     cands = sorted((p.device, (p.vid, p.pid)) for p in ports if (p.vid, p.pid) in WHAT)
     others = sorted(f"{p.device} ({p.vid:04x}:{p.pid:04x})" for p in ports
                     if p.vid is not None and (p.vid, p.pid) not in WHAT)
@@ -213,12 +228,18 @@ def find_port() -> str:
 
 
 def esptool() -> list:
+    """The SDK's esptool (esp01s/scripts/setup_esp8266.sh), else one installed with pip for this Python (a Mac)."""
     esp = os.environ.get("ESP8266_DIR", os.path.expanduser("~/esp8266"))
     py = os.path.join(esp, "venv", "bin", "python")
     tool = os.path.join(esp, "ESP8266_RTOS_SDK", "components", "esptool_py", "esptool", "esptool.py")
-    if not (os.path.exists(py) and os.path.exists(tool)):
-        sys.exit(f"no esptool in {esp}: run esp01s/scripts/setup_esp8266.sh first")
-    return [py, tool]
+    if os.path.exists(py) and os.path.exists(tool):
+        return [py, tool]
+    try:
+        import esptool as _esptool  # noqa: F401
+    except ImportError:
+        sys.exit(f"no esptool: neither the SDK's in {esp} (esp01s/scripts/setup_esp8266.sh) nor one installed with "
+                 "pip (python3 -m pip install \"esptool<5\" pyserial)")
+    return [sys.executable, "-m", "esptool"]
 
 
 def main():
@@ -281,7 +302,7 @@ def main():
                 else:
                     if not syms:
                         sys.exit("--fetch: the stock build needs the symbols, e.g. --fetch SOFI,F,AMC,INTC,PFE,T")
-                    keys = alpaca_keys()
+                    keys = alpaca_keys(required=not args.dry_run) or ("PKDRYRUN", "dry-run")
                 key, secret = keys if keys else (None, None)
                 fetch = (syms, args.every, key, secret)
             try:
