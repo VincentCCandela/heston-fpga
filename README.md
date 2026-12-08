@@ -47,6 +47,10 @@ records its orders and reports.
   `set_global_assignment -name VERILOG_MACRO "HDMI_FOUR=1"` in the revision's
   `.qsf`, it shows only the engines, the processor and links, the strategy now
   and the books, in characters twice the size.
+- The module fetches while the options trade (Alpaca's clock): 09:30 to 16:00
+  New York, and for stocks whose options also trade early and late (Alpaca's
+  `has_options_extended_hours`: F, INTC, PFE) 07:30 to 09:25 and 15 minutes
+  past the close. New trades from 10:00 to 15:00; for those stocks 08:00 to 15:15.
 
 # Timing
 

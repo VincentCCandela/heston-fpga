@@ -205,11 +205,10 @@ int st_book(strategy_t *s, const chain_t *ch, desk_t *d, double S1, int session_
     b->spot = ch->spot;
     b->age = (int32_t)(moment(s) - ch->now);
 #ifndef ALL_HOURS                                     /* a market that never closes has no open */
-    if (session_open) {                               /* a chain from before today's open: the last session's */
-        int64_t day = tm_ny_days(s->now);
-        int y, mo, dd;
-        tm_civil(day, &y, &mo, &dd);
-        if (ch->now < tm_ny(y, mo, dd, 9, 30, 0)) { st_say(s, SAY_STALE, b->sym, (double)ch->now, 0.0); return -2; }
+    if (session_open && ch->now < s->sym_open) {      /* a chain from before its options' first session today: the
+                                                         last day's */
+        st_say(s, SAY_STALE, b->sym, (double)ch->now, 0.0);
+        return -2;
     }
 #endif
     if (!(S1 > 0.0) || !session_open || m_fabs(S1 / ch->spot - 1.0) > STOCK_JUMP) S1 = ch->spot;
@@ -527,6 +526,7 @@ void st_cycle_begin(strategy_t *s, int64_t now, int trading, int64_t close) {
     s->trading = trading;
     s->t0 = s->clock ? s->clock() : 0;
     s->close = close ? close : tm_expiry(tm_ny_days(now));
+    st_hours(s, 0, 0, 0);
     s->nbooks = 0;
     s->nkeep = 0;
     s->said = 0;
@@ -538,6 +538,19 @@ void st_cycle_begin(strategy_t *s, int64_t now, int trading, int64_t close) {
         st->has_dsu = 0;
     }
     for (int i = 0; i < st->nord; i++) st->ord[i].cur_ok = 0;
+}
+
+/* Since 19 October 2026 (Alpaca's since 7 December) the options of some names trade also early, 07:30-09:25 New York,
+   and late, from the close for 15 minutes (esp01s/main/fetch.c): such a name's hours, from its REC_HOURS. */
+void st_hours(strategy_t *s, int64_t open, int64_t until, int64_t close) {
+    int y, mo, dd;
+    tm_civil(tm_ny_days(s->now), &y, &mo, &dd);
+    int64_t open0 = tm_ny(y, mo, dd, 9, 30, 0);
+    s->sym_open = open ? open : open0;
+    s->sym_close = close ? close : s->close;
+    s->sym_until = until ? until : s->sym_close;
+    s->sym_early = (int)(open0 - s->sym_open) / 60;
+    s->sym_late = (int)(s->sym_close - s->close) / 60;
 }
 
 static const kbook_t *book_of(const strategy_t *s, const char *sym) {
@@ -693,7 +706,7 @@ static void place(strategy_t *s, order_t *o) {
     st_state *st = &s->st;
     o->id = st->next_id++;
     o->placed = moment(s);
-    o->life = s->close;
+    o->life = s->sym_close;                               /* its options' last session's end */
     o->status = 0;
     o->seen = 0;
     if (st->nord >= ORD_MAX) {                            /* the oldest done order makes room */
@@ -819,7 +832,8 @@ static void enter(strategy_t *s) {
         s->said |= 1u << SAY_STOP;
         return;
     }
-    if (!(cfg->entry_start <= minute && minute <= cfg->entry_end)) return;
+    /* a name whose options trade early and late: new trades as much earlier and later */
+    if (!(cfg->entry_start - s->sym_early <= minute && minute <= cfg->entry_end + s->sym_late)) return;
     double day_pnl = st->realized - st->fees - st->day_start +
                      (st->has_dsu ? unrealized_now(st) - st->day_start_unrealized : 0.0);
     if (day_pnl <= -cfg->daily_loss * cfg->capital) {
@@ -893,7 +907,7 @@ static void enter(strategy_t *s) {
 void st_book_done(strategy_t *s) {
     if (!s->nbooks) return;
     const kbook_t *b = &s->books[s->nbooks - 1];
-    int open = s->trading && moment(s) < s->close;     /* a cycle begun before the close can run past it */
+    int open = s->trading && moment(s) < s->sym_until;  /* a cycle begun before the close can run past it */
     int old = s->cfg.max_quote_age > 0 && b->age > s->cfg.max_quote_age;
     if (old && open) st_say(s, SAY_OLD_QUOTES, b->sym, (double)b->age, 0.0);
     poll_orders_of(s, b->sym);

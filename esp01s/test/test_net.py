@@ -9,6 +9,7 @@ marked as cut, nothing left on the heap.
     python3 esp01s/test/test_net.py --memory # memory refused at every point, under the address and undefined-behaviour
                                              #   sanitizers (some minutes)
 """
+import datetime as dt
 import json
 import os
 import random
@@ -38,6 +39,11 @@ def option(root, i):
 def content(path):
     """The sources' responses: their bodies, the same at every run."""
     r = random.Random(path.split("&page_token")[0])
+    if path.startswith("/v2/assets/"):                              # F's options trade early and late, SOFI's not
+        sym = path.split("/v2/assets/")[1]
+        return json.dumps({"id": "b0b6dd9d", "class": "us_equity", "exchange": "NYSE", "symbol": sym, "status": "active",
+                           "tradable": True, "attributes": ["fractional_eh_enabled", "has_options"]
+                           + (["has_options_extended_hours"] if sym in ("F", "INTC", "PFE") else []) + ["overnight_tradable"]})
     if path.startswith("/v2/clock"):
         return json.dumps({"timestamp": NOW + ".264-05:00", "is_open": True, "next_open": "2026-11-25T09:30:00-05:00",
                            "next_close": "2026-11-24T16:00:00-05:00"})
@@ -192,6 +198,22 @@ def chain_ends(data):
     return out, types
 
 
+def hours(data):
+    """sym -> its REC_HOURS: (open, until, close)."""
+    p, out = 0, {}
+    while p + 4 <= len(data):
+        t, z, n = struct.unpack_from("<BBH", data, p)
+        if t == 13:
+            out[data[p + 4:p + 12].rstrip(b"\0").decode()] = struct.unpack_from("<3q", data, p + 12)
+        p += 4 + n
+    return out
+
+
+def at(h, m):
+    """NOW's day, h:m in New York (UTC seconds)."""
+    return int(dt.datetime(2026, 11, 24, h, m, tzinfo=dt.timezone(dt.timedelta(hours=-5))).timestamp())
+
+
 def memory():
     """Every way memory can run out: no crash, no wrong access, nothing left on the heap, no socket open, and a cycle that
     began ends (or is refused whole)."""
@@ -261,6 +283,10 @@ def main():
         check("plain responses (Content-Length): a whole cycle", r.returncode == 0 and left == 0 and types[-1:] == [15] and all(ends.values()),
               f"{len(ref)} bytes of records, {types.count(3)} of quotes, {types.count(12)} of open interest, {left} bytes of heap left"
               + ("" if r.returncode == 0 else "; " + (r.stdout + r.stderr)[-400:]))
+        hr = hours(ref)
+        check("each name's hours (REC_HOURS): F's options 07:30 to 16:15 (its asset says they trade early and late), SOFI's "
+              "09:30 to 16:00", hr == {"SOFI": (at(9, 30), at(16, 0), at(16, 0)), "F": (at(7, 30), at(16, 15), at(16, 15))},
+              str(hr))
         keys = [h for h in srv.headers if "APCA-API-KEY-ID: key" in h]
         check("the request's headers", len(keys) == len([p for p in srv.seen if "treasury" not in p]) and all(
             "Accept-Encoding: identity" in h and "Host: " in h and "User-Agent: " in h for h in srv.headers)
@@ -312,6 +338,15 @@ def main():
                 if what == "the dividends": ok = ok and n7 == 0
                 res.append(ok)
             check(f"{what} failing (stall, drop, malformed, 500)", all(res), "the cycle goes on with none of it" if all(res) else str(res))
+        res = []
+        for failure in ("stall", "drop", "malformed", 500):
+            srv.mode = lambda path, f=failure: ("random", f if path.endswith("/v2/assets/F") else None)
+            r, left, got = run(exe, srv, out)
+            ends, types = chain_ends(got)
+            res.append(types[-1:] == [15] and all(ends.values()) and left == 0
+                       and hours(got).get("F") == (at(9, 30), at(16, 0), at(16, 0)))
+        check("F's asset failing (stall, drop, malformed, 500)", all(res),
+              "the cycle goes on, F's options with the regular session's hours" if all(res) else str(res))
         srv.mode = lambda path: ("random", 500 if "/stocks/SOFI/snapshot" in path else None)
         r, left, got = run(exe, srv, out)
         ends, types = chain_ends(got)

@@ -278,6 +278,23 @@ void clock_rd_init(struct clock_rd *c)
 
 int clock_rd_feed(struct clock_rd *c, const char *p, int n) { return js_feed(&c->js, p, n); }
 
+/* ---- an asset: {"symbol", ..., "attributes": ["has_options", "has_options_extended_hours", ...]} -------------- */
+static void asset_scalar(void *ctx, struct jstream *js, const char *t, int len, int kind)
+{
+    struct asset_rd *a = ctx;
+    (void)len;
+    if (js->depth == 2 && kind == JS_STRING && eq(js_key(js, 0), "attributes") && eq(t, "has_options_extended_hours"))
+        a->extended = 1;
+}
+
+void asset_rd_init(struct asset_rd *a)
+{
+    memset(a, 0, sizeof *a);
+    js_init(&a->js, a, asset_scalar, 0);
+}
+
+int asset_rd_feed(struct asset_rd *a, const char *p, int n) { return js_feed(&a->js, p, n); }
+
 /* ---- the Treasury's CSV ------------------------------------------------------------------------------------------ */
 static const char *const TENOR_NAMES[REC_NTENOR] = {"1 Mo", "1.5 Month", "2 Mo", "3 Mo", "4 Mo", "6 Mo", "1 Yr",
                                                     "2 Yr", "3 Yr", "5 Yr", "7 Yr", "10 Yr", "20 Yr", "30 Yr"};

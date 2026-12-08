@@ -192,6 +192,22 @@ def small_feeds(tmp, exe):
     want = ["0", "1"] + [str(int(dt.datetime.fromisoformat(s).timestamp())) for s in
                          ("2026-10-16T11:00:00-04:00", "2026-10-19T09:30:00-04:00", "2026-10-16T16:00:00-04:00")]
     ok &= check("the market's clock", f[1:] == want, " ".join(f))
+    # an asset: its options trade early and late when its attributes have "has_options_extended_hours" (Alpaca's
+    # /v2/assets/<symbol>, as INTC's and SOFI's read on 7 December 2026); the word anywhere else does not count
+    intc = {"id": "a4778ba9", "class": "us_equity", "exchange": "NASDAQ", "symbol": "INTC", "name": "Intel Corporation",
+            "status": "active", "tradable": True, "marginable": True, "maintenance_margin_requirement": 30,
+            "margin_requirement_long": "30", "margin_requirement_short": "30", "shortable": True, "easy_to_borrow": True,
+            "fractionable": True, "attributes": ["fractional_eh_enabled", "has_options", "has_options_extended_hours",
+                                                 "overnight_tradable"]}
+    sofi = dict(intc, symbol="SOFI", attributes=["fractional_eh_enabled", "has_options", "overnight_tradable"])
+    odd = dict(sofi, name="has_options_extended_hours", notes={"attributes": "has_options_extended_hours"})
+    for name, a, want in (("INTC", intc, "1"), ("SOFI", sofi, "0"), ("the word elsewhere", odd, "0"),
+                          ("no attributes", {"symbol": "T"}, "0")):
+        p = os.path.join(tmp, "asset.json")
+        json.dump(a, open(p, "w"))
+        for chunk in (1, 7):
+            f = run(exe, "asset", p, chunk).split()
+            ok &= check(f"an asset's options early and late: {name} (chunks of {chunk})", f[1:] == ["0", want], " ".join(f))
     bars = [{"t": (dt.date(2026, 9, 1) + dt.timedelta(days=i)).isoformat() + "T04:00:00Z", "o": 1, "c": 13 + i / 7.0,
              "v": 1000} for i in range(50)]
     p = os.path.join(tmp, "bars.json")

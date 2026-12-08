@@ -92,6 +92,24 @@ int main(void) {
     cycle_one();
     st_cycle_begin(&S, T0 + 3600, 1, 0);
     check(S.close == T0 + 6 * 3600, "a cycle without the session's close (a recorded one): 16:00 in New York");
+    check(S.sym_open == T0 - 1800 && S.sym_until == CLOSE && S.sym_close == CLOSE && !S.sym_early && !S.sym_late,
+          "a name without its hours (an old module, a recorded cycle): 09:30 to 16:00, new trades 10:00 to 15:00");
+    /* a name whose options trade early and late (st_hours, from its REC_HOURS): 07:30 to 09:25, 09:30 to 16:15 */
+    o = cycle_one();
+    st_cycle_begin(&S, T0 - 5400, 2, CLOSE);
+    st_hours(&S, T0 - 9000, T0 - 2100, CLOSE + 900);
+    check(S.sym_early == 120 && S.sym_late == 15 && S.sym_until == T0 - 2100,
+          "08:30 in the early session: its new trades from 08:00 to 15:15, its trading now until 09:25");
+    order_t e;
+    memset(&e, 0, sizeof e);
+    e.opening = 1; memcpy(e.sym, "F", 1); e.kind = KIND_PUT; e.nl = 2; e.qty = 1; e.limit = 0.10; e.width = 1.0;
+    place(&S, &e);
+    check(sent.life == CLOSE + 900, "an order of it stands until its last session's end, 16:15 at the latest");
+    st_cycle_begin(&S, CLOSE + 300, 3, CLOSE);
+    st_hours(&S, T0 - 9000, CLOSE + 900, CLOSE + 900);
+    check(S.close == CLOSE && S.sym_until == CLOSE + 900 && S.sym_late == 15, "16:05 in the late session: trading until 16:15");
+    st_hours(&S, 0, 0, 0);
+    check(S.sym_until == CLOSE && S.sym_close == CLOSE, "the next name, without its hours: the regular session's again");
     printf("%s\n", bad ? "FAIL" : "PASS");
     return bad != 0;
 }

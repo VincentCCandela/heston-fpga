@@ -23,7 +23,8 @@ enum {
     REC_DIVS = 7,       /* char sym[8], u16 n, then n x (i32 ex_day, i64 amount in millionths) */
     REC_CURVE = 8,      /* i32 day, u16 n, then n x (u16 tenor: an index into REC_TENORS, i32 yield, or
                            INT32_MIN: none) */
-    REC_CLOCK = 9,      /* u8 is_open, i64 next_open, i64 next_close */
+    REC_CLOCK = 9,      /* u8 session, i64 next_open, i64 next_close: Alpaca's clock and the session under way, REC_*
+                           below; in a session, next_close is the regular session's close that day */
     REC_EVENT = 10,     /* char sym[8], i32 day, char note[24] */
     REC_SYNC = 11,      /* no payload: the processor answers it on the module's line ('Y', sw/plat_board.c io_sync)
                            as it reads it, so after it has done everything the records before it asked for; the
@@ -32,8 +33,15 @@ enum {
     REC_OI = 12,        /* n x (i32 day, i32 strike_milli, u8 call, u8 root, u32 open interest): the open interest of
                            the chain begun, after its quotes, each setting its option's quote (Alpaca's snapshots have
                            none: the ESP-01S reads its contracts list, esp01s/main/fetch.c) */
+    REC_HOURS = 13,     /* char sym[8], i64 open, i64 until, i64 close: the hours of the symbol's options that day, after
+                           its REC_STOCK, in a session (none: 09:30 and the regular close): its first session's start,
+                           the end of its trading under way, its last session's end (UTC seconds) */
     REC_END = 15        /* the cycle's inputs are complete */
 };
+/* REC_CLOCK's session.  Since 19 October 2026 (Alpaca's since 7 December) the options of some names, Alpaca's assets
+   "has_options_extended_hours", trade early, 07:30-09:25 New York, and late, from the regular close for 15 minutes
+   (16:00-16:15, or 13:00-13:15 on a day that closes early); the module reads only those names then. */
+enum { REC_SESSION_CLOSED = 0, REC_SESSION_OPEN = 1, REC_SESSION_EARLY = 2, REC_SESSION_LATE = 3 };
 
 #define REC_NONE INT32_MIN
 #define REC_OI_SIZE 14              /* REC_OI's entry */

@@ -1,6 +1,6 @@
 /* The module as the board's fetcher (docs/all_on_board.md, phase 3).  With fetch=1 in its settings it reads the
- * strategy's inputs every `every` minutes while the market is open (Alpaca's clock), or at once when asked
- * (fetch_now: the status page's /fetch), and sends them to the board's processor as records (sw/lib/records.h;
+ * strategy's inputs every `every` minutes while the options trade, or at once when asked (fetch_now: the status
+ * page's /fetch), and sends them to the board's processor as records (sw/lib/records.h;
  * feeds.h has the sources and their parsers), never more than the processor has room for (credit.h).  A chain
  * streams as it arrives, so that no more of it is held here than a record's worth; and before each chain the module
  * sends a REC_SYNC and waits for the processor's answer: the processor works through the symbol before - its fit, its
@@ -11,6 +11,13 @@
  * connection takes most of it (tls_mem.c).  The Alpaca keys are the settings' (apca_key, apca_secret) and are never
  * logged.  Every server's certificate is checked against ISRG's roots (isrg_roots.h), which every source here chains
  * to but the Treasury (treasury_roots.h: Amazon's).  Nothing of the log goes out on the processor's line (uart_link.c).
+ *
+ * The options trade in the regular session, 09:30-16:00 New York (Alpaca's clock: its is_open, and its next_close on
+ * a day that closes early), and since 19 October 2026 (Alpaca's since 7 December) those of some names also early,
+ * 07:30-09:25, and late, from the regular close for 15 minutes: the names whose asset at Alpaca has the attribute
+ * "has_options_extended_hours" (F, INTC and PFE of ours on 7 December), read once a day.  In the early and late
+ * sessions a cycle reads only those names.  Each name's hours go to the board in a REC_HOURS; the session in the
+ * REC_CLOCK (records.h).  A module started in a late session does not know that day's close: no late session then.
  *
  * The bitcoin build (HFT_BTC: HFT_FEED=btc esp01s/scripts/build.sh) reads Deribit's public data instead (feeds_btc.h):
  * one underlying, BTC, its options European and quoted in BTC, its market never closed.  Its records are a stock's,
@@ -54,6 +61,9 @@ static const char *TAG = "fetch";
 #define CLOCK_FAILS_MAX 30       /* the clock unreadable this many times in a row, a minute apart, Wi-Fi up: restart */
 #define PROC_WAIT_MS 180000u     /* the longest to wait for the processor at a cycle's start */
 #define NO_PROCESSOR_WAIT_S 300  /* the market open and no processor in step: look again this much later */
+#define EARLY_FROM_S (120 * 60)  /* the options' early session: from 2 h before the regular open (07:30 New York) ... */
+#define EARLY_TO_S (5 * 60)      /* ... to 5 min before it (09:25) */
+#define LATE_S (15 * 60)         /* the late session: from the regular close for 15 min (16:00-16:15) */
 #define STACK 8192
 
 static struct hft_config S;
@@ -288,18 +298,25 @@ static int oi_feed(void *rd, const char *p, int n)
     return r ? -1 : link_lost ? -3 : 0;
 }
 
-/* 0; -1 the symbol is skipped (its stock could not be read); -2 the link (the cycle is lost) */
-static int symbol_records(const char *sym, int64_t now, int32_t today)
+/* the downloads but the stock's and the clock's, one at a time: they share the room */
+static union {
+    struct bars_rd bars;
+    struct divs_rd divs;
+    struct chain_rd ch;
+    struct oi_rd oi;
+    struct stock_rd st1;
+    struct asset_rd asset;
+} u;
+
+/* a symbol's options' hours that day, UTC seconds (REC_HOURS) */
+struct hours { int64_t open, until, close; };
+
+/* 0; -1 the symbol is skipped (its stock could not be read); -2 the link (the cycle is lost).  hours: its options'
+ * hours, in a session (NULL: none sent) */
+static int symbol_records(const char *sym, int64_t now, int32_t today, const struct hours *hours)
 {
     static char tok[200], d0[16], d1[16];
     static struct stock_rd st;
-    static union {                              /* the others one download at a time: they share the room */
-        struct bars_rd bars;
-        struct divs_rd divs;
-        struct chain_rd ch;
-        struct oi_rd oi;
-        struct stock_rd st1;
-    } u;
     struct bars_rd *const bars = &u.bars;
     struct divs_rd *const divs = &u.divs;
     struct chain_rd *const ch = &u.ch;
@@ -323,6 +340,15 @@ static int symbol_records(const char *sym, int64_t now, int32_t today)
     n += put_i64(p + n, st.t ? st.t : now);
     if (send_rec(REC_STOCK, n, 0)) {
         return -2;
+    }
+    if (hours) {                                                    /* after REC_STOCK: it begins the symbol's */
+        n = put_sym8(p, sym);
+        n += put_i64(p + n, hours->open);
+        n += put_i64(p + n, hours->until);
+        n += put_i64(p + n, hours->close);
+        if (send_rec(REC_HOURS, n, 0)) {
+            return -2;
+        }
     }
     /* its closes before today (Market.closes: 60 days of daily bars) */
     doing("cycle: %s: daily bars", sym);
@@ -474,20 +500,96 @@ static int symbol_records(const char *sym, int64_t now, int32_t today)
     return 0;
 }
 
+/* ---- the sessions ----------------------------------------------------------------------------------------------- */
+static uint32_t ext_mask;                       /* the symbols whose options trade early and late (bit i: S.sym[i]) */
+static int32_t ext_day = -1;                    /* the New York day ext_mask is of (-1: not read) */
+static int64_t close_today;                     /* the regular session's close on close_day (Alpaca's next_close) */
+static int32_t close_day = -1;
+static int hours_unread;                        /* an early or late session, the names' hours not read: soon again */
+
+static int32_t ny_day(int64_t t, int32_t utc_offset) { return (int32_t)((t + utc_offset) / 86400); }
+
+/* which symbols' options trade early and late: each one's asset (the attribute "has_options_extended_hours"), once a
+ * New York day; one that cannot be read counts as not, and all are read again next time */
+static void read_extended(int32_t day)
+{
+    if (day == ext_day) {
+        return;
+    }
+    uint32_t mask = 0;
+    int failed = 0;
+    for (int i = 0; i < S.nsym; i++) {
+        doing("reading %s's hours", S.sym[i]);
+        asset_rd_init(&u.asset);
+        snprintf(url, sizeof url, TRADING "/v2/assets/%s", S.sym[i]);
+        if (get(url, 1, (feed_fn)asset_rd_feed, &u.asset)) {
+            failed = 1;
+        } else if (u.asset.extended) {
+            mask |= 1u << i;
+        }
+    }
+    if (mask != ext_mask || ext_day < 0) {
+        char t[80];
+        size_t k = 0;
+        t[0] = 0;
+        for (int i = 0; i < S.nsym && k < sizeof t - 1; i++) {
+            if (mask >> i & 1) {
+                int w = snprintf(t + k, sizeof t - k, " %s", S.sym[i]);
+                k += w > 0 ? (size_t)w : 0;
+            }
+        }
+        ESP_LOGI(TAG, "options early and late:%s", mask ? t : " none");
+    }
+    ext_mask = mask;
+    ext_day = failed ? -1 : day;
+    g_fetch.ext_mask = mask;
+}
+
+/* the session under way (REC_SESSION_*), from Alpaca's clock and the names' hours */
+static int session_now(const struct clock_rd *clk)
+{
+    int32_t today = ny_day(clk->now, clk->utc_offset);
+    if (clk->next_close > clk->now && ny_day(clk->next_close, clk->utc_offset) == today) {
+        close_today = clk->next_close;                              /* (in a late session it is the next day's) */
+        close_day = today;
+    }
+    if (clk->is_open) {
+        read_extended(today);
+        g_fetch.session_end = clk->next_close;
+        return REC_SESSION_OPEN;
+    }
+    int64_t to_open = clk->next_open - clk->now;
+    int early = to_open > EARLY_TO_S && to_open <= EARLY_FROM_S;
+    int late = close_day == today && clk->now >= close_today && clk->now < close_today + LATE_S;
+    hours_unread = 0;
+    if (!early && !late) {
+        return REC_SESSION_CLOSED;
+    }
+    read_extended(today);
+    hours_unread = ext_day != today;
+    if (!ext_mask) {
+        return REC_SESSION_CLOSED;
+    }
+    g_fetch.session_end = early ? clk->next_open - EARLY_TO_S : close_today + LATE_S;
+    return early ? REC_SESSION_EARLY : REC_SESSION_LATE;
+}
+
 /* ---- a cycle ------------------------------------------------------------------------------------------------------ */
-static int run_cycle(const struct clock_rd *clk)
+static int run_cycle(const struct clock_rd *clk, int session)
 {
     int64_t now = clk->now;
-    int32_t today = (int32_t)((now + clk->utc_offset) / 86400);      /* New York's date */
+    int32_t today = ny_day(now, clk->utc_offset);                   /* New York's date */
     uint8_t *p = rec + 4;
     K.abort = false;
     if (send_rec(REC_CYCLE, put_i64(p, now), 0)) {
         return -1;
     }
+    int64_t open = (int64_t)today * 86400 + 9 * 3600 + 30 * 60 - clk->utc_offset;     /* 09:30 New York */
+    int64_t close = session == REC_SESSION_LATE ? close_today : clk->next_close;        /* the regular close */
     size_t n = 0;
-    p[n++] = (uint8_t)clk->is_open;
+    p[n++] = (uint8_t)session;
     n += put_i64(p + n, clk->next_open);
-    n += put_i64(p + n, clk->next_close);
+    n += put_i64(p + n, close);
     if (send_rec(REC_CLOCK, n, 0)) {
         return -1;
     }
@@ -515,7 +617,15 @@ static int run_cycle(const struct clock_rd *clk)
         return -1;
     }
     for (int i = 0; i < S.nsym; i++) {
-        if (symbol_records(S.sym[i], now, today) == -2) {
+        int ext = (int)(ext_mask >> i & 1);
+        if ((session == REC_SESSION_EARLY || session == REC_SESSION_LATE) && !ext) {
+            continue;                                               /* its options do not trade now */
+        }
+        struct hours h;
+        h.open = ext ? open - EARLY_FROM_S : open;
+        h.close = ext ? close + LATE_S : close;
+        h.until = session == REC_SESSION_EARLY ? open - EARLY_TO_S : h.close;
+        if (symbol_records(S.sym[i], now, today, session != REC_SESSION_CLOSED ? &h : NULL) == -2) {
             return -1;                                              /* the link: the processor restarted, or another */
         }
     }
@@ -653,8 +763,15 @@ static int btc_records(int64_t now, int32_t today)
     return 0;
 }
 
-static int run_cycle(const struct clock_rd *clk)
+static int session_now(const struct clock_rd *clk)                 /* never closed */
 {
+    g_fetch.session_end = clk->next_close;
+    return REC_SESSION_OPEN;
+}
+
+static int run_cycle(const struct clock_rd *clk, int session)
+{
+    (void)session;
     int64_t now = clk->now;
     int32_t today = (int32_t)(now / 86400);                         /* the UTC date */
     uint8_t *p = rec + 4;
@@ -725,7 +842,8 @@ static void fetch_task(void *arg)
     static struct clock_rd clk;
     uint32_t next = ms_now();                   /* when to look at the clock again */
     uint32_t starts_seen = 0;
-    int was_open = -1, clock_fails = 0;
+    int was_session = -1, clock_fails = 0;
+    static const char *const SESSION[] = {"closed", "open", "open early", "open late"};
     link_set_reader(xTaskGetCurrentTaskHandle());
     for (;;) {
         /* the time to look again, Wi-Fi, or a cycle asked for; a restarted processor is given a cycle soon */
@@ -771,28 +889,44 @@ static void fetch_task(void *arg)
         clock_fails = 0;
         g_fetch.clock_ok = 1;
         g_fetch.clock_at = clk.now;
-        g_fetch.is_open = clk.is_open;
         g_fetch.next_open = clk.next_open;
         g_fetch.next_close = clk.next_close;
-        if (clk.is_open != was_open) {
+        int session = session_now(&clk);                            /* (once a day, it reads the names' hours) */
+        g_fetch.session = session;
+        g_fetch.is_open = session != REC_SESSION_CLOSED;
+        if (session != was_session) {
             char t[32];
-            fmt_utc(t, sizeof t, clk.is_open ? clk.next_close : clk.next_open);
-            ESP_LOGI(TAG, "the market is %s (%s %s)", clk.is_open ? "open" : "closed",
-                     clk.is_open ? "until" : "opens", t);
-            was_open = clk.is_open;
+            fmt_utc(t, sizeof t, session ? g_fetch.session_end : clk.next_open);
+            ESP_LOGI(TAG, "the market is %s (%s %s)", SESSION[session], session ? "until" : "opens", t);
+            was_session = session;
         }
-        if (!clk.is_open && !force) {
-            int64_t w = clk.next_open > clk.now ? clk.next_open - clk.now : 600;
+        if (session == REC_SESSION_CLOSED && !force) {
+            int64_t at = clk.next_open;
+#ifndef HFT_BTC
+            if (at - EARLY_FROM_S > clk.now) {
+                at -= EARLY_FROM_S;                                 /* the early session, of some names' options */
+            }
+#endif
+            int64_t w = at > clk.now ? at - clk.now : 600;
             if (w > 1800) {
                 w = 1800;                                           /* look at the clock again within 30 min */
             }
+#ifndef HFT_BTC
+            if (hours_unread && w > 60) {
+                w = 60;                                             /* the names' hours again in a minute */
+            }
+#endif
             if (w < 30) {
                 w = 30;
             }
             next = ms_now() + (uint32_t)w * 1000;
             char t[32];
-            fmt_utc(t, sizeof t, clk.next_open);
-            doing("the market is closed: it opens %s", t);
+            fmt_utc(t, sizeof t, at);
+            if (at == clk.next_open) {
+                doing("the market is closed: it opens %s", t);
+            } else {
+                doing("the market is closed: early options from %s", t);
+            }
             continue;
         }
         /* the processor in step, and there now: waiting for a cycle it says so every second (working on the end of the
@@ -807,7 +941,7 @@ static void fetch_task(void *arg)
         if (!there) {
             force = false;                                          /* asked for: ask again once it is there */
             next = ms_now() + (uint32_t)NO_PROCESSOR_WAIT_S * 1000;
-            doing("no processor in step: the market %s, again in %d min", clk.is_open ? "open" : "closed (asked for)",
+            doing("no processor in step: the market %s, again in %d min", session ? SESSION[session] : "closed (asked for)",
                   NO_PROCESSOR_WAIT_S / 60);
             continue;
         }
@@ -819,8 +953,8 @@ static void fetch_task(void *arg)
         g_fetch.start_ms = c0;
         g_fetch.under_way = 1;
         starts_seen = K.starts;
-        ESP_LOGI(TAG, "a cycle%s, the market %s", forced ? " (asked for)" : "", clk.is_open ? "open" : "closed");
-        int r = run_cycle(&clk);
+        ESP_LOGI(TAG, "a cycle%s, the market %s", forced ? " (asked for)" : "", SESSION[session]);
+        int r = run_cycle(&clk, session);
         uint32_t secs = (ms_now() - c0) / 1000;
         g_fetch.last_end = clk.now + secs;
         g_fetch.under_way = 0;
@@ -854,17 +988,27 @@ void fetch_status(char *b, size_t cap, int *np)
 #ifdef HFT_BTC
     OUT("          the bitcoin build: BTC options from Deribit, a cycle as soon as the last is sent\n");
 #else
-    OUT("          every %u min while the market is open; %d symbols:", S.every, S.nsym);
+    OUT("          every %u min while the options trade; %d symbols:", S.every, S.nsym);
     for (int i = 0; i < S.nsym; i++) {
         OUT(" %s", S.sym[i]);
     }
     OUT("\n");
+    if (g_fetch.ext_mask) {
+        OUT("          also early (07:30-09:25 New York) and late (16:00-16:15):");
+        for (int i = 0; i < S.nsym; i++) {
+            if (g_fetch.ext_mask >> i & 1) {
+                OUT(" %s", S.sym[i]);
+            }
+        }
+        OUT("\n");
+    }
 #endif
     if (g_fetch.clock_ok) {
-        fmt_utc(t0, sizeof t0, g_fetch.is_open ? g_fetch.next_close : g_fetch.next_open);
+        static const char *const SESSION[] = {"closed", "open", "open early", "open late"};
+        fmt_utc(t0, sizeof t0, g_fetch.session ? g_fetch.session_end : g_fetch.next_open);
         fmt_utc(t1, sizeof t1, g_fetch.clock_at);
-        OUT("market    %s (%s %s; the clock read %s)\n", g_fetch.is_open ? "open" : "closed",
-            g_fetch.is_open ? "until" : "opens", t0, t1);
+        OUT("market    %s (%s %s; the clock read %s)\n", SESSION[g_fetch.session & 3],
+            g_fetch.session ? "until" : "opens", t0, t1);
     } else {
         OUT("market    the clock not read yet\n");
     }

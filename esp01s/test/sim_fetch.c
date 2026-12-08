@@ -289,18 +289,20 @@ int main(int argc, char **argv)
     }
     char t[32];
     fmt_utc(t, sizeof t, clk.now);
-    fprintf(stderr, "the clock: %s, the market %s, New York %+d h\n", t, clk.is_open ? "open" : "closed",
-            (int)clk.utc_offset / 3600);
+    static const char *const SESSION[] = {"closed", "open", "open early", "open late"};
+    int session = session_now(&clk);                /* (it reads the names' hours: Alpaca's assets) */
+    fprintf(stderr, "the clock: %s, the market %s, New York %+d h; options early and late: %#x (bit i: symbol i)\n", t,
+            SESSION[session], (int)clk.utc_offset / 3600, (unsigned)g_fetch.ext_mask);
     uint32_t t0 = ms_now();
-    int r = run_cycle(&clk);
+    int r = run_cycle(&clk, session);
     fclose(rec_out);
     printf("the cycle: %s in %.1f s; %u requests, %u failed; %u bytes of records to %s; %u syncs answered\n",
            r ? "CUT OFF" : "sent", (ms_now() - t0) / 1000.0, (unsigned)g_fetch.requests, (unsigned)g_fetch.errors,
            (unsigned)g_fetch.bytes, out, syncs);
-    printf("records: cycle %u, clock %u, curve %u, stock %u, closes %u, divs %u, chain %u, quotes %u, open interest %u, "
-           "chain end %u, sync %u, end %u\n", nrec[REC_CYCLE], nrec[REC_CLOCK], nrec[REC_CURVE], nrec[REC_STOCK],
-           nrec[REC_CLOSES], nrec[REC_DIVS], nrec[REC_CHAIN], nrec[REC_QUOTES], nrec[REC_OI], nrec[REC_CHAIN_END],
-           nrec[REC_SYNC], nrec[REC_END]);
+    printf("records: cycle %u, clock %u, curve %u, stock %u, hours %u, closes %u, divs %u, chain %u, quotes %u, open "
+           "interest %u, chain end %u, sync %u, end %u\n", nrec[REC_CYCLE], nrec[REC_CLOCK], nrec[REC_CURVE],
+           nrec[REC_STOCK], nrec[REC_HOURS], nrec[REC_CLOSES], nrec[REC_DIVS], nrec[REC_CHAIN], nrec[REC_QUOTES],
+           nrec[REC_OI], nrec[REC_CHAIN_END], nrec[REC_SYNC], nrec[REC_END]);
     printf("the longest URL %lu bytes (fetch.c's buffer %zu)\n", longest_url, sizeof url);
 #ifdef SIM_SDK
     int fds = 0;

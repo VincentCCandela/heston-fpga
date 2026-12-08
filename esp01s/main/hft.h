@@ -90,7 +90,10 @@ struct fetch_state {
     uint32_t start_ms;                          /* ms_now() when it began */
     int      keys_refused;                      /* Alpaca refused the keys: its HTTP status; -1 none saved; 0 fine */
     int64_t  clock_at, next_open, next_close;   /* Alpaca's clock, as last read */
-    int      is_open, clock_ok;
+    int      is_open, clock_ok;                 /* is_open: a session under way */
+    int      session;                           /* the session: REC_SESSION_* (recenc.h) */
+    int64_t  session_end;                       /* its end */
+    uint32_t ext_mask;                          /* the symbols whose options trade early and late (bit i: sym[i]) */
     char     doing[72];                         /* what the fetcher is doing now */
     char     last_error[64];
     uint32_t stack_free;                        /* the fetch task's stack, the least it has had free */

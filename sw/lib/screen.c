@@ -9,7 +9,9 @@
      6  ACCOUNT            the equity record: capital, realized and unrealized P&L, fees, open risk, positions, orders
      7  BOOKS              a row a stock: spot, fit, legs, the book's seconds
 
-   A value is written into its field whole, right-aligned (the field's columns are the ones its label leaves).
+   A value is written into its field whole, right-aligned (the field's columns are the ones its label leaves).  The
+   market: OPEN, EARLY SESSION (07:30-09:25 New York), LATE SESSION (the 15 minutes from the close; the early and late
+   sessions only some names' options trade in) or CLOSED.
    Nothing here changes what the strategy computes; on this computer the writes go nowhere (sw/host/io_host.c). */
 #include <string.h>
 #include "cycle.h"
@@ -99,14 +101,15 @@ static void orders_list(void) {
 static void start(void) {
     if (started) return;
     started = 1;
-    static const char W[] = {10, 8, 6, 8, 21};             /* the fields of rows 1..5 */
+    static const char W[] = {10, 8, 13, 8, 21};            /* the fields of rows 1..5 */
     for (int r = 1; r <= 5; r++) fv(P_NOW, r, 31, W[r - 1], "-");
     counts();
     books_done();
     orders_list();
 }
 
-void screen_cycle(int64_t now, int open) {
+void screen_cycle(int64_t now, int session) {
+    static const char *const SESSION[] = {"CLOSED", "OPEN", "EARLY SESSION", "LATE SESSION"};
     start();
     cycles_n++;
     books_n = cands_n = pass_n = orders_n = fills_n = cancels_n = closes_n = nlast = 0;
@@ -116,7 +119,7 @@ void screen_cycle(int64_t now, int open) {
                    (char)('0' + s % 600 / 60), ':', (char)('0' + s % 60 / 10), (char)('0' + s % 10), 0};
     fv(P_NOW, 1, 31, 10, fmt(cycles_n, 0));
     fv(P_NOW, 2, 31, 8, hms);
-    fv(P_NOW, 3, 31, 6, open ? "OPEN" : "CLOSED");
+    fv(P_NOW, 3, 31, 13, SESSION[session >= 0 && session <= 3 ? session : 1]);
     counts();
     books_done();
     orders_list();

@@ -78,6 +78,11 @@ int main(int argc, char **argv)
         clock_rd_init(&c);
         for (long i = 0; i < nbuf && !r; i += chunk) r = clock_rd_feed(&c, buf + i, (int)(nbuf - i < chunk ? nbuf - i : chunk));
         printf("CLOCK %d %d %" PRId64 " %" PRId64 " %" PRId64 "\n", r, c.is_open, c.now, c.next_open, c.next_close);
+    } else if (!strcmp(argv[1], "asset")) {
+        static struct asset_rd a;
+        asset_rd_init(&a);
+        for (long i = 0; i < nbuf && !r; i += chunk) r = asset_rd_feed(&a, buf + i, (int)(nbuf - i < chunk ? nbuf - i : chunk));
+        printf("ASSET %d %d\n", r, a.extended);
     } else if (!strcmp(argv[1], "bars") && argc >= 5) {
         static struct bars_rd b;
         bars_rd_init(&b, atoi(argv[4]));

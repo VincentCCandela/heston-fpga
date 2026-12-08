@@ -116,6 +116,15 @@ struct clock_rd {
 void clock_rd_init(struct clock_rd *c);
 int  clock_rd_feed(struct clock_rd *c, const char *p, int n);
 
+/* ---- an asset (/v2/assets/<symbol>): its options trade early and late, the attribute
+ *      "has_options_extended_hours" in its "attributes" ---------------------------------------------------------- */
+struct asset_rd {
+    struct jstream js;
+    int extended;
+};
+void asset_rd_init(struct asset_rd *a);
+int  asset_rd_feed(struct asset_rd *a, const char *p, int n);
+
 /* ---- the Treasury's CSV: the newest row up to a day ---------------------------------------------------------- */
 struct curve_rd {
     int32_t until;               /* the last day a row may be of */

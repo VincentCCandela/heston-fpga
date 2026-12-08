@@ -171,8 +171,10 @@ struct strategy {
     st_state st;
     st_emit_fn emit;
     uint64_t (*clock)(void); uint64_t clock_per_ms;
-    int64_t now; int trading;     /* the cycle's moment; the market open then */
-    uint64_t t0; int64_t close;   /* the clock then; the session's close */
+    int64_t now; int trading;     /* the cycle's moment; the market open then (REC_SESSION_*: open, early or late) */
+    uint64_t t0; int64_t close;   /* the clock then; the regular session's close */
+    int64_t sym_open, sym_until, sym_close;   /* the underlying's options' hours (st_hours), and the minutes they */
+    int sym_early, sym_late;                  /* begin before 09:30 and end after the regular close */
     book_t work;                  /* the book being built */
     int nbooks; kbook_t books[ST_SYMBOLS];
     int nkeep; cand_t keep[KEEP_MAX];       /* the passing candidates of the book just built, until st_book_done */
@@ -182,6 +184,10 @@ struct strategy {
 void st_default_config(st_config *c);
 void st_init(strategy_t *s, const st_config *cfg, st_emit_fn emit, uint64_t (*clock)(void), uint64_t per_ms);
 void st_cycle_begin(strategy_t *s, int64_t now, int trading, int64_t close);      /* close: the session's (0: 16:00) */
+/* the underlying's options' hours that day (REC_HOURS), before its st_book: its first session's start, the end of its
+   trading under way, its last session's end; 0: 09:30, and the session's close (as before the early and late sessions;
+   st_cycle_begin sets these) */
+void st_hours(strategy_t *s, int64_t open, int64_t until, int64_t close);
 int  st_held(const st_state *st, const char *sym, opt_id *out, int max);
 /* one underlying's book and candidates: the chain and its desk (built with the held options kept), the stock now
    (0: none), its daily closes, the dates listed as events (events.csv) */

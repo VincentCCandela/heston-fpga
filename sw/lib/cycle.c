@@ -135,6 +135,7 @@ long cycle_resync(void) {
 typedef struct {
     char sym[8];
     double stock;
+    int64_t h_open, h_until, h_close;                   /* its options' hours (REC_HOURS; 0: none sent) */
     int nclose; int64_t cday[CLOSE_MAX]; double close[CLOSE_MAX];
     int ndiv; int64_t dday[32]; double damt[32];
     int nev; int64_t eday[EVENT_MAX];
@@ -231,6 +232,7 @@ static void process_symbol(strategy_t *s, st_price_fn price, void *pctx) {
     ms[2] = ms_since(t2);
     screen_step(ch.sym, SCREEN_MODEL);
     uint64_t t3 = io_clock();
+    st_hours(s, cur.h_open, cur.h_until, cur.h_close);
     int r = st_book(s, &ch, &desk, cur.stock, s->trading, held, nh, cur.close, cur.nclose, cur.eday, cur.nev, price,
                     pctx);
     ms[3] = ms_since(t3);
@@ -307,6 +309,9 @@ int cycle_run(strategy_t *s, st_price_fn price, void *pctx) {
             cur.stock = p ? p / 10000.0 : 0.0;
             break;
         }
+        case REC_HOURS:                                 /* its options' hours, after its REC_STOCK */
+            if (h.len != 32 || skip(8) || rd(&cur.h_open, 24)) return -1;
+            break;
         case REC_CLOSES: {
             char sym[8];
             uint16_t n;
