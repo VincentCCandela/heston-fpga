@@ -20,6 +20,11 @@
 // pages need no program.  The font is font8x8's (public domain) for ASCII 0x20..0x5F; lower case shows as upper
 // case, a byte below 0x20 as a space, and a byte with bit 7 set inverted (dark on light).
 //
+// The four-section screen (FOUR = 1, the build's macro HDMI_FOUR): the engines (page 000), the processor and links
+// (010), the strategy now (011) and the books (111), one under another, in characters twice the size (16 x 16
+// pixels, 40 x 30 of them), the titles without the pages' numbers.  The same memory and the same program: pages 001,
+// 100, 101 and 110 are written but not shown, and the engines' load is not counted.
+//
 // Timing: 800 x 525 pixel clocks a frame, the 25 MHz pixel clock the 50 MHz clock halved (59.5 frames a second; a
 // screen takes it as 640 x 480 at 60 Hz).  Everything runs on the 50 MHz clock.  The pixel clock leaves a register
 // and the data, DE and syncs (both low during the pulse) change as it falls, so the transmitter, which takes them
@@ -38,6 +43,11 @@ module hdmi_monitor #(
     parameter [23:0] NAME1  = "PF ",
     parameter        LEAN   = 0,               // 1: the hardware draws only page 0 and the time since the start: no
                                                 // load, instruction or link counters (the LSV build, short of logic)
+`ifdef HDMI_FOUR
+    parameter        FOUR   = 1,               // 1: the four-section screen
+`else
+    parameter        FOUR   = 0,
+`endif
     parameter        CLK_HZ = 50000000
 ) (
     input  wire        clk,                     // 50 MHz
@@ -77,7 +87,7 @@ module hdmi_monitor #(
     wire [23:0] runs0, runs1;
     wire [15:0] rps0, rps1;
     wire [6:0]  pct0, pct1;
-    generate if (LEAN == 0) begin : g_e0
+    generate if (LEAN == 0 && FOUR == 0) begin : g_e0     // the engines' load, page 1's
         hdmi_stats #(.CLK_HZ(CLK_HZ)) u_e0 (.clk(clk), .rst(rst), .tick(tick), .busy(busy[0]), .runs(runs0),
                                             .rps(rps0), .pct(pct0));
     end else begin : g_no_e0
@@ -85,7 +95,7 @@ module hdmi_monitor #(
         assign rps0  = 16'd0;
         assign pct0  = 7'd0;
     end endgenerate
-    generate if (N == 2 && LEAN == 0) begin : g_e1
+    generate if (N == 2 && LEAN == 0 && FOUR == 0) begin : g_e1
         hdmi_stats #(.CLK_HZ(CLK_HZ)) u_e1 (.clk(clk), .rst(rst), .tick(tick), .busy(busy[1]), .runs(runs1),
                                             .rps(rps1), .pct(pct1));
     end else begin : g_no_e1
@@ -152,6 +162,9 @@ module hdmi_monitor #(
         end
     endfunction
     localparam [8*32-1:0] SP = {32{" "}};
+    localparam [8*32-1:0] T2 = FOUR ? lj("PROCESSOR AND LINKS") : lj("010 PROCESSOR AND LINKS");   // the titles
+    localparam [8*32-1:0] T3 = FOUR ? lj("STRATEGY NOW") : lj("011 STRATEGY NOW");
+    localparam [8*32-1:0] T7 = FOUR ? lj("BOOKS") : lj("111 BOOKS");
     localparam [8*256-1:0] PAGE0 = {lj("FPGA HFT ENGINE MONITOR"), SP, lj({{16{8'd0}}, NAME0, "       STATUS"}), lj("CYCLES"), SP,
                                     (N == 2) ? lj({{16{8'd0}}, NAME1, "       STATUS"}) : SP, (N == 2) ? lj("CYCLES") : SP,
                                     SP};
@@ -160,10 +173,10 @@ module hdmi_monitor #(
                                              : {"001 ENGINE LOAD              ", NAME0},
                                     SP, lj("RUNS"), lj("RUNS A SECOND"), lj("BUSY %"), lj("CYCLES"), lj("TIME MS"), SP};
     localparam [8*256-1:0] PAGE2 = (LEAN == 0)
-        ? {lj("010 PROCESSOR AND LINKS"), SP, lj("INSTRUCTIONS/S"), lj("WI-FI IN BYTES/S"), lj("WI-FI OUT BYTES/S"),
+        ? {T2, SP, lj("INSTRUCTIONS/S"), lj("WI-FI IN BYTES/S"), lj("WI-FI OUT BYTES/S"),
            lj("USB IN BYTES/S"), lj("USB OUT BYTES/S"), lj("TIME SINCE START")}
-        : {lj("010 PROCESSOR AND LINKS"), SP, lj("NOT IN THIS BUILD: NO ROOM"), {4{SP}}, lj("TIME SINCE START")};
-    localparam [8*256-1:0] PAGE3 = {lj("011 STRATEGY NOW"),
+        : {T2, SP, lj("NOT IN THIS BUILD: NO ROOM"), {4{SP}}, lj("TIME SINCE START")};
+    localparam [8*256-1:0] PAGE3 = {T3,
                                     lj("CYCLE"),
                                     lj("NEW YORK TIME"),
                                     lj("MARKET"),
@@ -195,7 +208,7 @@ module hdmi_monitor #(
                                     lj("OPEN RISK"),
                                     lj("POSITIONS        ORDERS"),
                                     lj("NEW TODAY")};
-    localparam [8*256-1:0] PAGE7 = {lj("111 BOOKS"),
+    localparam [8*256-1:0] PAGE7 = {T7,
                                     lj("STOCK      SPOT   FIT LEGS  SECS"),
                                     SP,
                                     SP,
@@ -209,19 +222,45 @@ module hdmi_monitor #(
     integer ti;
     initial for (ti = 0; ti < 2048; ti = ti + 1)                  // each page's title row inverted
         text[ti] = TEXT[8*(2047 - ti) +: 8] | (((ti % 256) < 32) ? 8'h80 : 8'h00);
-    // the cell's page, row and column: page b (000..011) at columns 4..35, page 4 + b (100..111) at columns 44..75 (as
-    // fetched; each shows one column further right), the pair's rows at 2 + 16 b .. 9 + 16 b
+    // the cell's page, row and column.  The eight pages: page b (000..011) at columns 4..35, page 4 + b (100..111) at
+    // columns 44..75 (as fetched; each shows one column further right), the pair's rows at 2 + 16 b .. 9 + 16 b.  The
+    // four sections: at columns 3..34 (shown at 4..35, the middle of the 40), their rows as fmap has them.
+    // The four sections' text rows, top to bottom: a blank row, the engines (the title, then two rows an engine), the
+    // processor and links (the title, rows 2..7), the strategy now (rows 0..7), the books (rows 0..7), with a blank row
+    // between two sections when there is room (one engine)
+    localparam [5:0] Y0 = 6'd1, Y1 = (N == 2) ? 6'd5 : 6'd3, Y2 = (N == 2) ? 6'd6 : 6'd5, Y3 = 6'd13,
+                     Y7 = (N == 2) ? 6'd21 : 6'd22;     // Y1: the engines' last row
+    function [6:0] fmap(input [5:0] y);          // {shown, page, row} of the text row y
+        reg [5:0] j;
+        begin
+            j = y - Y0 - 6'd1;                   // the engines' rows: 0, 1 engine 0's 2, 3; 2, 3 engine 1's 5, 6
+            fmap = 7'd0;
+            if (y == Y0)                                fmap = {1'b1, 3'd0, 3'd0};
+            else if (y > Y0 && y <= Y1)                 fmap = {1'b1, 3'd0, j[2:0] + 3'd2 + {2'b00, j[1]}};
+            else if (y == Y2)                           fmap = {1'b1, 3'd2, 3'd0};
+            else if (y > Y2 && y <= Y2 + 6'd6)          fmap = {1'b1, 3'd2, y[2:0] - Y2[2:0] + 3'd1};
+            else if (y >= Y3 && y <= Y3 + 6'd7)         fmap = {1'b1, 3'd3, y[2:0] - Y3[2:0]};
+            else if (y >= Y7 && y <= Y7 + 6'd7)         fmap = {1'b1, 3'd7, y[2:0] - Y7[2:0]};
+        end
+    endfunction
     reg  [10:0] ra = 11'd0;
-    wire [6:0]  cx = h[9:3];                     // the character cell under way; it fetches the next one's, column cx
+    wire [6:0]  cx = FOUR ? {1'b0, h[9:4]} : h[9:3];   // the character cell under way; it fetches the next one's, column cx
     wire [6:0]  ry = v[9:3];
     wire [6:0]  rr = ry - 7'd2;
     wire [1:0]  band = rr[5:4];                  // the pair: pages band and 4 + band
-    wire [2:0]  r  = rr[2:0];                    // the page's row
+    wire [6:0]  fm = fmap(v[9:4]);               // the four sections: this text row's {shown, page, row}
+    wire [6:0]  fmn = fmap(v[9:4] + 6'd1);       // ... and the next one's
+    wire [2:0]  r  = FOUR ? fm[2:0] : rr[2:0];   // the page's row
     wire        rgt = (cx >= 7'd44);
-    wire [6:0]  cc = cx - (rgt ? 7'd44 : 7'd4);
+    wire [6:0]  cc = cx - (FOUR ? 7'd3 : rgt ? 7'd44 : 7'd4);
     wire [4:0]  c  = cc[4:0];                    // the page's column
-    wire [2:0]  page = {rgt, band};
-    wire        txt = (ry >= 7'd2) && (ry <= 7'd57) && !rr[3] && (cc[6:5] == 2'b00);
+    wire [2:0]  page = FOUR ? fm[5:3] : {rgt, band};
+    wire        txt = (FOUR ? fm[6] : (ry >= 7'd2) && (ry <= 7'd57) && !rr[3]) && (cc[6:5] == 2'b00);
+    // a character cell's last pixel, and the glyph's column and row under way (the four sections: each font pixel
+    // two pixels wide and two lines high)
+    wire        cell_end = step && (FOUR ? (h[3:0] == 4'd15) : (h[2:0] == 3'd7));
+    wire [2:0]  gx = FOUR ? h[3:1] : h[2:0];
+    wire [2:0]  gy = FOUR ? v[3:1] : v[2:0];
     always @(posedge clk) begin
         if (scr_we) text[scr_addr] <= scr_data;
         ra <= {page, r, c};
@@ -262,7 +301,7 @@ module hdmi_monitor #(
     reg         seen = 1'b0;
     wire        nz   = (dig != 4'd0);
     wire        show = ((o != 4'd8) && seen) || nz || (di == 4'd0) || (msr && di <= 4'd5);
-    always @(posedge clk) if (step && h[2:0] == 3'd7) seen <= (o == 4'd8) ? nz : (seen | nz);
+    always @(posedge clk) if (cell_end) seen <= (o == 4'd8) ? nz : (seen | nz);
     wire [7:0]  numc = dot ? "." : show ? {4'h3, dig} : " ";
     wire        num  = (fA && inA) || (fB && inB);
     // page 2's row 7: the time since the start at columns 24..31
@@ -324,15 +363,15 @@ module hdmi_monitor #(
         reg [63:0] f;
         begin f = font(a[8:3]); frow = f[{a[2:0], 3'b000} +: 8]; end
     endfunction
-    wire [7:0]  fq = frow({gch[5:0], v[2:0]});
+    wire [7:0]  fq = frow({gch[5:0], gy});
     reg  [7:0]  prow = 8'd0;
     always @(posedge clk)
         if (step) begin
             hdmi_de  <= (h < 10'd640) && (v < 10'd480);
             hdmi_hs  <= !((h >= 10'd656) && (h < 10'd752));
             hdmi_vs  <= !((v >= 10'd490) && (v < 10'd492));
-            hdmi_pix <= prow[h[2:0]];
-            if (h[2:0] == 3'd7) prow <= fq ^ {8{gch[6]}};
+            hdmi_pix <= prow[gx];
+            if (cell_end) prow <= fq ^ {8{gch[6]}};
         end
 
     // ---- the next text row's numbers in decimal, in the blanking of the row before's last line ----
@@ -350,7 +389,7 @@ module hdmi_monitor #(
         integer j;
         for (j = 0; j < 10; j = j + 1) add3[4*j +: 4] = (b[4*j +: 4] >= 4'd5) ? b[4*j +: 4] + 4'd3 : b[4*j +: 4];
     endfunction
-    wire [2:0]  rn   = r + 3'd1;
+    wire [2:0]  rn   = FOUR ? fmn[2:0] : r + 3'd1;                 // the next text row's row of its page
     reg  [32:0] lnk;
     always @*
         case (rn)
@@ -362,14 +401,14 @@ module hdmi_monitor #(
         endcase
     wire [32:0] e0v  = eng_val(rn, runs0, rps0, pct0, snap_cy[31:0]);
     wire [32:0] valA = e0v;
-    wire [32:0] valB = (band == 2'd2) ? lnk : (N == 2) ? eng_val(rn, runs1, rps1, pct1, snap_cy[63:32]) : e0v;
+    wire [32:0] valB = (FOUR || band == 2'd2) ? lnk : (N == 2) ? eng_val(rn, runs1, rps1, pct1, snap_cy[63:32]) : e0v;
     reg  [32:0] bin = 33'd0;
     reg  [5:0]  it = 6'd0;
     reg         ph = 1'b0;                      // field A under way
     wire [39:0] adj = add3(bcd);
     always @(posedge clk)
-        if (step && h == 10'd640 && v[2:0] == 3'd7) begin
-            bin <= (N == 2) ? valA : valB; bcd <= 40'd0; it <= 6'd33; ph <= (N == 2);
+        if (step && h == 10'd640 && (FOUR ? v[3:0] == 4'd15 : v[2:0] == 3'd7)) begin
+            bin <= (N == 2 && !FOUR) ? valA : valB; bcd <= 40'd0; it <= 6'd33; ph <= (N == 2 && !FOUR);
         end else if (it != 6'd0) begin
             {bcd, bin} <= {adj, bin} << 1;
             it <= it - 6'd1;

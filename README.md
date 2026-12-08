@@ -43,7 +43,10 @@ records its orders and reports.
   their load, the processor and links (drawn by the hardware,
   `rtl/top/hdmi_monitor.v`; LSV's build has no room for the load and link
   counters), then the strategy now, the last book, the trades, the account and
-  the books (written by its program, `sw/lib/screen.c`).
+  the books (written by its program, `sw/lib/screen.c`). With
+  `set_global_assignment -name VERILOG_MACRO "HDMI_FOUR=1"` in the revision's
+  `.qsf`, it shows only the engines, the processor and links, the strategy now
+  and the books, in characters twice the size.
 
 # Timing
 
