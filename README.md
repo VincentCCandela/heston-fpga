@@ -46,7 +46,7 @@ records its orders and reports.
   the books (written by its program, `sw/lib/screen.c`). With
   `set_global_assignment -name VERILOG_MACRO "HDMI_FOUR=1"` in the revision's
   `.qsf`, it shows only the engines, the processor and links, the strategy now
-  and the books, in characters twice the size.
+  and the books, two by two in the middle of the screen.
 - The module fetches while the options trade (Alpaca's clock): 09:30 to 16:00
   New York, and for stocks whose options also trade early and late (Alpaca's
   `has_options_extended_hours`: F, INTC, PFE) 07:30 to 09:25 and 15 minutes
