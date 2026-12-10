@@ -420,3 +420,67 @@ Timing is met in all four corners for every build.
                 quartus/, data/
     lsv/        the LSV engine, separate from the rest: model/, rtl/, tb/, host/ (with the desk service:
                 lsv_service.py, lsvctl.sh; paper.py), quartus/, data/
+
+
+# Finance GUI (`finance_gui/Quant_toolbox`)
+ 
+## Introduction
+ 
+A set of desktop finance tools in Python (PySide6 windows, matplotlib plots),
+several of which can hand their calculations to an FPGA.
+
+## Structure
+ 
+| file or folder | what it is |
+|---|---|
+| `finance_gui.py` | the main window, which opens the others |
+| `trading_gui.py` | the trading algorithms window described above |
+| `hft_signals.py` | the signal functions (integer cents, fixed point), written to match the Verilog |
+| `fpga_signals.py` | the trading window's link to the board: JTAG (through Vivado) or UART (through the ARM program), loading the board when it doesn't answer, and the background mirror that checks the board against Python |
+| `fpga_quote.py`, `fpga_quote_vio.py`, `fpga_link.py` | the board links for the other windows (UART at 921600 baud; Vivado VIO) |
+| `live_quote_gui.py` | live quotes window |
+| `option_gui.py`, `black_Scholes.py`, `montecarlo.py` | options pricing: Black-Scholes and Monte Carlo |
+| `mm_gui.py`, `mm/`, `mm_run` | market-maker window and its files |
+| `*.bit`, `*.ltx` | bitstreams and debug-probe files for the VIO builds (`pricer_top`, `quote_vio_top`, `mm_vio_top`) |
+| `arm/`, `hw/`, `fpga/` | ARM programs and hardware files |
+ 
+The signals engine on the board (`signals_core.v` behind the AXI register block
+`signals_axi.v`) holds six pipelines: `obi.v`, `as_quote.v`, `trade_flow.v`,
+`pairs_z.v`, `etf_arb.v` and `options_chain.v`, each one matching its function in
+`hft_signals.py`.
+ 
+## Dependencies
+ 
+Python 3.9 or newer. To create an environment and install everything:
+ 
+```
+python -m venv .venv
+source .venv/bin/activate
+pip install PySide6 matplotlib numpy pandas alpaca-py pyserial
+python finance_gui.py
+```
+ 
+Alpaca's market data needs a free paper-trading account's API key, as
+environment variables (these names differ from the C5G build's `alpaca.env`):
+ 
+```
+export ALPACA_API_KEY=<key ID>
+export ALPACA_SECRET_KEY=<secret key>
+```
+ 
+For **Run on FPGA**:
+ 
+- Vivado and Vitis (`xsdb`), on the PATH or in their usual install folders, and
+  the board's JTAG cable. Close Vivado's Hardware Manager first: it holds the cable.
+- The board loader next to `fpga_signals.py`: `run_board.sh`, `quote_hw/` (the
+  bitstream and `ps7_init.tcl`) and `vitis_ws/quote_app/build/quote_app.elf`.
+  Or point to a loader elsewhere with `FPGA_LOAD_SCRIPT=<path to run_board.sh>`.
+ 
+Optional settings (environment variables):
+ 
+| variable | what it does |
+|---|---|
+| `FPGA_LINK` | `jtag` (default) or `uart` |
+| `FPGA_PORT` | the serial port for `uart`, e.g. `/dev/ttyUSB1` |
+| `FPGA_AXI_BASE` | the engine's address as the JTAG-to-AXI block sees it (default `0x40000000`) |
+| `FPGA_BACKEND=emulate` | runs a Python copy of the board instead, to test without hardware |

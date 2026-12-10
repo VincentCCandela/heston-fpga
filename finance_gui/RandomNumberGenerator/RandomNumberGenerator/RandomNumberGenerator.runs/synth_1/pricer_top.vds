@@ -1,0 +1,1196 @@
+INFO: [Common 17-3922] A valid Vivado Design Suite BASIC license has been detected. Your current license is active and will expire on 12-oct-2027.
+#-----------------------------------------------------------
+# Vivado v2026.1 (64-bit)
+# SW Build 6511674 on Tue Jun 16 11:01:26 MDT 2026
+# IP Build 6504888 on Tue Jun 09 09:05:25 MDT 2026
+# SharedData Build 6501428 on Mon Jun 08 17:34:18 MDT 2026
+# Start of session at: Thu Nov 19 11:58:16 2026
+# Process ID         : 26516
+# Current directory  : /home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.runs/synth_1
+# Command line       : vivado -log pricer_top.vds -product Vivado -mode batch -messageDb vivado.pb -notrace -source pricer_top.tcl
+# Log file           : /home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.runs/synth_1/pricer_top.vds
+# Journal file       : /home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.runs/synth_1/vivado.jou
+# Running On         : kit-Dell-15-DC15250
+# Platform           : Linuxmint
+# Operating System   : Linux Mint 22.2
+# Processor Detail   : 13th Gen Intel(R) Core(TM) i5-1334U
+# CPU Frequency      : 400.000 MHz
+# CPU Physical cores : 10
+# CPU Logical cores  : 12
+# Host memory        : 16439 MB
+# Swap memory        : 2147 MB
+# Total Virtual      : 18587 MB
+# Available Virtual  : 14288 MB
+#-----------------------------------------------------------
+source pricer_top.tcl -notrace
+Command: synth_design -top pricer_top -part xc7z020clg400-1
+Starting synth_design
+Attempting to get a license for feature 'Vivado_Synthesis' and/or device 'xc7z020'
+INFO: [Common 17-349] Got license for feature 'Vivado_Synthesis' and/or device 'xc7z020'
+INFO: [Device 21-403] Loading part xc7z020clg400-1
+INFO: [Designutils 20-5008] Incremental synthesis strategy default
+INFO: [Synth 8-7079] Multithreading enabled for synth_design using a maximum of 7 processes.
+INFO: [Synth 8-7078] Launching helper process for spawning children vivado processes
+INFO: [Synth 8-7075] Helper process launched with PID 26594
+---------------------------------------------------------------------------------
+Starting RTL Elaboration : Time (s): cpu = 00:00:06 ; elapsed = 00:00:06 . Memory (MB): peak = 2433.371 ; gain = 515.398 ; free physical = 6255 ; free virtual = 12281
+---------------------------------------------------------------------------------
+INFO: [Synth 8-11241] undeclared symbol 'ones_count', assumed default net type 'wire' [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/TRNG.v:108]
+INFO: [Synth 8-11241] undeclared symbol 'total_samples', assumed default net type 'wire' [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/TRNG.v:109]
+INFO: [Synth 8-11241] undeclared symbol 'stuck_alarm', assumed default net type 'wire' [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/TRNG.v:110]
+INFO: [Synth 8-6157] synthesizing module 'pricer_top' [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/pricer_top.v:30]
+INFO: [Synth 8-6157] synthesizing module 'STARTUPE2' [/home/kit/2026.1/Vivado/scripts/rt/data/unisim_comp.v:170919]
+	Parameter PROG_USR bound to: FALSE - type: string 
+	Parameter SIM_CCLK_FREQ bound to: 0.000000e+00 - type: double 
+INFO: [Synth 8-6155] done synthesizing module 'STARTUPE2' (0#1) [/home/kit/2026.1/Vivado/scripts/rt/data/unisim_comp.v:170919]
+INFO: [Synth 8-6157] synthesizing module 'BUFG' [/home/kit/2026.1/Vivado/scripts/rt/data/unisim_comp.v:2678]
+INFO: [Synth 8-6155] done synthesizing module 'BUFG' (0#1) [/home/kit/2026.1/Vivado/scripts/rt/data/unisim_comp.v:2678]
+INFO: [Synth 8-6157] synthesizing module 'trng' [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/TRNG.v:47]
+INFO: [Synth 8-6157] synthesizing module 'ring_oscillator' [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/TRNG.v:23]
+	Parameter STAGES bound to: 3 - type: integer 
+INFO: [Synth 8-6157] synthesizing module 'LUT1' [/home/kit/2026.1/Vivado/scripts/rt/data/unisim_comp.v:95223]
+	Parameter INIT bound to: 2'b01 
+INFO: [Synth 8-6155] done synthesizing module 'LUT1' (0#1) [/home/kit/2026.1/Vivado/scripts/rt/data/unisim_comp.v:95223]
+INFO: [Synth 8-6157] synthesizing module 'LUT2' [/home/kit/2026.1/Vivado/scripts/rt/data/unisim_comp.v:95257]
+	Parameter INIT bound to: 4'b0111 
+INFO: [Synth 8-6155] done synthesizing module 'LUT2' (0#1) [/home/kit/2026.1/Vivado/scripts/rt/data/unisim_comp.v:95257]
+INFO: [Synth 8-6155] done synthesizing module 'ring_oscillator' (0#1) [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/TRNG.v:23]
+INFO: [Synth 8-6157] synthesizing module 'ring_oscillator__parameterized0' [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/TRNG.v:23]
+	Parameter STAGES bound to: 5 - type: integer 
+INFO: [Synth 8-6155] done synthesizing module 'ring_oscillator__parameterized0' (0#1) [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/TRNG.v:23]
+INFO: [Synth 8-6157] synthesizing module 'ring_oscillator__parameterized1' [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/TRNG.v:23]
+	Parameter STAGES bound to: 7 - type: integer 
+INFO: [Synth 8-6155] done synthesizing module 'ring_oscillator__parameterized1' (0#1) [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/TRNG.v:23]
+INFO: [Synth 8-6157] synthesizing module 'ring_oscillator__parameterized2' [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/TRNG.v:23]
+	Parameter STAGES bound to: 9 - type: integer 
+INFO: [Synth 8-6155] done synthesizing module 'ring_oscillator__parameterized2' (0#1) [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/TRNG.v:23]
+INFO: [Synth 8-6155] done synthesizing module 'trng' (0#1) [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/TRNG.v:47]
+INFO: [Synth 8-6157] synthesizing module 'normalGenerator' [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/normalGenerator.v:23]
+INFO: [Synth 8-6155] done synthesizing module 'normalGenerator' (0#1) [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/normalGenerator.v:23]
+INFO: [Synth 8-6157] synthesizing module 'pricer' [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/pricer.v:23]
+INFO: [Synth 8-6157] synthesizing module 'fx_mult' [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/fx_mult.v:23]
+INFO: [Synth 8-6155] done synthesizing module 'fx_mult' (0#1) [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/fx_mult.v:23]
+INFO: [Synth 8-6157] synthesizing module 'fx_exp' [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/fx_exp.v:23]
+INFO: [Synth 8-6155] done synthesizing module 'fx_exp' (0#1) [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/fx_exp.v:23]
+INFO: [Synth 8-6155] done synthesizing module 'pricer' (0#1) [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/pricer.v:23]
+INFO: [Synth 8-6157] synthesizing module 'vio_pricer' [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.runs/synth_1/.Xil/Vivado-26516-kit-Dell-15-DC15250/realtime/vio_pricer_stub.v:6]
+INFO: [Synth 8-6155] done synthesizing module 'vio_pricer' (0#1) [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.runs/synth_1/.Xil/Vivado-26516-kit-Dell-15-DC15250/realtime/vio_pricer_stub.v:6]
+INFO: [Synth 8-6155] done synthesizing module 'pricer_top' (0#1) [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/pricer_top.v:30]
+WARNING: [Synth 8-6014] Unused sequential element product_reg was removed.  [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/fx_mult.v:31]
+INFO: [Synth 8-6071] Mark debug on the nets applies keep_hierarchy on instance 'vio_i'. This will prevent further optimization [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/pricer_top.v:117]
+INFO: [Synth 8-6071] Mark debug on the nets applies keep_hierarchy on instance 'pricer_i'. This will prevent further optimization [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/pricer_top.v:103]
+WARNING: [Synth 8-7129] Port uniform_word[15] in module normalGenerator is either unconnected or has no load
+WARNING: [Synth 8-7129] Port uniform_word[14] in module normalGenerator is either unconnected or has no load
+WARNING: [Synth 8-7129] Port uniform_word[13] in module normalGenerator is either unconnected or has no load
+WARNING: [Synth 8-7129] Port uniform_word[12] in module normalGenerator is either unconnected or has no load
+WARNING: [Synth 8-7129] Port uniform_word[11] in module normalGenerator is either unconnected or has no load
+WARNING: [Synth 8-7129] Port uniform_word[10] in module normalGenerator is either unconnected or has no load
+WARNING: [Synth 8-7129] Port uniform_word[9] in module normalGenerator is either unconnected or has no load
+WARNING: [Synth 8-7129] Port uniform_word[8] in module normalGenerator is either unconnected or has no load
+WARNING: [Synth 8-7129] Port uniform_word[7] in module normalGenerator is either unconnected or has no load
+WARNING: [Synth 8-7129] Port uniform_word[6] in module normalGenerator is either unconnected or has no load
+WARNING: [Synth 8-7129] Port uniform_word[5] in module normalGenerator is either unconnected or has no load
+WARNING: [Synth 8-7129] Port uniform_word[4] in module normalGenerator is either unconnected or has no load
+WARNING: [Synth 8-7129] Port uniform_word[3] in module normalGenerator is either unconnected or has no load
+WARNING: [Synth 8-7129] Port uniform_word[2] in module normalGenerator is either unconnected or has no load
+WARNING: [Synth 8-7129] Port uniform_word[1] in module normalGenerator is either unconnected or has no load
+WARNING: [Synth 8-7129] Port uniform_word[0] in module normalGenerator is either unconnected or has no load
+---------------------------------------------------------------------------------
+Finished RTL Elaboration : Time (s): cpu = 00:00:08 ; elapsed = 00:00:08 . Memory (MB): peak = 2532.309 ; gain = 614.336 ; free physical = 6150 ; free virtual = 12178
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Handling Custom Attributes
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Handling Custom Attributes : Time (s): cpu = 00:00:08 ; elapsed = 00:00:09 . Memory (MB): peak = 2535.277 ; gain = 617.305 ; free physical = 6151 ; free virtual = 12179
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished RTL Optimization Phase 1 : Time (s): cpu = 00:00:08 ; elapsed = 00:00:09 . Memory (MB): peak = 2535.277 ; gain = 617.305 ; free physical = 6151 ; free virtual = 12179
+---------------------------------------------------------------------------------
+Netlist sorting complete. Time (s): cpu = 00:00:00.01 ; elapsed = 00:00:00.01 . Memory (MB): peak = 2538.246 ; gain = 0.000 ; free physical = 6151 ; free virtual = 12179
+INFO: [Netlist 29-17] Analyzing 1 Unisim elements for replacement
+INFO: [Netlist 29-28] Unisim Transformation completed in 0 CPU seconds
+INFO: [Project 1-570] Preparing netlist for logic optimization
+
+Processing XDC Constraints
+Initializing timing engine
+Parsing XDC File [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.gen/sources_1/ip/vio_pricer/vio_pricer/vio_pricer_in_context.xdc] for cell 'vio_i'
+Finished Parsing XDC File [/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.gen/sources_1/ip/vio_pricer/vio_pricer/vio_pricer_in_context.xdc] for cell 'vio_i'
+Parsing XDC File [/home/kit/Downloads/pricer_top.xdc]
+Finished Parsing XDC File [/home/kit/Downloads/pricer_top.xdc]
+Completed Processing XDC Constraints
+
+Netlist sorting complete. Time (s): cpu = 00:00:00 ; elapsed = 00:00:00 . Memory (MB): peak = 2634.711 ; gain = 0.000 ; free physical = 6148 ; free virtual = 12176
+INFO: [Project 1-111] Unisim Transformation Summary:
+No Unisim elements were transformed.
+
+Constraint Validation Runtime : Time (s): cpu = 00:00:00.02 ; elapsed = 00:00:00.01 . Memory (MB): peak = 2634.746 ; gain = 0.000 ; free physical = 6148 ; free virtual = 12176
+---------------------------------------------------------------------------------
+Finished Constraint Validation : Time (s): cpu = 00:00:26 ; elapsed = 00:00:26 . Memory (MB): peak = 2634.746 ; gain = 716.773 ; free physical = 5439 ; free virtual = 11507
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Loading Part and Timing Information
+---------------------------------------------------------------------------------
+Loading part: xc7z020clg400-1
+---------------------------------------------------------------------------------
+Finished Loading Part and Timing Information : Time (s): cpu = 00:00:26 ; elapsed = 00:00:26 . Memory (MB): peak = 2642.715 ; gain = 724.742 ; free physical = 5439 ; free virtual = 11506
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Applying 'set_property' XDC Constraints
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished applying 'set_property' XDC Constraints : Time (s): cpu = 00:00:26 ; elapsed = 00:00:27 . Memory (MB): peak = 2642.715 ; gain = 724.742 ; free physical = 5428 ; free virtual = 11548
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished RTL Optimization Phase 2 : Time (s): cpu = 00:00:27 ; elapsed = 00:00:28 . Memory (MB): peak = 2642.715 ; gain = 724.742 ; free physical = 5276 ; free virtual = 11381
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start RTL Component Statistics 
+---------------------------------------------------------------------------------
+Detailed RTL Component Info : 
++---Adders : 
+	   3 Input   32 Bit       Adders := 3     
+	   2 Input   32 Bit       Adders := 3     
+	   2 Input   18 Bit       Adders := 1     
+	   2 Input   10 Bit       Adders := 1     
+	   2 Input    6 Bit       Adders := 1     
+	   2 Input    4 Bit       Adders := 1     
++---XORs : 
+	   2 Input     32 Bit         XORs := 3     
++---XORs : 
+	               32 Bit    Wide XORs := 1     
++---Registers : 
+	               32 Bit    Registers := 10    
+	               10 Bit    Registers := 2     
+	                6 Bit    Registers := 2     
+	                4 Bit    Registers := 1     
+	                1 Bit    Registers := 6     
++---Multipliers : 
+	              32x32  Multipliers := 2     
+	              10x32  Multipliers := 1     
++---ROMs : 
+	                    ROMs := 2     
++---Muxes : 
+	   2 Input   32 Bit        Muxes := 10    
+	   2 Input    1 Bit        Muxes := 7     
+---------------------------------------------------------------------------------
+Finished RTL Component Statistics 
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Part Resource Summary
+---------------------------------------------------------------------------------
+Part Resources:
+DSPs: 220 (col length:60)
+BRAMs: 280 (col length: RAMB18 60 RAMB36 30)
+---------------------------------------------------------------------------------
+Finished Part Resource Summary
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Cross Boundary and Area Optimization
+---------------------------------------------------------------------------------
+DSP Report: Generating DSP mult_dz/result1, operation Mode is: A*B.
+DSP Report: operator mult_dz/result1 is absorbed into DSP mult_dz/result1.
+DSP Report: operator mult_dz/result1 is absorbed into DSP mult_dz/result1.
+DSP Report: Generating DSP mult_dz/result1, operation Mode is: (PCIN>>17)+A*B.
+DSP Report: operator mult_dz/result1 is absorbed into DSP mult_dz/result1.
+DSP Report: operator mult_dz/result1 is absorbed into DSP mult_dz/result1.
+DSP Report: Generating DSP mult_dz/result1, operation Mode is: A*B.
+DSP Report: operator mult_dz/result1 is absorbed into DSP mult_dz/result1.
+DSP Report: operator mult_dz/result1 is absorbed into DSP mult_dz/result1.
+DSP Report: Generating DSP mult_dz/result1, operation Mode is: (PCIN>>17)+A*B.
+DSP Report: operator mult_dz/result1 is absorbed into DSP mult_dz/result1.
+DSP Report: operator mult_dz/result1 is absorbed into DSP mult_dz/result1.
+DSP Report: Generating DSP exp_growth/result2, operation Mode is: A*B2.
+DSP Report: register exp_growth/result2 is absorbed into DSP exp_growth/result2.
+DSP Report: operator exp_growth/result2 is absorbed into DSP exp_growth/result2.
+DSP Report: operator exp_growth/result2 is absorbed into DSP exp_growth/result2.
+DSP Report: Generating DSP exp_growth/result2, operation Mode is: (PCIN>>17)+A*B2.
+DSP Report: register exp_growth/result2 is absorbed into DSP exp_growth/result2.
+DSP Report: operator exp_growth/result2 is absorbed into DSP exp_growth/result2.
+DSP Report: operator exp_growth/result2 is absorbed into DSP exp_growth/result2.
+DSP Report: Generating DSP mult_s_t/result1, operation Mode is: A2*B.
+DSP Report: register mult_s_t/result1 is absorbed into DSP mult_s_t/result1.
+DSP Report: operator mult_s_t/result1 is absorbed into DSP mult_s_t/result1.
+DSP Report: operator mult_s_t/result1 is absorbed into DSP mult_s_t/result1.
+DSP Report: Generating DSP mult_s_t/result1, operation Mode is: (PCIN>>17)+A*B2.
+DSP Report: register exp_growth/result_reg is absorbed into DSP mult_s_t/result1.
+DSP Report: operator mult_s_t/result1 is absorbed into DSP mult_s_t/result1.
+DSP Report: operator mult_s_t/result1 is absorbed into DSP mult_s_t/result1.
+DSP Report: Generating DSP mult_s_t/result1, operation Mode is: A*B2.
+DSP Report: register mult_s_t/result1 is absorbed into DSP mult_s_t/result1.
+DSP Report: operator mult_s_t/result1 is absorbed into DSP mult_s_t/result1.
+DSP Report: operator mult_s_t/result1 is absorbed into DSP mult_s_t/result1.
+DSP Report: Generating DSP mult_s_t/result1, operation Mode is: (PCIN>>17)+A*B2.
+DSP Report: register exp_growth/result_reg is absorbed into DSP mult_s_t/result1.
+DSP Report: operator mult_s_t/result1 is absorbed into DSP mult_s_t/result1.
+DSP Report: operator mult_s_t/result1 is absorbed into DSP mult_s_t/result1.
+---------------------------------------------------------------------------------
+Finished Cross Boundary and Area Optimization : Time (s): cpu = 00:00:32 ; elapsed = 00:00:32 . Memory (MB): peak = 2642.715 ; gain = 724.742 ; free physical = 5367 ; free virtual = 11456
+---------------------------------------------------------------------------------
+ Sort Area is  mult_s_t/result1_9 : 0 0 : 3119 5787 : Used 1 time 0
+ Sort Area is  mult_s_t/result1_9 : 0 1 : 2668 5787 : Used 1 time 0
+ Sort Area is  mult_dz/result1_0 : 0 0 : 3101 5754 : Used 1 time 0
+ Sort Area is  mult_dz/result1_0 : 0 1 : 2653 5754 : Used 1 time 0
+ Sort Area is  mult_s_t/result1_c : 0 0 : 2652 5152 : Used 1 time 0
+ Sort Area is  mult_s_t/result1_c : 0 1 : 2500 5152 : Used 1 time 0
+ Sort Area is  mult_dz/result1_3 : 0 0 : 2634 5119 : Used 1 time 0
+ Sort Area is  mult_dz/result1_3 : 0 1 : 2485 5119 : Used 1 time 0
+ Sort Area is  exp_growth/result2_6 : 0 0 : 1340 2498 : Used 1 time 0
+ Sort Area is  exp_growth/result2_6 : 0 1 : 1158 2498 : Used 1 time 0
+---------------------------------------------------------------------------------
+Start ROM, RAM, DSP, Shift Register and Retiming Reporting
+---------------------------------------------------------------------------------
+
+ROM: Preliminary Mapping Report
++------------+-------------------+---------------+----------------+
+|Module Name | RTL Object        | Depth x Width | Implemented As | 
++------------+-------------------+---------------+----------------+
+|pricer      | exp_growth/y1_reg | 2048x32       | Block RAM      | 
+|pricer      | exp_growth/y2_reg | 2048x32       | Block RAM      | 
++------------+-------------------+---------------+----------------+
+
+
+DSP: Preliminary Mapping Report (see note below. The ' indicates corresponding REG is set)
++------------+-----------------+--------+--------+--------+--------+--------+------+------+------+------+-------+------+------+
+|Module Name | DSP Mapping     | A Size | B Size | C Size | D Size | P Size | AREG | BREG | CREG | DREG | ADREG | MREG | PREG | 
++------------+-----------------+--------+--------+--------+--------+--------+------+------+------+------+-------+------+------+
+|pricer      | A*B             | 18     | 15     | -      | -      | 48     | 0    | 0    | -    | -    | -     | 0    | 0    | 
+|pricer      | (PCIN>>17)+A*B  | 15     | 15     | -      | -      | 48     | 0    | 0    | -    | -    | -     | 0    | 0    | 
+|pricer      | A*B             | 18     | 18     | -      | -      | 48     | 0    | 0    | -    | -    | -     | 0    | 0    | 
+|pricer      | (PCIN>>17)+A*B  | 18     | 15     | -      | -      | 48     | 0    | 0    | -    | -    | -     | 0    | 0    | 
+|pricer      | A*B2            | 18     | 10     | -      | -      | 48     | 0    | 1    | -    | -    | -     | 0    | 0    | 
+|pricer      | (PCIN>>17)+A*B2 | 15     | 10     | -      | -      | 48     | 0    | 1    | -    | -    | -     | 0    | 0    | 
+|pricer      | A2*B            | 18     | 15     | -      | -      | 48     | 1    | 0    | -    | -    | -     | 0    | 0    | 
+|pricer      | (PCIN>>17)+A*B2 | 15     | 15     | -      | -      | 48     | 0    | 1    | -    | -    | -     | 0    | 0    | 
+|pricer      | A*B2            | 18     | 18     | -      | -      | 48     | 0    | 1    | -    | -    | -     | 0    | 0    | 
+|pricer      | (PCIN>>17)+A*B2 | 18     | 15     | -      | -      | 48     | 0    | 1    | -    | -    | -     | 0    | 0    | 
++------------+-----------------+--------+--------+--------+--------+--------+------+------+------+------+-------+------+------+
+
+Note: The table above is a preliminary report that shows the DSPs inferred at the current stage of the synthesis flow. Some DSP may be reimplemented as non DSP primitives later in the synthesis flow. Multiple instantiated DSPs are reported only once.
+---------------------------------------------------------------------------------
+Finished ROM, RAM, DSP, Shift Register and Retiming Reporting
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Applying XDC Timing Constraints
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Applying XDC Timing Constraints : Time (s): cpu = 00:00:48 ; elapsed = 00:00:48 . Memory (MB): peak = 2788.715 ; gain = 870.742 ; free physical = 4630 ; free virtual = 10792
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Timing Optimization
+---------------------------------------------------------------------------------
+      : \trng_i/rings[0].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[0].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[0].ro_i/node_inferred /out[1]
+      : \trng_i/rings[0].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[0].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[0].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[0].ro_i/node_inferred /out[0]
+      : \trng_i/rings[0].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[0].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[0].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[0].ro_i/node_inferred /out[2]
+      : \trng_i/rings[0].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[1].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[1].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[1].ro_i/node_inferred /out[3]
+      : \trng_i/rings[1].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[1].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[1].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[1].ro_i/node_inferred /out[2]
+      : \trng_i/rings[1].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[1].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[1].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[1].ro_i/node_inferred /out[1]
+      : \trng_i/rings[1].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[1].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[1].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[1].ro_i/node_inferred /out[0]
+      : \trng_i/rings[1].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[1].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[1].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[1].ro_i/node_inferred /out[4]
+      : \trng_i/rings[1].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[26].ro_i/node_inferred__0 /out[5]
+      : \trng_i/rings[26].ro_i/node_inferred__0 /in0[5]
+      : \trng_i/rings[26].ro_i/node_inferred /out[5]
+      : \trng_i/rings[26].ro_i/node_inferred /in0[5]
+      : \trng_i/rings[26].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[26].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[26].ro_i/node_inferred /out[4]
+      : \trng_i/rings[26].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[26].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[26].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[26].ro_i/node_inferred /out[3]
+      : \trng_i/rings[26].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[26].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[26].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[26].ro_i/node_inferred /out[2]
+      : \trng_i/rings[26].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[26].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[26].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[26].ro_i/node_inferred /out[1]
+      : \trng_i/rings[26].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[26].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[26].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[26].ro_i/node_inferred /out[0]
+      : \trng_i/rings[26].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[26].ro_i/node_inferred__0 /out[6]
+      : \trng_i/rings[26].ro_i/node_inferred__0 /in0[6]
+      : \trng_i/rings[26].ro_i/node_inferred /out[6]
+      : \trng_i/rings[26].ro_i/node_inferred /in0[6]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /out[7]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /in0[7]
+      : \trng_i/rings[27].ro_i/node_inferred /out[7]
+      : \trng_i/rings[27].ro_i/node_inferred /in0[7]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /out[6]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /in0[6]
+      : \trng_i/rings[27].ro_i/node_inferred /out[6]
+      : \trng_i/rings[27].ro_i/node_inferred /in0[6]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /out[5]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /in0[5]
+      : \trng_i/rings[27].ro_i/node_inferred /out[5]
+      : \trng_i/rings[27].ro_i/node_inferred /in0[5]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[27].ro_i/node_inferred /out[4]
+      : \trng_i/rings[27].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[27].ro_i/node_inferred /out[3]
+      : \trng_i/rings[27].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[27].ro_i/node_inferred /out[2]
+      : \trng_i/rings[27].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[27].ro_i/node_inferred /out[1]
+      : \trng_i/rings[27].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[27].ro_i/node_inferred /out[0]
+      : \trng_i/rings[27].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /out[8]
+      : \trng_i/rings[27].ro_i/node_inferred__0 /in0[8]
+      : \trng_i/rings[27].ro_i/node_inferred /out[8]
+      : \trng_i/rings[27].ro_i/node_inferred /in0[8]
+      : \trng_i/rings[28].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[28].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[28].ro_i/node_inferred /out[1]
+      : \trng_i/rings[28].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[28].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[28].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[28].ro_i/node_inferred /out[0]
+      : \trng_i/rings[28].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[28].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[28].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[28].ro_i/node_inferred /out[2]
+      : \trng_i/rings[28].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[29].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[29].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[29].ro_i/node_inferred /out[3]
+      : \trng_i/rings[29].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[29].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[29].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[29].ro_i/node_inferred /out[2]
+      : \trng_i/rings[29].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[29].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[29].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[29].ro_i/node_inferred /out[1]
+      : \trng_i/rings[29].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[29].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[29].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[29].ro_i/node_inferred /out[0]
+      : \trng_i/rings[29].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[29].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[29].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[29].ro_i/node_inferred /out[4]
+      : \trng_i/rings[29].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[30].ro_i/node_inferred__0 /out[5]
+      : \trng_i/rings[30].ro_i/node_inferred__0 /in0[5]
+      : \trng_i/rings[30].ro_i/node_inferred /out[5]
+      : \trng_i/rings[30].ro_i/node_inferred /in0[5]
+      : \trng_i/rings[30].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[30].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[30].ro_i/node_inferred /out[4]
+      : \trng_i/rings[30].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[30].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[30].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[30].ro_i/node_inferred /out[3]
+      : \trng_i/rings[30].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[30].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[30].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[30].ro_i/node_inferred /out[2]
+      : \trng_i/rings[30].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[30].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[30].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[30].ro_i/node_inferred /out[1]
+      : \trng_i/rings[30].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[30].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[30].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[30].ro_i/node_inferred /out[0]
+      : \trng_i/rings[30].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[30].ro_i/node_inferred__0 /out[6]
+      : \trng_i/rings[30].ro_i/node_inferred__0 /in0[6]
+      : \trng_i/rings[30].ro_i/node_inferred /out[6]
+      : \trng_i/rings[30].ro_i/node_inferred /in0[6]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /out[7]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /in0[7]
+      : \trng_i/rings[31].ro_i/node_inferred /out[7]
+      : \trng_i/rings[31].ro_i/node_inferred /in0[7]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /out[6]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /in0[6]
+      : \trng_i/rings[31].ro_i/node_inferred /out[6]
+      : \trng_i/rings[31].ro_i/node_inferred /in0[6]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /out[5]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /in0[5]
+      : \trng_i/rings[31].ro_i/node_inferred /out[5]
+      : \trng_i/rings[31].ro_i/node_inferred /in0[5]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[31].ro_i/node_inferred /out[4]
+      : \trng_i/rings[31].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[31].ro_i/node_inferred /out[3]
+      : \trng_i/rings[31].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[31].ro_i/node_inferred /out[2]
+      : \trng_i/rings[31].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[31].ro_i/node_inferred /out[1]
+      : \trng_i/rings[31].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[31].ro_i/node_inferred /out[0]
+      : \trng_i/rings[31].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /out[8]
+      : \trng_i/rings[31].ro_i/node_inferred__0 /in0[8]
+      : \trng_i/rings[31].ro_i/node_inferred /out[8]
+      : \trng_i/rings[31].ro_i/node_inferred /in0[8]
+      : \trng_i/rings[20].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[20].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[20].ro_i/node_inferred /out[1]
+      : \trng_i/rings[20].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[20].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[20].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[20].ro_i/node_inferred /out[0]
+      : \trng_i/rings[20].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[20].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[20].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[20].ro_i/node_inferred /out[2]
+      : \trng_i/rings[20].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[21].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[21].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[21].ro_i/node_inferred /out[3]
+      : \trng_i/rings[21].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[21].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[21].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[21].ro_i/node_inferred /out[2]
+      : \trng_i/rings[21].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[21].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[21].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[21].ro_i/node_inferred /out[1]
+      : \trng_i/rings[21].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[21].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[21].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[21].ro_i/node_inferred /out[0]
+      : \trng_i/rings[21].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[21].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[21].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[21].ro_i/node_inferred /out[4]
+      : \trng_i/rings[21].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[22].ro_i/node_inferred__0 /out[5]
+      : \trng_i/rings[22].ro_i/node_inferred__0 /in0[5]
+      : \trng_i/rings[22].ro_i/node_inferred /out[5]
+      : \trng_i/rings[22].ro_i/node_inferred /in0[5]
+      : \trng_i/rings[22].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[22].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[22].ro_i/node_inferred /out[4]
+      : \trng_i/rings[22].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[22].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[22].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[22].ro_i/node_inferred /out[3]
+      : \trng_i/rings[22].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[22].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[22].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[22].ro_i/node_inferred /out[2]
+      : \trng_i/rings[22].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[22].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[22].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[22].ro_i/node_inferred /out[1]
+      : \trng_i/rings[22].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[22].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[22].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[22].ro_i/node_inferred /out[0]
+      : \trng_i/rings[22].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[22].ro_i/node_inferred__0 /out[6]
+      : \trng_i/rings[22].ro_i/node_inferred__0 /in0[6]
+      : \trng_i/rings[22].ro_i/node_inferred /out[6]
+      : \trng_i/rings[22].ro_i/node_inferred /in0[6]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /out[7]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /in0[7]
+      : \trng_i/rings[23].ro_i/node_inferred /out[7]
+      : \trng_i/rings[23].ro_i/node_inferred /in0[7]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /out[6]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /in0[6]
+      : \trng_i/rings[23].ro_i/node_inferred /out[6]
+      : \trng_i/rings[23].ro_i/node_inferred /in0[6]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /out[5]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /in0[5]
+      : \trng_i/rings[23].ro_i/node_inferred /out[5]
+      : \trng_i/rings[23].ro_i/node_inferred /in0[5]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[23].ro_i/node_inferred /out[4]
+      : \trng_i/rings[23].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[23].ro_i/node_inferred /out[3]
+      : \trng_i/rings[23].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[23].ro_i/node_inferred /out[2]
+      : \trng_i/rings[23].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[23].ro_i/node_inferred /out[1]
+      : \trng_i/rings[23].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[23].ro_i/node_inferred /out[0]
+      : \trng_i/rings[23].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /out[8]
+      : \trng_i/rings[23].ro_i/node_inferred__0 /in0[8]
+      : \trng_i/rings[23].ro_i/node_inferred /out[8]
+      : \trng_i/rings[23].ro_i/node_inferred /in0[8]
+      : \trng_i/rings[24].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[24].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[24].ro_i/node_inferred /out[1]
+      : \trng_i/rings[24].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[24].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[24].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[24].ro_i/node_inferred /out[0]
+      : \trng_i/rings[24].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[24].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[24].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[24].ro_i/node_inferred /out[2]
+      : \trng_i/rings[24].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[25].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[25].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[25].ro_i/node_inferred /out[3]
+      : \trng_i/rings[25].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[25].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[25].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[25].ro_i/node_inferred /out[2]
+      : \trng_i/rings[25].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[25].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[25].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[25].ro_i/node_inferred /out[1]
+      : \trng_i/rings[25].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[25].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[25].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[25].ro_i/node_inferred /out[0]
+      : \trng_i/rings[25].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[25].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[25].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[25].ro_i/node_inferred /out[4]
+      : \trng_i/rings[25].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /out[7]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /in0[7]
+      : \trng_i/rings[15].ro_i/node_inferred /out[7]
+      : \trng_i/rings[15].ro_i/node_inferred /in0[7]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /out[6]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /in0[6]
+      : \trng_i/rings[15].ro_i/node_inferred /out[6]
+      : \trng_i/rings[15].ro_i/node_inferred /in0[6]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /out[5]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /in0[5]
+      : \trng_i/rings[15].ro_i/node_inferred /out[5]
+      : \trng_i/rings[15].ro_i/node_inferred /in0[5]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[15].ro_i/node_inferred /out[4]
+      : \trng_i/rings[15].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[15].ro_i/node_inferred /out[3]
+      : \trng_i/rings[15].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[15].ro_i/node_inferred /out[2]
+      : \trng_i/rings[15].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[15].ro_i/node_inferred /out[1]
+      : \trng_i/rings[15].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[15].ro_i/node_inferred /out[0]
+      : \trng_i/rings[15].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /out[8]
+      : \trng_i/rings[15].ro_i/node_inferred__0 /in0[8]
+      : \trng_i/rings[15].ro_i/node_inferred /out[8]
+      : \trng_i/rings[15].ro_i/node_inferred /in0[8]
+      : \trng_i/rings[14].ro_i/node_inferred__0 /out[5]
+      : \trng_i/rings[14].ro_i/node_inferred__0 /in0[5]
+      : \trng_i/rings[14].ro_i/node_inferred /out[5]
+      : \trng_i/rings[14].ro_i/node_inferred /in0[5]
+      : \trng_i/rings[14].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[14].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[14].ro_i/node_inferred /out[4]
+      : \trng_i/rings[14].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[14].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[14].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[14].ro_i/node_inferred /out[3]
+      : \trng_i/rings[14].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[14].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[14].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[14].ro_i/node_inferred /out[2]
+      : \trng_i/rings[14].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[14].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[14].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[14].ro_i/node_inferred /out[1]
+      : \trng_i/rings[14].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[14].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[14].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[14].ro_i/node_inferred /out[0]
+      : \trng_i/rings[14].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[14].ro_i/node_inferred__0 /out[6]
+      : \trng_i/rings[14].ro_i/node_inferred__0 /in0[6]
+      : \trng_i/rings[14].ro_i/node_inferred /out[6]
+      : \trng_i/rings[14].ro_i/node_inferred /in0[6]
+      : \trng_i/rings[16].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[16].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[16].ro_i/node_inferred /out[1]
+      : \trng_i/rings[16].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[16].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[16].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[16].ro_i/node_inferred /out[0]
+      : \trng_i/rings[16].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[16].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[16].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[16].ro_i/node_inferred /out[2]
+      : \trng_i/rings[16].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[17].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[17].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[17].ro_i/node_inferred /out[3]
+      : \trng_i/rings[17].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[17].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[17].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[17].ro_i/node_inferred /out[2]
+      : \trng_i/rings[17].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[17].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[17].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[17].ro_i/node_inferred /out[1]
+      : \trng_i/rings[17].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[17].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[17].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[17].ro_i/node_inferred /out[0]
+      : \trng_i/rings[17].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[17].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[17].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[17].ro_i/node_inferred /out[4]
+      : \trng_i/rings[17].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[18].ro_i/node_inferred__0 /out[5]
+      : \trng_i/rings[18].ro_i/node_inferred__0 /in0[5]
+      : \trng_i/rings[18].ro_i/node_inferred /out[5]
+      : \trng_i/rings[18].ro_i/node_inferred /in0[5]
+      : \trng_i/rings[18].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[18].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[18].ro_i/node_inferred /out[4]
+      : \trng_i/rings[18].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[18].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[18].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[18].ro_i/node_inferred /out[3]
+      : \trng_i/rings[18].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[18].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[18].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[18].ro_i/node_inferred /out[2]
+      : \trng_i/rings[18].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[18].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[18].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[18].ro_i/node_inferred /out[1]
+      : \trng_i/rings[18].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[18].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[18].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[18].ro_i/node_inferred /out[0]
+      : \trng_i/rings[18].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[18].ro_i/node_inferred__0 /out[6]
+      : \trng_i/rings[18].ro_i/node_inferred__0 /in0[6]
+      : \trng_i/rings[18].ro_i/node_inferred /out[6]
+      : \trng_i/rings[18].ro_i/node_inferred /in0[6]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /out[7]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /in0[7]
+      : \trng_i/rings[19].ro_i/node_inferred /out[7]
+      : \trng_i/rings[19].ro_i/node_inferred /in0[7]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /out[6]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /in0[6]
+      : \trng_i/rings[19].ro_i/node_inferred /out[6]
+      : \trng_i/rings[19].ro_i/node_inferred /in0[6]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /out[5]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /in0[5]
+      : \trng_i/rings[19].ro_i/node_inferred /out[5]
+      : \trng_i/rings[19].ro_i/node_inferred /in0[5]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[19].ro_i/node_inferred /out[4]
+      : \trng_i/rings[19].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[19].ro_i/node_inferred /out[3]
+      : \trng_i/rings[19].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[19].ro_i/node_inferred /out[2]
+      : \trng_i/rings[19].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[19].ro_i/node_inferred /out[1]
+      : \trng_i/rings[19].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[19].ro_i/node_inferred /out[0]
+      : \trng_i/rings[19].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /out[8]
+      : \trng_i/rings[19].ro_i/node_inferred__0 /in0[8]
+      : \trng_i/rings[19].ro_i/node_inferred /out[8]
+      : \trng_i/rings[19].ro_i/node_inferred /in0[8]
+      : \trng_i/rings[9].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[9].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[9].ro_i/node_inferred /out[3]
+      : \trng_i/rings[9].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[9].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[9].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[9].ro_i/node_inferred /out[2]
+      : \trng_i/rings[9].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[9].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[9].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[9].ro_i/node_inferred /out[1]
+      : \trng_i/rings[9].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[9].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[9].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[9].ro_i/node_inferred /out[0]
+      : \trng_i/rings[9].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[9].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[9].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[9].ro_i/node_inferred /out[4]
+      : \trng_i/rings[9].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[8].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[8].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[8].ro_i/node_inferred /out[1]
+      : \trng_i/rings[8].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[8].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[8].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[8].ro_i/node_inferred /out[0]
+      : \trng_i/rings[8].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[8].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[8].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[8].ro_i/node_inferred /out[2]
+      : \trng_i/rings[8].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /out[7]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /in0[7]
+      : \trng_i/rings[11].ro_i/node_inferred /out[7]
+      : \trng_i/rings[11].ro_i/node_inferred /in0[7]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /out[6]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /in0[6]
+      : \trng_i/rings[11].ro_i/node_inferred /out[6]
+      : \trng_i/rings[11].ro_i/node_inferred /in0[6]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /out[5]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /in0[5]
+      : \trng_i/rings[11].ro_i/node_inferred /out[5]
+      : \trng_i/rings[11].ro_i/node_inferred /in0[5]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[11].ro_i/node_inferred /out[4]
+      : \trng_i/rings[11].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[11].ro_i/node_inferred /out[3]
+      : \trng_i/rings[11].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[11].ro_i/node_inferred /out[2]
+      : \trng_i/rings[11].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[11].ro_i/node_inferred /out[1]
+      : \trng_i/rings[11].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[11].ro_i/node_inferred /out[0]
+      : \trng_i/rings[11].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /out[8]
+      : \trng_i/rings[11].ro_i/node_inferred__0 /in0[8]
+      : \trng_i/rings[11].ro_i/node_inferred /out[8]
+      : \trng_i/rings[11].ro_i/node_inferred /in0[8]
+      : \trng_i/rings[10].ro_i/node_inferred__0 /out[5]
+      : \trng_i/rings[10].ro_i/node_inferred__0 /in0[5]
+      : \trng_i/rings[10].ro_i/node_inferred /out[5]
+      : \trng_i/rings[10].ro_i/node_inferred /in0[5]
+      : \trng_i/rings[10].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[10].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[10].ro_i/node_inferred /out[4]
+      : \trng_i/rings[10].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[10].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[10].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[10].ro_i/node_inferred /out[3]
+      : \trng_i/rings[10].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[10].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[10].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[10].ro_i/node_inferred /out[2]
+      : \trng_i/rings[10].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[10].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[10].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[10].ro_i/node_inferred /out[1]
+      : \trng_i/rings[10].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[10].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[10].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[10].ro_i/node_inferred /out[0]
+      : \trng_i/rings[10].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[10].ro_i/node_inferred__0 /out[6]
+      : \trng_i/rings[10].ro_i/node_inferred__0 /in0[6]
+      : \trng_i/rings[10].ro_i/node_inferred /out[6]
+      : \trng_i/rings[10].ro_i/node_inferred /in0[6]
+      : \trng_i/rings[13].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[13].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[13].ro_i/node_inferred /out[3]
+      : \trng_i/rings[13].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[13].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[13].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[13].ro_i/node_inferred /out[2]
+      : \trng_i/rings[13].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[13].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[13].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[13].ro_i/node_inferred /out[1]
+      : \trng_i/rings[13].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[13].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[13].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[13].ro_i/node_inferred /out[0]
+      : \trng_i/rings[13].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[13].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[13].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[13].ro_i/node_inferred /out[4]
+      : \trng_i/rings[13].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[12].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[12].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[12].ro_i/node_inferred /out[1]
+      : \trng_i/rings[12].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[12].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[12].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[12].ro_i/node_inferred /out[0]
+      : \trng_i/rings[12].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[12].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[12].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[12].ro_i/node_inferred /out[2]
+      : \trng_i/rings[12].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /out[7]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /in0[7]
+      : \trng_i/rings[3].ro_i/node_inferred /out[7]
+      : \trng_i/rings[3].ro_i/node_inferred /in0[7]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /out[6]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /in0[6]
+      : \trng_i/rings[3].ro_i/node_inferred /out[6]
+      : \trng_i/rings[3].ro_i/node_inferred /in0[6]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /out[5]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /in0[5]
+      : \trng_i/rings[3].ro_i/node_inferred /out[5]
+      : \trng_i/rings[3].ro_i/node_inferred /in0[5]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[3].ro_i/node_inferred /out[4]
+      : \trng_i/rings[3].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[3].ro_i/node_inferred /out[3]
+      : \trng_i/rings[3].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[3].ro_i/node_inferred /out[2]
+      : \trng_i/rings[3].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[3].ro_i/node_inferred /out[1]
+      : \trng_i/rings[3].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[3].ro_i/node_inferred /out[0]
+      : \trng_i/rings[3].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /out[8]
+      : \trng_i/rings[3].ro_i/node_inferred__0 /in0[8]
+      : \trng_i/rings[3].ro_i/node_inferred /out[8]
+      : \trng_i/rings[3].ro_i/node_inferred /in0[8]
+      : \trng_i/rings[2].ro_i/node_inferred__0 /out[5]
+      : \trng_i/rings[2].ro_i/node_inferred__0 /in0[5]
+      : \trng_i/rings[2].ro_i/node_inferred /out[5]
+      : \trng_i/rings[2].ro_i/node_inferred /in0[5]
+      : \trng_i/rings[2].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[2].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[2].ro_i/node_inferred /out[4]
+      : \trng_i/rings[2].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[2].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[2].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[2].ro_i/node_inferred /out[3]
+      : \trng_i/rings[2].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[2].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[2].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[2].ro_i/node_inferred /out[2]
+      : \trng_i/rings[2].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[2].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[2].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[2].ro_i/node_inferred /out[1]
+      : \trng_i/rings[2].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[2].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[2].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[2].ro_i/node_inferred /out[0]
+      : \trng_i/rings[2].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[2].ro_i/node_inferred__0 /out[6]
+      : \trng_i/rings[2].ro_i/node_inferred__0 /in0[6]
+      : \trng_i/rings[2].ro_i/node_inferred /out[6]
+      : \trng_i/rings[2].ro_i/node_inferred /in0[6]
+      : \trng_i/rings[5].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[5].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[5].ro_i/node_inferred /out[3]
+      : \trng_i/rings[5].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[5].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[5].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[5].ro_i/node_inferred /out[2]
+      : \trng_i/rings[5].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[5].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[5].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[5].ro_i/node_inferred /out[1]
+      : \trng_i/rings[5].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[5].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[5].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[5].ro_i/node_inferred /out[0]
+      : \trng_i/rings[5].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[5].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[5].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[5].ro_i/node_inferred /out[4]
+      : \trng_i/rings[5].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[4].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[4].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[4].ro_i/node_inferred /out[1]
+      : \trng_i/rings[4].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[4].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[4].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[4].ro_i/node_inferred /out[0]
+      : \trng_i/rings[4].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[4].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[4].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[4].ro_i/node_inferred /out[2]
+      : \trng_i/rings[4].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /out[7]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /in0[7]
+      : \trng_i/rings[7].ro_i/node_inferred /out[7]
+      : \trng_i/rings[7].ro_i/node_inferred /in0[7]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /out[6]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /in0[6]
+      : \trng_i/rings[7].ro_i/node_inferred /out[6]
+      : \trng_i/rings[7].ro_i/node_inferred /in0[6]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /out[5]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /in0[5]
+      : \trng_i/rings[7].ro_i/node_inferred /out[5]
+      : \trng_i/rings[7].ro_i/node_inferred /in0[5]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[7].ro_i/node_inferred /out[4]
+      : \trng_i/rings[7].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[7].ro_i/node_inferred /out[3]
+      : \trng_i/rings[7].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[7].ro_i/node_inferred /out[2]
+      : \trng_i/rings[7].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[7].ro_i/node_inferred /out[1]
+      : \trng_i/rings[7].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[7].ro_i/node_inferred /out[0]
+      : \trng_i/rings[7].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /out[8]
+      : \trng_i/rings[7].ro_i/node_inferred__0 /in0[8]
+      : \trng_i/rings[7].ro_i/node_inferred /out[8]
+      : \trng_i/rings[7].ro_i/node_inferred /in0[8]
+      : \trng_i/rings[6].ro_i/node_inferred__0 /out[5]
+      : \trng_i/rings[6].ro_i/node_inferred__0 /in0[5]
+      : \trng_i/rings[6].ro_i/node_inferred /out[5]
+      : \trng_i/rings[6].ro_i/node_inferred /in0[5]
+      : \trng_i/rings[6].ro_i/node_inferred__0 /out[4]
+      : \trng_i/rings[6].ro_i/node_inferred__0 /in0[4]
+      : \trng_i/rings[6].ro_i/node_inferred /out[4]
+      : \trng_i/rings[6].ro_i/node_inferred /in0[4]
+      : \trng_i/rings[6].ro_i/node_inferred__0 /out[3]
+      : \trng_i/rings[6].ro_i/node_inferred__0 /in0[3]
+      : \trng_i/rings[6].ro_i/node_inferred /out[3]
+      : \trng_i/rings[6].ro_i/node_inferred /in0[3]
+      : \trng_i/rings[6].ro_i/node_inferred__0 /out[2]
+      : \trng_i/rings[6].ro_i/node_inferred__0 /in0[2]
+      : \trng_i/rings[6].ro_i/node_inferred /out[2]
+      : \trng_i/rings[6].ro_i/node_inferred /in0[2]
+      : \trng_i/rings[6].ro_i/node_inferred__0 /out[1]
+      : \trng_i/rings[6].ro_i/node_inferred__0 /in0[1]
+      : \trng_i/rings[6].ro_i/node_inferred /out[1]
+      : \trng_i/rings[6].ro_i/node_inferred /in0[1]
+      : \trng_i/rings[6].ro_i/node_inferred__0 /out[0]
+      : \trng_i/rings[6].ro_i/node_inferred__0 /in0[0]
+      : \trng_i/rings[6].ro_i/node_inferred /out[0]
+      : \trng_i/rings[6].ro_i/node_inferred /in0[0]
+      : \trng_i/rings[6].ro_i/node_inferred__0 /out[6]
+      : \trng_i/rings[6].ro_i/node_inferred__0 /in0[6]
+      : \trng_i/rings[6].ro_i/node_inferred /out[6]
+      : \trng_i/rings[6].ro_i/node_inferred /in0[6]
+---------------------------------------------------------------------------------
+Finished Timing Optimization : Time (s): cpu = 00:00:56 ; elapsed = 00:00:57 . Memory (MB): peak = 2936.902 ; gain = 1018.930 ; free physical = 5010 ; free virtual = 11135
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Technology Mapping
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Technology Mapping : Time (s): cpu = 00:00:57 ; elapsed = 00:00:58 . Memory (MB): peak = 2936.902 ; gain = 1018.930 ; free physical = 5063 ; free virtual = 11184
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start IO Insertion
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Flattening Before IO Insertion
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Flattening Before IO Insertion
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Final Netlist Cleanup
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Final Netlist Cleanup
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished IO Insertion : Time (s): cpu = 00:01:02 ; elapsed = 00:01:03 . Memory (MB): peak = 3049.715 ; gain = 1131.742 ; free physical = 5050 ; free virtual = 11167
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Renaming Generated Instances
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Renaming Generated Instances : Time (s): cpu = 00:01:02 ; elapsed = 00:01:03 . Memory (MB): peak = 3049.715 ; gain = 1131.742 ; free physical = 5050 ; free virtual = 11167
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Rebuilding User Hierarchy
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Rebuilding User Hierarchy : Time (s): cpu = 00:01:02 ; elapsed = 00:01:03 . Memory (MB): peak = 3049.715 ; gain = 1131.742 ; free physical = 5049 ; free virtual = 11166
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Renaming Generated Ports
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Renaming Generated Ports : Time (s): cpu = 00:01:02 ; elapsed = 00:01:03 . Memory (MB): peak = 3049.715 ; gain = 1131.742 ; free physical = 5049 ; free virtual = 11166
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Handling Custom Attributes
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Handling Custom Attributes : Time (s): cpu = 00:01:02 ; elapsed = 00:01:03 . Memory (MB): peak = 3049.715 ; gain = 1131.742 ; free physical = 5049 ; free virtual = 11166
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Renaming Generated Nets
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Finished Renaming Generated Nets : Time (s): cpu = 00:01:02 ; elapsed = 00:01:03 . Memory (MB): peak = 3049.715 ; gain = 1131.742 ; free physical = 5049 ; free virtual = 11166
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start ROM, RAM, DSP, Shift Register and Retiming Reporting
+---------------------------------------------------------------------------------
+
+Static Shift Register Report:
++------------+-------------------+--------+-------+--------------+--------------------+-------------------+--------+---------+
+|Module Name | RTL Name          | Length | Width | Reset Signal | Pull out first Reg | Pull out last Reg | SRL16E | SRLC32E | 
++------------+-------------------+--------+-------+--------------+--------------------+-------------------+--------+---------+
+|pricer      | valid_pipe_reg[5] | 6      | 1     | NO           | NO                 | YES               | 1      | 0       | 
++------------+-------------------+--------+-------+--------------+--------------------+-------------------+--------+---------+
+
+---------------------------------------------------------------------------------
+Finished ROM, RAM, DSP, Shift Register and Retiming Reporting
+---------------------------------------------------------------------------------
+---------------------------------------------------------------------------------
+Start Writing Synthesis Report
+---------------------------------------------------------------------------------
+
+DSP Final Report (the ' indicates corresponding REG is set)
++------------+---------------+--------+--------+--------+--------+--------+------+------+------+------+-------+------+------+
+|Module Name | DSP Mapping   | A Size | B Size | C Size | D Size | P Size | AREG | BREG | CREG | DREG | ADREG | MREG | PREG | 
++------------+---------------+--------+--------+--------+--------+--------+------+------+------+------+-------+------+------+
+|pricer      | A*B'          | 17     | 9      | -      | -      | 48     | 0    | 1    | -    | -    | -     | 0    | 0    | 
+|pricer      | PCIN>>17+A*B  | 30     | 0      | -      | -      | 48     | 0    | 0    | -    | -    | -     | 0    | 0    | 
+|pricer      | A*B           | 17     | 18     | -      | -      | 48     | 0    | 0    | -    | -    | -     | 0    | 0    | 
+|pricer      | PCIN>>17+A*B  | 30     | 18     | -      | -      | 48     | 0    | 0    | -    | -    | -     | 0    | 0    | 
+|pricer      | A*B           | 17     | 17     | -      | -      | 48     | 0    | 0    | -    | -    | -     | 0    | 0    | 
+|pricer      | PCIN>>17+A*B  | 0      | 18     | -      | -      | 48     | 0    | 0    | -    | -    | -     | 0    | 0    | 
+|pricer      | A'*B          | 17     | 18     | -      | -      | 48     | 1    | 0    | -    | -    | -     | 0    | 0    | 
+|pricer      | PCIN>>17+A*B' | 30     | 18     | -      | -      | 48     | 0    | 1    | -    | -    | -     | 0    | 0    | 
+|pricer      | A*B'          | 17     | 17     | -      | -      | 48     | 0    | 1    | -    | -    | -     | 0    | 0    | 
+|pricer      | PCIN>>17+A*B' | 0      | 18     | -      | -      | 48     | 0    | 1    | -    | -    | -     | 0    | 0    | 
++------------+---------------+--------+--------+--------+--------+--------+------+------+------+------+-------+------+------+
+
+
+Report BlackBoxes: 
++------+--------------+----------+
+|      |BlackBox name |Instances |
++------+--------------+----------+
+|1     |vio_pricer    |         1|
++------+--------------+----------+
+
+Report Cell Usage: 
++------+-----------+------+
+|      |Cell       |Count |
++------+-----------+------+
+|1     |vio_pricer |     1|
+|2     |BUFG       |     1|
+|3     |CARRY4     |   114|
+|4     |DSP48E1    |    10|
+|7     |LUT1       |   181|
+|8     |LUT2       |   394|
+|9     |LUT3       |    86|
+|10    |LUT4       |    40|
+|11    |LUT5       |    77|
+|12    |LUT6       |  1061|
+|13    |MUXF7      |   464|
+|14    |MUXF8      |   206|
+|15    |SRL16E     |     1|
+|16    |STARTUPE2  |     1|
+|17    |FDRE       |   409|
+|18    |FDSE       |    14|
++------+-----------+------+
+---------------------------------------------------------------------------------
+Finished Writing Synthesis Report : Time (s): cpu = 00:01:02 ; elapsed = 00:01:03 . Memory (MB): peak = 3049.715 ; gain = 1131.742 ; free physical = 5049 ; free virtual = 11166
+---------------------------------------------------------------------------------
+Synthesis finished with 0 errors, 0 critical warnings and 0 warnings.
+Synthesis Optimization Runtime : Time (s): cpu = 00:01:00 ; elapsed = 00:01:01 . Memory (MB): peak = 3049.715 ; gain = 1032.273 ; free physical = 5049 ; free virtual = 11166
+Synthesis Optimization Complete : Time (s): cpu = 00:01:02 ; elapsed = 00:01:03 . Memory (MB): peak = 3049.723 ; gain = 1131.742 ; free physical = 5049 ; free virtual = 11166
+INFO: [Project 1-571] Translating synthesized netlist
+Netlist sorting complete. Time (s): cpu = 00:00:04 ; elapsed = 00:00:00.03 . Memory (MB): peak = 3049.723 ; gain = 0.000 ; free physical = 5208 ; free virtual = 11325
+INFO: [Netlist 29-17] Analyzing 795 Unisim elements for replacement
+INFO: [Netlist 29-28] Unisim Transformation completed in 0 CPU seconds
+INFO: [Project 1-570] Preparing netlist for logic optimization
+INFO: [Opt 31-138] Pushed 0 inverter(s) to 0 load pin(s).
+Netlist sorting complete. Time (s): cpu = 00:00:00 ; elapsed = 00:00:00 . Memory (MB): peak = 3105.742 ; gain = 0.000 ; free physical = 5309 ; free virtual = 11430
+INFO: [Project 1-111] Unisim Transformation Summary:
+No Unisim elements were transformed.
+
+Synth Design complete | Checksum: 7c2bd77f
+INFO: [Common 17-83] Releasing license: Vivado_Synthesis
+52 Infos, 17 Warnings, 0 Critical Warnings and 0 Errors encountered.
+synth_design completed successfully
+synth_design: Time (s): cpu = 00:01:14 ; elapsed = 00:01:11 . Memory (MB): peak = 3105.777 ; gain = 1378.383 ; free physical = 5317 ; free virtual = 11430
+INFO: [Common 17-2834] synth_design peak Physical Memory [PSS] (MB): overall = 2244.803; main = 2119.728; forked = 278.604
+INFO: [Common 17-2834] synth_design peak Virtual Memory [VSS] (MB): overall = 3977.184; main = 3105.746; forked = 1038.277
+Write ShapeDB Complete: Time (s): cpu = 00:00:00.04 ; elapsed = 00:00:00.02 . Memory (MB): peak = 3129.754 ; gain = 0.000 ; free physical = 5317 ; free virtual = 11430
+INFO: [Common 17-1381] The checkpoint '/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.runs/synth_1/pricer_top.dcp' has been generated.
+INFO: [Vivado 12-24828] Executing command : report_utilization -file pricer_top_utilization_synth.rpt -pb pricer_top_utilization_synth.pb
+INFO: [Common 17-206] Exiting Vivado at Thu Nov 19 11:59:37 2026...

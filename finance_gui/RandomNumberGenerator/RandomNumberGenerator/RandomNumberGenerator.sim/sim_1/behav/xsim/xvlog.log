@@ -1,0 +1,4 @@
+INFO: [VRFC 10-2263] Analyzing Verilog file "/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/fx_exp.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module fx_exp
+INFO: [VRFC 10-2263] Analyzing Verilog file "/home/kit/Downloads/fx_exp_tb.v" into library xil_defaultlib
+INFO: [VRFC 10-311] analyzing module fx_exp_tb

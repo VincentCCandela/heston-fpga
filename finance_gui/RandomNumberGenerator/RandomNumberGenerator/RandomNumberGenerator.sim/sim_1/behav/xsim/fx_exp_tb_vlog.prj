@@ -1,0 +1,10 @@
+# compile verilog/system verilog design source files
+verilog xil_defaultlib  --include "../../../../../../../../../2026.1/data/rsb/busdef" \
+"../../../../RandomNumberGenerator.srcs/sources_1/new/fx_exp.v" \
+"../../../../../../../../../Downloads/fx_exp_tb.v" \
+
+# compile glbl module
+verilog xil_defaultlib "glbl.v"
+
+# Do not sort compile order
+nosort

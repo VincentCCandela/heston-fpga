@@ -1,0 +1,24 @@
+#-----------------------------------------------------------
+# Vivado v2026.1 (64-bit)
+# SW Build 6511674 on Tue Jun 16 11:01:26 MDT 2026
+# IP Build 6504888 on Tue Jun 09 09:05:25 MDT 2026
+# SharedData Build 6501428 on Mon Jun 08 17:34:18 MDT 2026
+# Start of session at: Thu Nov 19 11:01:48 2026
+# Process ID         : 24090
+# Current directory  : /home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.runs/vio_pricer_synth_1
+# Command line       : vivado -log vio_pricer.vds -product Vivado -mode batch -messageDb vivado.pb -notrace -source vio_pricer.tcl
+# Log file           : /home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.runs/vio_pricer_synth_1/vio_pricer.vds
+# Journal file       : /home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.runs/vio_pricer_synth_1/vivado.jou
+# Running On         : kit-Dell-15-DC15250
+# Platform           : Linuxmint
+# Operating System   : Linux Mint 22.2
+# Processor Detail   : 13th Gen Intel(R) Core(TM) i5-1334U
+# CPU Frequency      : 451.772 MHz
+# CPU Physical cores : 10
+# CPU Logical cores  : 12
+# Host memory        : 16439 MB
+# Swap memory        : 2147 MB
+# Total Virtual      : 18587 MB
+# Available Virtual  : 14343 MB
+#-----------------------------------------------------------
+source vio_pricer.tcl -notrace

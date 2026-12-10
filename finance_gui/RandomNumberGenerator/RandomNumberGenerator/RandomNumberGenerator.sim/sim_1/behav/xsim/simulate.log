@@ -1,0 +1,29 @@
+Time resolution is 1 ps
+Part 1: steady inputs
+  PASS  exp(0.000000) = 1.000000
+  PASS  exp(1.000000) = 2.718277
+  PASS  exp(0.300003) = 1.349869
+  PASS  exp(-1.000000) = 0.367874
+  PASS  exp(0.199997) = 1.221405
+  PASS  exp(-1.199997) = 0.301193
+  PASS  exp(1.300003) = 3.669327
+  PASS  exp(-10.000000) = 0.018311
+  PASS  exp(10.000000) = 54.597305
+  PASS  exp(-4.000000) = 0.018311
+  PASS  exp(3.500000) = 33.115448
+Part 2: input changes every tick
+  PASS  exp(0.000000) = 1.000000
+  PASS  exp(1.000000) = 2.718277
+  PASS  exp(0.300003) = 1.349869
+  PASS  exp(-1.000000) = 0.367874
+  PASS  exp(0.199997) = 1.221405
+  PASS  exp(-1.199997) = 0.301193
+  PASS  exp(1.300003) = 3.669327
+  PASS  exp(-10.000000) = 0.018311
+  PASS  exp(10.000000) = 54.597305
+  PASS  exp(-4.000000) = 0.018311
+  PASS  exp(3.500000) = 33.115448
+
+ALL 22 TESTS PASSED
+$finish called at time : 570 ns : File "/home/kit/Downloads/fx_exp_tb.v" Line 84
+INFO: xsimkernel Simulation Memory Usage: 354692 KB (Peak: 420228 KB), Simulation CPU Usage: 1000 ms

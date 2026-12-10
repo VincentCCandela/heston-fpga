@@ -1,0 +1,9 @@
+0.7
+2020.2
+Jun 16 2026
+11:12:08
+/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.sim/sim_1/behav/xsim/glbl.v,1773749341,verilog,,,,glbl,,,,,,,,
+/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/fx_exp.v,1794854217,verilog,,/home/kit/Downloads/fx_exp_tb.v,,fx_exp,,,../../../../../../../../../2026.1/data/rsb/busdef,,,,,
+/home/kit/Classes/EC551/Project/RandomNumberGenerator/RandomNumberGenerator/RandomNumberGenerator.srcs/sources_1/new/fx_mult.v,1794819668,verilog,,/home/kit/Downloads/fx_mult_tb.v,,fx_mult,,,../../../../../../../../../2026.1/data/rsb/busdef,,,,,
+/home/kit/Downloads/fx_exp_tb.v,1794854351,verilog,,,,fx_exp_tb,,,../../../../../../../../../2026.1/data/rsb/busdef,,,,,
+/home/kit/Downloads/fx_mult_tb.v,1794819543,verilog,,,,fx_mult_tb,,,../../../../../../../../../2026.1/data/rsb/busdef,,,,,

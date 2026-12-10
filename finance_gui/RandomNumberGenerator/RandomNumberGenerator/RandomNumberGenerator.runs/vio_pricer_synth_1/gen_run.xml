@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GenRun Id="vio_pricer_synth_1" LaunchPart="xc7z020clg400-1" LaunchTime="1795104106">
+  <File Type="VDS-TIMINGSUMMARY" Name="vio_pricer_timing_summary_synth.rpt"/>
+  <File Type="RDS-DCP" Name="vio_pricer.dcp"/>
+  <File Type="RDS-UTIL-PB" Name="vio_pricer_utilization_synth.pb"/>
+  <File Type="RDS-UTIL" Name="vio_pricer_utilization_synth.rpt"/>
+  <File Type="VDS-TIMING-PB" Name="vio_pricer_timing_summary_synth.pb"/>
+  <File Type="PA-TCL" Name="vio_pricer.tcl"/>
+  <File Type="REPORTS-TCL" Name="vio_pricer_reports.tcl"/>
+  <File Type="RDS-RDS" Name="vio_pricer.vds"/>
+  <File Type="RDS-PROPCONSTRS" Name="vio_pricer_drc_synth.rpt"/>
+  <FileSet Name="sources" Type="BlockSrcs" RelSrcDir="$PSRCDIR/vio_pricer" RelGenDir="$PGENDIR/vio_pricer">
+    <File Path="$PSRCDIR/sources_1/ip/vio_pricer/vio_pricer.xci">
+      <FileInfo>
+        <Attr Name="UsedIn" Val="synthesis"/>
+        <Attr Name="UsedIn" Val="implementation"/>
+        <Attr Name="UsedIn" Val="simulation"/>
+      </FileInfo>
+    </File>
+    <Config>
+      <Option Name="TopModule" Val="vio_pricer"/>
+      <Option Name="UseBlackboxStub" Val="1"/>
+    </Config>
+  </FileSet>
+  <FileSet Name="constrs_in" Type="BlockSrcs" RelSrcDir="$PSRCDIR/vio_pricer" RelGenDir="$PGENDIR/vio_pricer">
+    <File Path="$PSRCDIR/sources_1/ip/vio_pricer/vio_pricer.xci">
+      <FileInfo>
+        <Attr Name="UsedIn" Val="synthesis"/>
+        <Attr Name="UsedIn" Val="implementation"/>
+        <Attr Name="UsedIn" Val="simulation"/>
+      </FileInfo>
+    </File>
+    <Config>
+      <Option Name="TopModule" Val="vio_pricer"/>
+      <Option Name="UseBlackboxStub" Val="1"/>
+    </Config>
+  </FileSet>
+  <FileSet Name="utils" Type="Utils" RelSrcDir="$PSRCDIR/utils_1" RelGenDir="$PGENDIR/utils_1">
+    <Filter Type="Utils"/>
+    <Config>
+      <Option Name="TopAutoSet" Val="TRUE"/>
+    </Config>
+  </FileSet>
+  <Strategy Version="1" Minor="2">
+    <StratHandle Name="Vivado Synthesis Defaults" Flow="Vivado Synthesis 2026">
+      <Desc>Vivado Synthesis Defaults</Desc>
+    </StratHandle>
+    <Step Id="synth_design"/>
+  </Strategy>
+</GenRun>
