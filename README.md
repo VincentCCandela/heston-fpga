@@ -12,7 +12,7 @@ Ubuntu computer that loads the board and records its orders:
 - **Rough Bergomi Monte Carlo**: six lanes, one path-step per clock each. One
   solve prices every strike and expiry, and barriers, touches, lookbacks, Asian
   and forward-start options.
-- **Local Stocastic Volatility (LSV)**: Heston's variance times a leverage function that
+- **Local Stochastic Volatility (LSV)**: Heston's variance times a leverage function that
   reprices the desk's marks. A forward pass of the (x, v) density prices is calculated for every
   strike and expiry; a second one gives spot greeks and barrier options
   (knock-outs, knock-ins, touches; continuous or daily fixings); a backward process
