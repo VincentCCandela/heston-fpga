@@ -1,6 +1,14 @@
-# Demo Video
+# FPGA-based medium and high frequency trading system with finance GUI.mp4
 
 https://youtu.be/v-d4hSZhNQw?si=L8W9uMlNdqw6qB1P
+
+This project consists of an FPGA-based high frequency trading system with gui control as well as a medium-frequency options-pricer. The Finance GUI is equipped with the capabilities to implement trading algorithms, price options with a simple stochastic model, quote options in real time, and run an inventory aware market maker. Separate from the Finance GUI, the Medium Frequency FPGA system implements either the Heston, Bates, Rough Bergomi, or Local Stochastic Volatility models on the Cyclone V GX starter kit to price American or European options and make trading decisions in real time. 
+
+Contributors: 
+Vincent Candela 
+Kit Feeney 
+Yixuan Huang 
+Avyukta Srikrishna
 
 # Heston, Bates, rough Bergomi and LSV options pricing and volatility calculations on the Cyclone V GX
 
