@@ -1,4 +1,4 @@
-# FPGA-based medium and high frequency trading system with finance GUI.mp4
+# FPGA-based medium and high frequency trading system with finance GUI
 
 https://youtu.be/v-d4hSZhNQw?si=L8W9uMlNdqw6qB1P
 
